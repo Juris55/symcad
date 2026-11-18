@@ -1,0 +1,1713 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, screen, shell } from 'electron'
+import { join, dirname, isAbsolute, relative } from 'node:path'
+import * as os from 'node:os'
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { logger, setLogLevel } from './utils/logger'
+import { fileURLToPath } from 'node:url'
+import { importIconThemePack, scanIconThemes } from './iconThemes'
+import type { AppFolder, AutosaveEntry, LibraryData, LogLevelName, SaveAutosaveRequest, SaveFileRequest } from '../shared/ipc'
+import { buildMachineInfo, buildReportText, classifyDeliveryError, classifyDeliveryResponse, reportGroupUrl, reportStamp, safeReportFileName, SUPPORT_WHATSAPP_URL, type MachineInfoInput, type ProblemReportDelivery, type ProblemReportRequest, type ProblemReportResult } from '../shared/problemReport'
+
+let mainWindow: BrowserWindow | null = null
+let quitForExistingInstance = false
+
+/**
+ * Launch timing, so a slow start on a user's machine can be read from the log
+ * instead of guessed at: every step records how many milliseconds have passed
+ * since the main process began.
+ */
+const startupStartedAt = Date.now()
+const startupSteps: Array<{ step: string; ms: number }> = []
+function startupTrace(step: string): void {
+  const ms = Date.now() - startupStartedAt
+  startupSteps.push({ step, ms })
+  if (step === 'renderer loaded' || step === 'window created') {
+    logger.info('Startup timing', { step, ms, steps: startupSteps.map((entry) => `${entry.step}=${entry.ms}ms`).join(' ') })
+  }
+}
+let devToolsEnabled = false
+let pendingDocumentPath: string | null = null
+
+app.setAppUserModelId('com.symcad.desktop')
+
+// Tests and portable launches can keep their Chromium profile (settings,
+// localStorage and the single-instance lock) away from the installed copy.
+if (process.env.SYMCAD_PROFILE_DIR) {
+  app.setPath('userData', process.env.SYMCAD_PROFILE_DIR)
+}
+
+/**
+ * Some Windows profiles deny writes inside %APPDATA%\symcad (EPERM), which used
+ * to kill logging, the remembered graphics mode and Chromium's cache. Probe the
+ * default folder once and move the profile somewhere writable when it fails.
+ */
+function ensureWritableUserData(): boolean {
+  const probe = (directory: string): boolean => {
+    try {
+      mkdirSync(directory, { recursive: true })
+      const file = join(directory, '.write-probe')
+      writeFileSync(file, 'ok', 'utf8')
+      unlinkSync(file)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const current = app.getPath('userData')
+  if (probe(current)) return true
+  // On some Windows setups every profile folder outside the installation is
+  // blocked for electron.exe, but the project folder itself is writable, so it
+  // is the last resort that keeps settings alive there too.
+  const fallbacks = [
+    join(app.getPath('appData'), 'SymCad', 'profile'),
+    join(app.getPath('temp'), 'SymCad-profile'),
+    join(app.getAppPath(), 'data', 'profile'),
+    join(process.cwd(), 'data', 'profile'),
+  ]
+  for (const candidate of fallbacks) {
+    if (!probe(candidate)) continue
+    app.setPath('userData', candidate)
+    console.warn(`SymCad profile moved to ${candidate}: ${current} is not writable`)
+    return true
+  }
+  console.warn('SymCad cannot write settings anywhere; running without persistence')
+  return false
+}
+
+// Must run before the app is ready, so Chromium picks up the new profile path.
+ensureWritableUserData()
+
+// One window per profile: a second launch focuses the running copy instead of
+// opening another one. When the profile is not writable the lock file cannot be
+// created reliably, so there the app always starts (a stale lock used to make it
+// quit silently straight after launch).
+/** PID of the copy that is really running, or null. */
+function liveInstancePid(): number | null {
+  try {
+    const pid = Number(readFileSync(join(app.getPath('userData'), 'instance.pid'), 'utf8').trim())
+    if (!Number.isFinite(pid) || pid <= 0 || pid === process.pid) return null
+    process.kill(pid, 0)
+    return pid
+  } catch {
+    return null
+  }
+}
+
+function rememberInstancePid() {
+  try {
+    writeFileSync(join(app.getPath('userData'), 'instance.pid'), String(process.pid), 'utf8')
+  } catch {
+    // Settings may be unreadable here; the app still works for this session.
+  }
+}
+
+const haveLock = app.requestSingleInstanceLock()
+const otherInstance = liveInstancePid()
+if (!haveLock) console.warn(`SymCad instance lock not granted (another copy pid: ${otherInstance ?? 'none'})`)
+
+/**
+ * SymCad.bat rebuilds out\ whenever the sources changed, but a copy that is
+ * already open still runs the bundle it started with. Launching the launcher
+ * again then silently focused that old copy, which is why "restart and nothing
+ * is new" happened. Compare the bundle timestamp with this run and offer a
+ * reload instead of leaving the stale window in front.
+ */
+const rendererBundle = join(__dirname, '../renderer/index.js')
+const startedAt = Date.now()
+let updateNoticeShown = false
+
+function offerRestartForNewBuild(): void {
+  // E2E runs rebuild the bundle while the harness keeps the window open; a
+  // modal prompt there would block the automation.
+  if (process.env.SYMCAD_NO_RESTART_PROMPT === '1') return
+  if (updateNoticeShown || !mainWindow) return
+  let rebuiltAt = 0
+  try { rebuiltAt = statSync(rendererBundle).mtimeMs } catch { return }
+  if (rebuiltAt <= startedAt) return
+  updateNoticeShown = true
+  logger.info('Renderer bundle is newer than this run; offering a restart', { rebuiltAt, startedAt })
+  const options = {
+    type: 'info' as const,
+    title: 'SymCad',
+    message: 'SymCad has been updated',
+    detail: 'A newer build was created after this window was opened. Restart now to load it; otherwise the previous build keeps running until you restart.',
+    buttons: ['Restart now', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+  }
+  void dialog.showMessageBox(mainWindow, options).then((result) => {
+    if (result.response !== 0) return
+    app.relaunch()
+    app.exit(0)
+  }).catch(() => { /* the prompt is optional */ })
+}
+
+if (haveLock) {
+  app.on('second-instance', () => {
+    const window = currentWindow()
+    if (window) {
+      if (window.isMinimized()) window.restore()
+      window.focus()
+    }
+    offerRestartForNewBuild()
+  })
+  rememberInstancePid()
+} else if (otherInstance) {
+  // A real copy is running and has just been focused: stay silent instead of
+  // opening a duplicate window.
+  quitForExistingInstance = true
+  app.quit()
+} else {
+  // The lock was refused but nothing is running (a stale lock after a crashed
+  // or force-closed copy). Starting anyway is what keeps the launcher alive; a
+  // refused-but-empty lock used to close the app silently right after launch.
+  rememberInstancePid()
+}
+
+// ---------------------------------------------------------------------------
+// Graphics fallback ladder for Windows machines that cannot spawn Chromium's
+// GPU (and sometimes renderer) child processes:
+//   hardware — normal GPU rendering
+//   software — GPU work disabled, SwiftShader for WebGL
+//   single   — one process, no GPU, UI without the 3D canvas
+// The working mode is remembered in <userData>/gpu-mode.txt.
+// ---------------------------------------------------------------------------
+type GpuMode = 'hardware' | 'software' | 'single'
+
+function gpuModeFilePath(): string {
+  return join(app.getPath('userData'), 'gpu-mode.txt')
+}
+
+function legacySafeModeFlagPath(): string {
+  return join(app.getPath('userData'), 'safe-mode.flag')
+}
+
+function readStoredGpuMode(): GpuMode | undefined {
+  try {
+    const stored = readFileSync(gpuModeFilePath(), 'utf8').trim()
+    if (stored === 'hardware' || stored === 'software' || stored === 'single') return stored
+  } catch {
+    // No stored mode yet.
+  }
+  try {
+    if (existsSync(legacySafeModeFlagPath())) return 'software'
+  } catch {
+    // Ignore unreadable user data.
+  }
+  return undefined
+}
+
+function requestedGpuMode(): GpuMode {
+  if (process.argv.includes('--hardware')) return 'hardware'
+  if (process.argv.includes('--single-process-ui')) return 'single'
+  if (process.argv.includes('--safe-mode')) return 'software'
+  return readStoredGpuMode() ?? 'hardware'
+}
+
+const gpuMode = requestedGpuMode()
+const explicitGpuMode = process.argv.some((argument) =>
+  argument === '--hardware' || argument === '--safe-mode' || argument === '--single-process-ui')
+
+function persistGpuMode(mode: GpuMode) {
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true })
+    // Retry: Windows briefly returns EPERM while a previous handle closes.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        writeFileSync(gpuModeFilePath(), `${mode}\n`, 'utf8')
+        break
+      } catch (error) {
+        if (attempt >= 4) throw error
+        const until = Date.now() + 30 * (attempt + 1)
+        while (Date.now() < until) { /* wait for the lock to clear */ }
+      }
+    }
+    if (mode !== 'software') {
+      try { unlinkSync(legacySafeModeFlagPath()) } catch { /* nothing to remove */ }
+    }
+    logger.info('Stored the working graphics mode', { mode })
+  } catch (error) {
+    logger.warn('Could not store the graphics mode', error)
+  }
+}
+
+// This app loads only local content. Chromium's sandbox is off because the
+// affected machines cannot create sandboxed child processes at all; context
+// isolation stays on and the page never gets Node access.
+app.commandLine.appendSwitch('no-sandbox')
+app.commandLine.appendSwitch('disable-gpu-sandbox')
+
+if (gpuMode === 'software') {
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader')
+  app.commandLine.appendSwitch('use-angle', 'swiftshader')
+}
+
+if (gpuMode === 'single') {
+  // Last resort for machines that cannot create child processes at all.
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('no-sandbox')
+  app.commandLine.appendSwitch('single-process')
+  app.commandLine.appendSwitch('disable-gpu')
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+}
+
+process.on('uncaughtException', (error) => {
+  try { logger.error('Uncaught exception', error) } catch { /* logging is best effort */ }
+})
+process.on('unhandledRejection', (reason) => {
+  try { logger.error('Unhandled rejection', reason) } catch { /* logging is best effort */ }
+})
+try {
+  logger.info('SymCad main process starting', {
+    argv: process.argv.slice(1),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    gpuMode,
+  })
+} catch {
+  // The user data folder may not exist yet on a very first run.
+}
+
+/** The generated app icon during development; packaged builds use the exe icon. */
+function windowIcon(): string | undefined {
+  if (app.isPackaged) return undefined
+  const candidate = join(app.getAppPath(), 'build', 'icon.ico')
+  return existsSync(candidate) ? candidate : undefined
+}
+
+function splashHtml(): string {
+  let logo = ''
+  try {
+    logo = readFileSync(join(app.getAppPath(), 'assets', 'icons', 'symcad.svg'), 'utf8')
+  } catch {
+    logo = ''
+  }
+  const mark = logo.includes('<svg') ? logo : '<div class="wordmark">S</div>'
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    html,body{margin:0;height:100%;background:#0b1117;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif}
+    .card{height:100%;box-sizing:border-box;background:linear-gradient(160deg,#16222b,#0a1117 72%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;color:#e8eaf0}
+    svg{width:104px;height:104px}
+    .wordmark{width:104px;height:104px;border-radius:26px;background:#171b21;color:#8de8d1;font-size:52px;display:flex;align-items:center;justify-content:center;font-weight:600}
+    .name{font-size:22px;letter-spacing:.04em;font-weight:600;margin-top:4px}
+    .tag{font-size:10.5px;color:#8593a1;letter-spacing:.14em;text-transform:uppercase}
+    .bar{width:148px;height:3px;border-radius:99px;background:#1d2932;overflow:hidden;margin-top:8px}
+    .bar i{display:block;width:42%;height:100%;border-radius:99px;background:linear-gradient(90deg,#8de8d1,#36a98f);animation:slide 1.15s ease-in-out infinite}
+    @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
+  </style></head><body><div class="card">${mark}<div class="name">SymCad</div><div class="tag">Local CAD workspace</div><div class="bar"><i></i></div></div></body></html>`
+}
+
+/**
+ * A small branded window shown while the workspace loads. Only used with the
+ * hardware path: transparent/always-on-top windows are a known source of
+ * Chromium CHECK crashes when GPU compositing is disabled.
+ */
+function showSplash(): BrowserWindow | null {
+  if (gpuMode !== 'hardware') return null
+  try {
+    const splash = new BrowserWindow({
+      width: 420,
+      height: 300,
+      frame: false,
+      resizable: false,
+      movable: true,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      show: false,
+      backgroundColor: '#0b1117',
+      webPreferences: { sandbox: false },
+    })
+    void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashHtml())}`)
+    splash.once('ready-to-show', () => splash.show())
+    return splash
+  } catch (error) {
+    logger.warn('Splash screen could not be shown', error)
+    return null
+  }
+}
+
+interface WindowState {
+  width: number
+  height: number
+  x?: number
+  y?: number
+  maximized: boolean
+}
+
+function windowStatePath() {
+  return join(app.getPath('userData'), 'window-state.json')
+}
+
+function loadWindowState(): WindowState {
+  try {
+    const parsed = JSON.parse(readFileSync(windowStatePath(), 'utf8')) as Partial<WindowState>
+    return {
+      width: typeof parsed.width === 'number' ? Math.max(1024, parsed.width) : 1480,
+      height: typeof parsed.height === 'number' ? Math.max(680, parsed.height) : 920,
+      x: typeof parsed.x === 'number' ? parsed.x : undefined,
+      y: typeof parsed.y === 'number' ? parsed.y : undefined,
+      maximized: Boolean(parsed.maximized),
+    }
+  } catch {
+    return { width: 1480, height: 920, maximized: false }
+  }
+}
+
+function saveWindowState(window: BrowserWindow) {
+  try {
+    const bounds = window.getNormalBounds()
+    writeFileSync(windowStatePath(), JSON.stringify({
+      width: bounds.width,
+      height: bounds.height,
+      x: bounds.x,
+      y: bounds.y,
+      maximized: window.isMaximized(),
+    } satisfies WindowState), 'utf8')
+  } catch (error) {
+    logger.warn('Could not save the window state', error)
+  }
+}
+
+/** Windows passes the associated file as a command-line argument. */
+function captureDocumentArgument() {
+  const candidate = process.argv.slice(1).find((argument) => argument.toLowerCase().endsWith('.symcad'))
+  if (candidate) pendingDocumentPath = candidate
+}
+
+function createWindow() {
+  logger.info('Creating SymCad window')
+  const state = loadWindowState()
+  mainWindow = new BrowserWindow({
+    width: state.width,
+    height: state.height,
+    x: state.x,
+    y: state.y,
+    minWidth: 1024,
+    minHeight: 680,
+    title: 'SymCad',
+    frame: false,
+    icon: windowIcon(),
+    backgroundColor: '#101216',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      // A CAD session runs long CSG builds; Chromium otherwise freezes timers
+      // and requestAnimationFrame when the window is covered or the desktop is
+      // locked, which made a 10-minute hole apply look like a hang.
+      backgroundThrottling: false,
+    },
+  })
+
+  startupTrace('window created')
+
+  if (state.maximized) mainWindow.maximize()
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+  const splash = showSplash()
+  const splashShownAt = Date.now()
+  const closeSplash = () => {
+    if (!splash || splash.isDestroyed()) return
+    // Keep it visible only long enough not to flash, then get out of the way.
+    // It used to sit on top for a fixed 1.9 s, which made every cold start feel
+    // far slower than the app actually is (the workspace is ready in ~0.8 s).
+    const wait = Math.max(0, 260 - (Date.now() - splashShownAt))
+    setTimeout(() => { if (!splash.isDestroyed()) splash.close() }, wait)
+  }
+  // Safety net in case the renderer never reports back.
+  if (splash) setTimeout(() => { if (!splash.isDestroyed()) splash.close() }, 8000)
+  mainWindow.webContents.once('did-finish-load', () => {
+    // The window and renderer loaded: this graphics mode works, remember it.
+    closeSplash()
+    startupTrace('renderer loaded')
+    logger.info('Renderer finished loading', { gpuMode })
+    if (explicitGpuMode || readStoredGpuMode() !== gpuMode) persistGpuMode(gpuMode)
+  })
+  mainWindow.webContents.on('before-input-event', (_event, input) => {
+    if (input.type !== 'keyDown' || !devToolsEnabled) return
+    if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {
+      mainWindow?.webContents.toggleDevTools()
+    }
+  })
+  mainWindow.on('close', () => { if (mainWindow) saveWindowState(mainWindow) })
+  mainWindow.on('closed', () => { mainWindow = null })
+}
+
+function currentWindow(): BrowserWindow {
+  return mainWindow ?? BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+}
+
+function dataFolder() {
+  // Tests and portable launches can keep autosaves, the library and
+  // screenshots beside their own profile instead of mixing them with the
+  // user's real project data.
+  if (process.env.SYMCAD_DATA_DIR) return process.env.SYMCAD_DATA_DIR
+  // Development builds write next to the sources: that folder is always writable
+  // even when the Windows profile folders are protected by policy/antivirus.
+  return app.isPackaged ? app.getPath('userData') : join(app.getAppPath(), 'data')
+}
+
+function libraryFile() {
+  return join(dataFolder(), 'library.json')
+}
+
+function autosaveFolder() {
+  return join(dataFolder(), 'autosave')
+}
+
+function autosaveHistoryFolder() {
+  return join(autosaveFolder(), 'history')
+}
+
+/**
+ * Write a theme/settings JSON the user picked. Security software can refuse
+ * every write outside the app folder; then the bytes still land in the project
+ * data folder and Explorer opens on them, so the choice is never lost.
+ */
+async function writeFileWithFallback(chosenPath: string, payload: Buffer | string): Promise<{ path: string; fallback?: boolean; reason?: string }> {
+  try {
+    await writeFile(chosenPath, payload)
+    return { path: chosenPath }
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code ?? '' : ''
+    const reason = error instanceof Error ? `${code} ${error.message}`.trim() : String(error)
+    const folder = join(dataFolder(), 'exports')
+    const fallback = join(folder, chosenPath.split(/[\\/]/).pop() || `symcad-${Date.now()}.bin`)
+    logger.warn('Writing at the chosen path was refused; saving into project data', { chosenPath, reason, fallback })
+    await mkdir(folder, { recursive: true })
+    try {
+      await writeFile(fallback, payload)
+    } catch (secondError) {
+      logger.error('Even the project data folder refused the write', secondError)
+      throw secondError
+    }
+    shell.showItemInFolder(fallback)
+    return { path: fallback, fallback: true, reason }
+  }
+}
+
+/**
+ * The folder the export dialog proposes next time, and the folder the user
+ * picked last. Saving exports works like "Save to folder": Windows' save-as
+ * dialog refuses a protected folder with its "administrator rights" message
+ * long before SymCad can write, so asking for a folder and writing the file
+ * ourselves is the only flow that can either succeed or explain honestly.
+ */
+
+/** `<name>.stl`, `<name>-2.stl`, ... — never silently overwrite an export. */
+function uniqueExportPath(folder: string, name: string): string {
+  const dot = name.lastIndexOf('.')
+  const base = dot > 0 ? name.slice(0, dot) : name
+  const extension = dot > 0 ? name.slice(dot) : ''
+  let candidate = join(folder, name)
+  let counter = 2
+  while (existsSync(candidate)) {
+    candidate = join(folder, `${base}-${counter}${extension}`)
+    counter += 1
+  }
+  return candidate
+}
+
+/** Open the antivirus UI (or Windows Security) so the user can allow SymCad. */
+async function openSecuritySettings(): Promise<void> {
+  for (const candidate of [
+    'C:\\Program Files\\Avast Software\\Avast\\avastui.exe',
+    'C:\\Program Files (x86)\\Avast Software\\Avast\\avastui.exe',
+  ]) {
+    try {
+      if (existsSync(candidate)) {
+        const error = await shell.openPath(candidate)
+        if (!error) return
+      }
+    } catch { /* try the next candidate */ }
+  }
+  try { await shell.openExternal('windowsdefender://') } catch { /* nothing else to open */ }
+}
+
+/** The blocked-save explanation, shown once per session with an action button. */
+let securityModalShown = false
+async function explainBlockedSave(fallback: string, requestedFolder?: string, reason?: string): Promise<void> {
+  if (securityModalShown || process.env.SYMCAD_NO_RESTART_PROMPT) return
+  securityModalShown = true
+  const where = requestedFolder ? `Mapē "${requestedFolder}" rakstīt neļāva drošības programma vai Windows.` : 'Rakstīt neļāva drošības programma vai Windows.'
+  try {
+    const answer = await dialog.showMessageBox(currentWindow(), {
+      type: 'warning',
+      title: 'Saglabāšanu bloķē drošības politika',
+      message: 'Fails saglabāts drošā vietā',
+      detail: `${where}${reason ? `\nKļūdas kods: ${reason}` : ''}\n\nFails jau ir šeit:\n${fallback}\n\nAtvēru arī tavu izvēlēto mapi — pārvelc failu tur ar peli (Explorer drīkst rakstīt).\n\nLai turpmāk saglabātu automātiski: atļauj SymCad antivīrusā (Avast → Aizsardzība → Ransomware Shield → Atļautās lietotnes) un Windows drošībā (Virus & threat protection → Ransomware protection → Allow an app through Controlled folder access).`,
+      buttons: ['Atvērt Avast iestatījumus', 'Rādīt failu', 'Aizvērt'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    })
+    if (answer.response === 0) await openSecuritySettings()
+    else if (answer.response === 1) shell.showItemInFolder(fallback)
+  } catch { /* the toast still carries the explanation */ }
+}
+
+/** Save an export that the chosen folder refused, and show exactly where it is. */
+async function saveIntoProjectData(
+  name: string,
+  payload: Buffer | string,
+  extras?: { requestedFolder?: string; reason?: string },
+): Promise<{ canceled: false; filePath: string; message: string }> {
+  const folder = join(dataFolder(), 'exports')
+  const fileName = name.replace(/[\\/:*?"<>|]+/g, '-').trim() || `symcad-${Date.now()}.bin`
+  await mkdir(folder, { recursive: true })
+  const fallback = uniqueExportPath(folder, fileName)
+  await writeFile(fallback, payload)
+  shell.showItemInFolder(fallback)
+  // Open the folder the user wanted as well: Explorer itself may copy the file
+  // there (security software trusts the user's own file manager).
+  if (extras?.requestedFolder) void shell.openPath(extras.requestedFolder).catch(() => '')
+  logger.info('Export delivered into the project data folder', {
+    filePath: fallback,
+    requestedFolder: extras?.requestedFolder,
+    reason: extras?.reason,
+  })
+  const where = extras?.requestedFolder ? ` mapē "${extras.requestedFolder}"` : ''
+  void explainBlockedSave(fallback, extras?.requestedFolder, extras?.reason)
+  return {
+    canceled: false,
+    filePath: fallback,
+    message: `Drošības politika neļāva SymCad ierakstīt${where}. Fails ir saglabāts: ${fallback} — atvēru arī tavu mapi, pārvelc failu tur ar peli (Explorer drīkst rakstīt). Lai turpmāk saglabātu automātiski, atļauj SymCad antivīrusā un Windows sadaļā Controlled folder access.`,
+  }
+}
+
+/**
+ * The folder the user picked last, remembered across sessions and used by every
+ * file dialog (export, save, open, import, screenshot). The user asked for all
+ * loading/saving to start in Downloads or any folder they choose.
+ */
+let folderPrefsCache: string | null = null
+function folderPrefsPath() {
+  return join(dataFolder(), 'folders.json')
+}
+function rememberedFolder(): string | null {
+  if (folderPrefsCache) return folderPrefsCache
+  try {
+    const parsed = JSON.parse(readFileSync(folderPrefsPath(), 'utf8')) as { folder?: unknown }
+    if (typeof parsed.folder === 'string' && existsSync(parsed.folder)) {
+      folderPrefsCache = parsed.folder
+      return folderPrefsCache
+    }
+  } catch { /* first run or an unreadable file */ }
+  return null
+}
+function defaultFolder(): string {
+  const saved = rememberedFolder()
+  if (saved) return saved
+  try { return app.getPath('documents') } catch { return app.getPath('temp') }
+}
+function rememberFolder(folder?: string | null): void {
+  if (!folder) return
+  try {
+    mkdirSync(dataFolder(), { recursive: true })
+    writeFileSync(folderPrefsPath(), JSON.stringify({ folder }, null, 2), 'utf8')
+  } catch (error) {
+    logger.warn('Could not remember the default folder', error)
+  }
+  folderPrefsCache = folder
+}
+
+ipcMain.handle('app:version', () => app.getVersion())
+
+/**
+ * Update check without shipping an updater: the feed is either a JSON manifest
+ * (`{ "version": "0.14.0", "url": "…", "notes": "…" }`) or `github:owner/repo`,
+ * which reads the newest GitHub release. Everything stays offline until the
+ * user presses the button.
+ */
+/** Read a manifest body (`{version,url,notes}`) or a GitHub release body. */
+function releaseFromBody(body: Record<string, unknown>, github: boolean) {
+  if (github) {
+    const tag = String(body.tag_name ?? '')
+    return {
+      latest: tag.replace(/^v/i, ''),
+      url: typeof body.html_url === 'string' ? body.html_url : undefined,
+      notes: typeof body.body === 'string' ? body.body.slice(0, 4000) : undefined,
+    }
+  }
+  const latest = String(body.version ?? body.latest ?? '')
+  if (!latest) throw new Error('no-version')
+  return {
+    latest: latest.replace(/^v/i, ''),
+    url: typeof body.url === 'string' ? body.url : typeof body.download === 'string' ? body.download : undefined,
+    notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : undefined,
+  }
+}
+
+async function readUpdateFeed(feed: string) {
+  const source = feed.trim()
+  if (!source) throw new Error('no-feed')
+  let endpoint: string
+  let github = false
+  let localFile: string | null = null
+  if (/^github:/i.test(source)) {
+    const repo = source.replace(/^github:/i, '').trim()
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('invalid-feed')
+    endpoint = `https://api.github.com/repos/${repo}/releases/latest`
+    github = true
+  } else if (/^file:\/\//i.test(source)) {
+    try { localFile = fileURLToPath(source) } catch { throw new Error('invalid-feed') }
+    endpoint = ''
+  } else if (/^[a-z]:[\\/]/i.test(source) || source.startsWith('\\\\')) {
+    // A local path keeps the check usable on a machine that builds its own
+    // installers (the manifest sits next to them in dist/).
+    localFile = source
+    endpoint = ''
+  } else {
+    if (!/^https?:\/\//i.test(source)) throw new Error('invalid-feed')
+    endpoint = source
+  }
+  if (localFile) {
+    let raw: string
+    try {
+      raw = await readFile(localFile, 'utf8')
+    } catch {
+      throw new Error('file-missing')
+    }
+    let body: unknown
+    try { body = JSON.parse(raw) } catch { throw new Error('invalid-json') }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid-json')
+    return releaseFromBody(body as Record<string, unknown>, false)
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 12000)
+  try {
+    const response = await fetch(endpoint, {
+      signal: controller.signal,
+      headers: { Accept: 'application/vnd.github+json, application/json', 'User-Agent': 'SymCad-update-check' },
+    })
+    if (!response.ok) throw new Error(`http-${response.status}`)
+    const body = await response.json() as Record<string, unknown>
+    return releaseFromBody(body, github)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+ipcMain.handle('app:check-updates', async (_event, feed: unknown) => {
+  const current = app.getVersion()
+  const checkedAt = Date.now()
+  if (typeof feed !== 'string') return { ok: false, current, error: 'invalid-feed', checkedAt }
+  try {
+    const release = await readUpdateFeed(feed)
+    return { ok: true, current, checkedAt, ...release }
+  } catch (error) {
+    const raw = String((error as Error)?.message ?? error)
+    return { ok: false, current, checkedAt, error: raw === 'The operation was aborted.' ? 'timeout' : raw.slice(0, 200) }
+  }
+})
+
+ipcMain.handle('app:open-external', async (_event, url: unknown) => {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false
+  try {
+    await shell.openExternal(url)
+    return true
+  } catch {
+    return false
+  }
+})
+
+// Headless save used by the save → close → reopen tests. It writes exactly the
+// same serialised document as Save, but without a native dialog.
+ipcMain.handle('document:write-path', async (_event, filePath: unknown, contents: unknown) => {
+  if (typeof filePath !== 'string' || !filePath.toLowerCase().endsWith('.symcad')) {
+    return { ok: false, message: 'A .symcad path is required.' }
+  }
+  if (typeof contents !== 'string' || contents.length > 250_000_000) {
+    return { ok: false, message: 'Invalid document contents.' }
+  }
+  try {
+    await writeFile(filePath, contents, 'utf8')
+    return { ok: true, message: filePath }
+  } catch (error) {
+    return { ok: false, message: String((error as Error)?.message ?? error) }
+  }
+})
+
+ipcMain.handle('app:get-default-folder', () => defaultFolder())
+ipcMain.handle('app:choose-default-folder', async () => {
+  const result = await dialog.showOpenDialog(currentWindow(), {
+    title: 'Noklusējuma mape visiem failiem',
+    defaultPath: defaultFolder(),
+    buttonLabel: 'Izvēlēties šo mapi',
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (result.canceled || !result.filePaths[0]) return { canceled: true }
+  rememberFolder(result.filePaths[0])
+  return { canceled: false, folder: result.filePaths[0] }
+})
+ipcMain.handle('document:open', async () => {
+  const result = await dialog.showOpenDialog(currentWindow(), {
+    title: 'Open SymCad document',
+    defaultPath: defaultFolder(),
+    properties: ['openFile'],
+    filters: [
+      { name: 'SymCad project', extensions: ['symcad', 'json'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  })
+  if (result.canceled || !result.filePaths[0]) return { canceled: true }
+  const filePath = result.filePaths[0]
+  rememberFolder(dirname(filePath))
+  return { canceled: false, filePath, contents: await readFile(filePath, 'utf8') }
+})
+ipcMain.handle('document:open-path', async (_event, filePath: string) => {
+  if (typeof filePath !== 'string' || !filePath.toLowerCase().endsWith('.symcad')) return { canceled: true }
+  try {
+    const contents = await readFile(filePath, 'utf8')
+    rememberFolder(dirname(filePath))
+    return { canceled: false, filePath, contents }
+  } catch (error) {
+    logger.warn('Could not open the requested document', error)
+    return { canceled: true }
+  }
+})
+ipcMain.handle('document:take-pending', async () => {
+  if (!pendingDocumentPath) return { canceled: true }
+  const filePath = pendingDocumentPath
+  pendingDocumentPath = null
+  try {
+    return { canceled: false, filePath, contents: await readFile(filePath, 'utf8') }
+  } catch (error) {
+    logger.warn('Could not read the associated document', error)
+    return { canceled: true }
+  }
+})
+ipcMain.handle('document:save', async (_event, request: SaveFileRequest) => {
+  const safeName = (request.suggestedName || 'Untitled.symcad').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Untitled.symcad'
+  // Ask for a folder and write the project ourselves: Windows' save-as dialog
+  // checks the target folder and refuses protected ones with its "administrator
+  // rights" message before SymCad ever sees a path.
+  const suggested = defaultFolder()
+  let picked
+  try {
+    picked = await dialog.showOpenDialog(currentWindow(), {
+      title: 'Save SymCad document: izvēlies mapi',
+      defaultPath: suggested,
+      buttonLabel: 'Saglabāt šajā mapē',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    logger.warn('Project folder picker failed; delivering into project data', { reason })
+    const saved = await saveIntoProjectData(safeName, request.contents, { reason })
+    return { canceled: false, filePath: saved.filePath, message: saved.message }
+  }
+  if (picked.canceled || !picked.filePaths[0]) return { canceled: true }
+  const folder = picked.filePaths[0]
+  rememberFolder(folder)
+  const target = join(folder, safeName)
+  await rotateBackups(target, request.backupCount ?? 0)
+  try {
+    await writeFile(target, request.contents)
+    return { canceled: false, filePath: target }
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code ?? '' : ''
+    const reason = error instanceof Error ? `${code} ${error.message}`.trim() : String(error)
+    logger.warn('The chosen folder refused the project; delivering into project data', { target, reason })
+    try {
+      const saved = await saveIntoProjectData(safeName, request.contents, { requestedFolder: folder, reason })
+      return { canceled: false, filePath: saved.filePath, message: saved.message }
+    } catch (second) {
+      logger.error('Delivering the project into project data failed', second)
+      return { canceled: false, message: `Saglabāt neizdevās: ${reason}` }
+    }
+  }
+})
+
+/** Keep up to `count` copies of the previous file as `<name>.bak1..bakN`. */
+async function rotateBackups(filePath: string, count: number) {
+  const limit = Math.max(0, Math.min(20, Math.trunc(count)))
+  if (limit === 0) return
+  try {
+    const previous = await readFile(filePath, 'utf8')
+    for (let index = limit - 1; index >= 1; index -= 1) {
+      const from = `${filePath}.bak${index}`
+      if (!existsSync(from)) continue
+      const to = `${filePath}.bak${index + 1}`
+      await unlink(to).catch(() => undefined)
+      await rename(from, to)
+    }
+    await writeFile(`${filePath}.bak1`, previous, 'utf8')
+  } catch {
+    // First save of this file: nothing to back up yet.
+  }
+}
+ipcMain.handle('theme:open', async () => {
+  const result = await dialog.showOpenDialog(currentWindow(), {
+    title: 'Import SymCad theme',
+    defaultPath: defaultFolder(),
+    properties: ['openFile'],
+    filters: [{ name: 'SymCad theme', extensions: ['json'] }],
+  })
+  if (result.canceled || !result.filePaths[0]) return { canceled: true }
+  const filePath = result.filePaths[0]
+  rememberFolder(dirname(filePath))
+  return { canceled: false, filePath, contents: await readFile(filePath, 'utf8') }
+})
+ipcMain.handle('icons:list-themes', async () => {
+  const themeRoots = app.isPackaged
+    ? [join(process.resourcesPath, 'icon-themes'), userIconThemeRoot()]
+    : [join(__dirname, '../../icon-themes'), join(process.cwd(), 'icon-themes'), userIconThemeRoot()]
+  const packs = await Promise.all(themeRoots.map((root) => scanIconThemes(root)))
+  return [...new Map(packs.flat().map((theme) => [theme.id, theme])).values()]
+})
+ipcMain.handle('icons:import-theme', async (_event, requested?: unknown) => {
+  let source: string
+  if (typeof requested === 'string' && requested.trim()) {
+    source = requested.trim()
+  } else {
+    const picked = await dialog.showOpenDialog(currentWindow(), {
+      title: 'Add an icon pack: choose its folder',
+      properties: ['openDirectory'],
+      buttonLabel: 'Add icon pack',
+    })
+    if (picked.canceled || !picked.filePaths[0]) return { canceled: true }
+    source = picked.filePaths[0]
+  }
+  try {
+    const pack = await importIconThemePack(source, userIconThemeRoot())
+    logger.info('Icon pack imported', { id: pack.id, label: pack.label, icons: pack.assets.length })
+    return { canceled: false, theme: { id: pack.id, label: pack.label, icons: pack.icons } }
+  } catch (error) {
+    const reason = String((error as Error)?.message ?? error)
+    logger.warn('Icon pack import failed', { folder: source, reason })
+    return { canceled: false, error: reason }
+  }
+})
+ipcMain.handle('icons:open-folder', async () => {
+  const folder = userIconThemeRoot()
+  try { await mkdir(folder, { recursive: true }) } catch { /* shell.openPath reports it */ }
+  const error = await shell.openPath(folder)
+  if (error) logger.warn('Opening the icon folder failed', { folder, error })
+  return error === ''
+})
+ipcMain.handle('theme:save', async (_event, request: { contents: string; suggestedName: string }) => {
+  const result = await dialog.showSaveDialog(currentWindow(), {
+    title: 'Export SymCad theme',
+    defaultPath: join(defaultFolder(), request.suggestedName),
+    filters: [{ name: 'SymCad theme', extensions: ['json'] }],
+  })
+  if (result.canceled || !result.filePath) return { canceled: true }
+  rememberFolder(dirname(result.filePath))
+  const saved = await writeFileWithFallback(result.filePath, request.contents)
+  return { canceled: false, filePath: saved.path, message: saved.fallback ? `Nevarēju rakstīt atlasītajā mapē; saglabāts: ${saved.path}` : undefined }
+})
+
+/** Shortcut details for both installed and development runs. */
+function shortcutDetails() {
+  if (app.isPackaged) {
+    return { target: process.execPath, args: '', cwd: dirname(process.execPath), icon: app.getPath('exe') }
+  }
+  const project = app.getAppPath()
+  const iconPath = join(project, 'build', 'icon.ico')
+  const icon = existsSync(iconPath) ? iconPath : undefined
+  // During development the shortcut MUST go through a launcher, otherwise it
+  // starts the last build and source changes never appear. The project ships
+  // `SymCad.bat`; older notes referenced `SymCad.cmd`, so accept either.
+  const launcher = [join(project, 'SymCad.cmd'), join(project, 'SymCad.bat')].find((candidate) => existsSync(candidate))
+  if (launcher) {
+    // Windows shells cannot launch a .cmd directly from every shortcut target,
+    // so wrap it in cmd.exe /c. This also keeps the console hidden in the .vbs
+    // style launcher used by the installer.
+    const shellExe = process.env.ComSpec || join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
+    return { target: shellExe, args: `/c ""${launcher}""`, cwd: project, icon }
+  }
+  return { target: process.execPath, args: `"${project}"`, cwd: project, icon }
+}
+
+/** Writable folder for user-installed icon packs. */
+function userIconThemeRoot(): string {
+  return join(app.getPath('userData'), 'icon-themes')
+}
+
+function writeShortcut(shortcutPath: string): { success: boolean; message: string } {
+  if (process.platform !== 'win32') return { success: false, message: 'Shortcuts are created on Windows only.' }
+  try {
+    const details = shortcutDetails()
+    const success = shell.writeShortcutLink(shortcutPath, 'create', {
+      target: details.target,
+      args: details.args,
+      // Without a working directory a launcher started from a shortcut cannot
+      // find its own files, which made the shortcut open nothing.
+      cwd: details.cwd,
+      description: 'Launch SymCad CAD workspace',
+      icon: details.icon,
+      iconIndex: 0,
+    })
+    logger.info('Shortcut written', { shortcutPath, success, packaged: app.isPackaged })
+    return { success, message: success ? shortcutPath : 'Windows could not create the shortcut.' }
+  } catch (error) {
+    logger.error('Shortcut creation failed', error)
+    return { success: false, message: error instanceof Error ? error.message : 'Unknown shortcut error.' }
+  }
+}
+
+/**
+ * Windows profile folders (Desktop, Start menu) are sometimes protected by
+ * policy or antivirus. Try the requested location first, then the always
+ * writable project/app data folder, so the button never silently fails.
+ */
+function createShortcutWithFallback(folder: 'desktop' | 'startmenu'): { success: boolean; message: string } {
+  // shell.writeShortcutLink is Windows-only; macOS/Linux launch the app bundle
+  // or AppImage directly, so report it instead of throwing.
+  if (process.platform !== 'win32') {
+    return { success: false, message: 'Desktop shortcuts are available on Windows; on macOS/Linux use the app bundle or AppImage.' }
+  }
+  const candidates: string[] = []
+  try {
+    if (folder === 'desktop') candidates.push(join(app.getPath('desktop'), 'SymCad.lnk'))
+    else candidates.push(join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'SymCad.lnk'))
+  } catch (error) {
+    logger.warn('Resolving the preferred shortcut folder failed', error)
+  }
+  try { candidates.push(join(dataFolder(), 'SymCad.lnk')) } catch { /* ignore */ }
+  try { candidates.push(join(app.getAppPath(), 'SymCad.lnk')) } catch { /* ignore */ }
+
+  let last: { success: boolean; message: string } = { success: false, message: 'No writable folder for the shortcut.' }
+  for (const candidate of [...new Set(candidates)]) {
+    last = writeShortcut(candidate)
+    if (last.success) {
+      const where = folder === 'desktop' ? 'Desktop' : 'Start menu'
+      return { success: true, message: `${where}: ${candidate}` }
+    }
+  }
+  return last
+}
+
+ipcMain.handle('system:create-shortcut', () => createShortcutWithFallback('desktop'))
+ipcMain.handle('system:create-start-menu-shortcut', () => createShortcutWithFallback('startmenu'))
+async function writeImageWithFallback(target: string, png: Buffer): Promise<{ path?: string; message?: string }> {
+  try {
+    await writeFile(target, png)
+    return { path: target }
+  } catch (error) {
+    logger.warn('Saving the image at the chosen path failed', error)
+    const folders: string[] = []
+    try { folders.push(join(dataFolder(), 'Screenshots')) } catch { /* ignore */ }
+    try { folders.push(join(app.getPath('userData'), 'Screenshots')) } catch { /* ignore */ }
+    try { folders.push(join(app.getPath('documents'), 'SymCad Screenshots')) } catch { /* ignore */ }
+    try { folders.push(app.getPath('pictures')) } catch { /* ignore */ }
+    try { folders.push(app.getPath('temp')) } catch { /* ignore */ }
+    for (const folder of folders) {
+      try {
+        await mkdir(folder, { recursive: true })
+        const fallback = join(folder, `SymCad-${Date.now()}.png`)
+        await writeFile(fallback, png)
+        shell.showItemInFolder(fallback)
+        return { path: fallback, message: `Nav rakstīšanas tiesību izvēlētajā mapē; saglabāts: ${fallback}` }
+      } catch { /* try the next folder */ }
+    }
+    return { message: error instanceof Error ? error.message : 'Saving the image failed.' }
+  }
+}
+
+ipcMain.handle('screenshot:save', async (_event, request: { data: string; suggestedName?: string }) => {
+  const result = await dialog.showSaveDialog(currentWindow(), {
+    title: 'Save viewport screenshot',
+    defaultPath: join(defaultFolder(), request.suggestedName || 'SymCad-view.png'),
+    filters: [{ name: 'PNG image', extensions: ['png'] }],
+  })
+  if (result.canceled || !result.filePath) return { canceled: true }
+  rememberFolder(dirname(result.filePath))
+  const saved = await writeImageWithFallback(result.filePath, Buffer.from(request.data, 'base64'))
+  if (!saved.path) return { canceled: false, message: saved.message }
+  logger.info('Screenshot saved', { filePath: saved.path })
+  return { canceled: false, filePath: saved.path, message: saved.message }
+})
+ipcMain.handle('screenshot:window', async () => {
+  const win = currentWindow()
+  if (!win) return { canceled: true }
+  let image
+  try {
+    image = await win.webContents.capturePage()
+  } catch (error) {
+    logger.error('Window capture failed', error)
+    return { canceled: true }
+  }
+  let result
+  try {
+    result = await dialog.showSaveDialog(win, {
+      title: 'Save window screenshot',
+      defaultPath: join(defaultFolder(), `SymCad-${new Date().toISOString().slice(0, 10)}.png`),
+      filters: [{ name: 'PNG image', extensions: ['png'] }],
+    })
+  } catch (error) {
+    logger.warn('Screenshot save dialog failed; saving to the app folder instead', error)
+    const folder = join(app.getPath('userData'), 'Screenshots')
+    try {
+      await mkdir(folder, { recursive: true })
+      const fallback = join(folder, `SymCad-${Date.now()}.png`)
+      await writeFile(fallback, image.toPNG())
+      try { clipboard.writeImage(image) } catch { /* ignore */ }
+      return { canceled: false, filePath: fallback, message: `Saglabāts: ${fallback} · Nokopēts starpliktuvē` }
+    } catch (fallbackError) {
+      return { canceled: false, message: fallbackError instanceof Error ? fallbackError.message : 'Saving the image failed.' }
+    }
+  }
+  if (result.canceled || !result.filePath) return { canceled: true }
+  const saved = await writeImageWithFallback(result.filePath, image.toPNG())
+  try { clipboard.writeImage(image) } catch { /* clipboard may be unavailable */ }
+  if (!saved.path) return { canceled: false, message: saved.message }
+  rememberFolder(dirname(saved.path))
+  logger.info('Window screenshot saved', { filePath: saved.path })
+  const message = saved.message ?? 'Nokopēts arī starpliktuvē (Ctrl+V, lai ielīmētu jebkurā programmā)'
+  return { canceled: false, filePath: saved.path, message }
+})
+ipcMain.handle('image:open', async () => {
+  const result = await dialog.showOpenDialog(currentWindow(), {
+    title: 'Reference drawing',
+    defaultPath: defaultFolder(),
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+  })
+  if (result.canceled || !result.filePaths[0]) return { canceled: true }
+  const filePath = result.filePaths[0]
+  rememberFolder(dirname(filePath))
+  const buffer = await readFile(filePath)
+  const extension = filePath.split('.').pop()?.toLowerCase()
+  const mime = extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : 'image/jpeg'
+  return { canceled: false, filePath, dataUrl: `data:${mime};base64,${buffer.toString('base64')}` }
+})
+/**
+ * "Report a problem": every report is written into its own folder, then the
+ * main process delivers it. The destination address lives only here, so the
+ * interface (and the renderer bundle) never shows it.
+ */
+const REPORT_EMAIL = 'symcad24@gmail.com'
+/**
+ * `SYMCAD_REPORT_ENDPOINT` points the report at a self-hosted relay (or a test
+ * listener) without rebuilding and without exposing the mailbox in the UI.
+ */
+const REPORT_ENDPOINT = process.env.SYMCAD_REPORT_ENDPOINT?.trim() || `https://formsubmit.co/ajax/${REPORT_EMAIL}`
+/**
+ * WhatsApp group is the reliable channel: the e-mail relay only delivers after
+ * the mailbox owner confirms a one-time activation, which is why reports sent
+ * "by e-mail" never arrived. The group can be replaced in Settings.
+ */
+const REPORT_WHATSAPP = process.env.SYMCAD_SUPPORT_WHATSAPP?.trim() || SUPPORT_WHATSAPP_URL
+/**
+ * A user-supplied endpoint must be https, or http on loopback for tests and
+ * local relays. Anything else falls back to the built-in address, so a typo
+ * (or a `file:`/`javascript:` URL) can never redirect the report.
+ */
+function reportEndpoint(candidate?: string): string {
+  const value = candidate?.trim()
+  if (!value) return REPORT_ENDPOINT
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'https:') return url.toString()
+    if (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '::1'].includes(url.hostname)) return url.toString()
+  } catch { /* keep the built-in endpoint */ }
+  return REPORT_ENDPOINT
+}
+/** Fields are truncated so one report always stays small enough to send. */
+const REPORT_TEXT_LIMIT = 20_000
+const REPORT_ATTACHMENT_TYPES: Record<string, string> = {
+  png: 'image/png',
+  symcad: 'application/json',
+  txt: 'text/plain',
+  log: 'text/plain',
+}
+
+function reportsRoot(): string {
+  return join(dataFolder(), 'problem-reports')
+}
+
+function collectMachineInfo(): MachineInfoInput {
+  let screenInfo = 'unknown'
+  try {
+    const display = screen.getPrimaryDisplay()
+    screenInfo = `${display.size.width}x${display.size.height} (scale ${display.scaleFactor})`
+  } catch { /* headless or not ready */ }
+  let gpu = 'unknown'
+  try {
+    const status = app.getGPUFeatureStatus() as unknown as Record<string, string>
+    gpu = Object.entries(status).map(([key, value]) => `${key}=${value}`).join(', ') || 'unknown'
+  } catch { /* optional */ }
+  return {
+    osType: os.type(),
+    osRelease: os.release(),
+    osVersion: os.version(),
+    arch: os.arch(),
+    cpus: os.cpus().map((cpu) => cpu.model.trim()),
+    totalMemoryMb: Math.round(os.totalmem() / (1024 * 1024)),
+    freeMemoryMb: Math.round(os.freemem() / (1024 * 1024)),
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? '',
+    node: process.versions.node ?? '',
+    appVersion: app.getVersion(),
+    locale: app.getLocale(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'unknown',
+    screen: screenInfo,
+    gpu,
+    hostname: os.hostname(),
+    userData: app.getPath('userData'),
+    packaged: app.isPackaged,
+  }
+}
+
+/**
+ * Post a form to `endpoint`. Chromium's network stack is tried first: it
+ * trusts the system certificate store and honours the system proxy, so a
+ * machine whose filter injects its own CA does not fail on Node's bundle.
+ * The body is rebuilt per attempt because FormData is consumed by a send.
+ */
+async function deliverForm(endpoint: string, build: () => FormData): Promise<{ delivery: ProblemReportDelivery; detail?: string }> {
+  const post = async (fetcher: (url: string, init: RequestInit) => Promise<Response>) => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    try {
+      const response = await fetcher(endpoint, {
+        method: 'POST',
+        body: build(),
+        signal: controller.signal,
+        headers: { 'User-Agent': 'SymCad-problem-report' },
+      })
+      // HTTP 200 with success:"false" means "not delivered"; the relay uses it
+      // for its activation prompt, so the status code alone proves nothing.
+      return classifyDeliveryResponse(response.status, await response.json().catch(() => null))
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  try {
+    return await post((url, init) => net.fetch(url, init) as unknown as Promise<Response>)
+  } catch (first) {
+    try {
+      return await post((url, init) => fetch(url, init))
+    } catch (second) {
+      const outcome = classifyDeliveryError(second)
+      const earlier = classifyDeliveryError(first).detail
+      return { ...outcome, detail: outcome.detail === 'offline' && earlier ? earlier : outcome.detail }
+    }
+  }
+}
+
+/** Upload the files that are not already part of the message body. */
+async function deliverReport(endpoint: string, subject: string, text: string, folder: string, files: string[]): Promise<{ delivery: ProblemReportDelivery; detail?: string }> {
+  const blobs: Array<{ name: string; type: string; bytes: Buffer }> = []
+  for (const file of files) {
+    const type = REPORT_ATTACHMENT_TYPES[file.split('.').pop()?.toLowerCase() ?? '']
+    if (!type) continue
+    try {
+      blobs.push({ name: file, type, bytes: await readFile(join(folder, file)) })
+    } catch { /* an optional attachment must not block the report */ }
+  }
+  return deliverForm(endpoint, () => {
+    const form = new FormData()
+    form.append('_subject', subject)
+    form.append('_captcha', 'false')
+    form.append('_template', 'table')
+    form.append('message', text)
+    for (const blob of blobs) form.append('attachment', new Blob([new Uint8Array(blob.bytes)], { type: blob.type }), blob.name)
+    return form
+  })
+}
+
+interface CollectedReport {
+  ok: boolean
+  folder?: string
+  files?: string[]
+  detail?: string
+  stamp?: string
+  /** Visible report text; also the WhatsApp message body. */
+  reportText?: string
+}
+
+/**
+ * Write the whole report bundle (screenshot, project, machine info, report.txt
+ * and report.json) into its own folder. Both channels share it, so a report is
+ * never lost even when the chosen channel cannot deliver.
+ */
+async function collectProblemReport(request: ProblemReportRequest): Promise<CollectedReport> {
+  const fields = request?.fields
+  if (!fields || typeof fields.happened !== 'string' || !fields.happened.trim()) {
+    return { ok: false, detail: 'empty' }
+  }
+  const trimmed = (value: unknown, limit = REPORT_TEXT_LIMIT) => typeof value === 'string' ? value.slice(0, limit) : ''
+  const attachments = {
+    screenshots: Boolean(request.attachments?.screenshots),
+    lastFailure: Boolean(request.attachments?.lastFailure),
+    project: Boolean(request.attachments?.project),
+    machine: Boolean(request.attachments?.machine),
+  }
+  const stamp = reportStamp()
+  const folder = join(reportsRoot(), stamp)
+  const files: string[] = []
+  try {
+    await mkdir(folder, { recursive: true })
+  } catch (error) {
+    logger.error('Problem report folder could not be created', error)
+    return { ok: false, detail: 'folder' }
+  }
+  /** Write one bundle file; a failed optional attachment must not fail the report. */
+  const store = async (name: string, data: string | Buffer) => {
+    try {
+      await writeFile(join(folder, name), data)
+      files.push(name)
+    } catch (error) {
+      logger.warn('Problem report could not store a file', { name, error })
+    }
+  }
+
+  if (attachments.screenshots) {
+    const win = currentWindow()
+    if (win) {
+      try { await store('window.png', (await win.webContents.capturePage()).toPNG()) }
+      catch (error) { logger.warn('Report screenshot failed', error) }
+    }
+  }
+  const lastFailure = attachments.lastFailure ? trimmed(request.lastFailure, 200_000) : ''
+  if (lastFailure.trim()) await store('last-failure.txt', lastFailure)
+  const projectContents = attachments.project && typeof request.project?.contents === 'string' ? request.project.contents : ''
+  const projectName = projectContents.trim()
+    ? safeReportFileName(request.project?.name || request.documentName || 'project.symcad')
+    : undefined
+  if (projectName) await store(projectName, projectContents)
+
+  let machineInfo: MachineInfoInput | undefined
+  if (attachments.machine) {
+    machineInfo = collectMachineInfo()
+    await store('machine-info.txt', buildMachineInfo(machineInfo))
+    const logPath = join(app.getPath('userData'), 'symcad-app.log')
+    if (existsSync(logPath)) {
+      try { await store('symcad-app.log', await readFile(logPath)) }
+      catch { /* the log is optional */ }
+    }
+  }
+
+  const report: ProblemReportRequest = {
+    fields: {
+      happened: trimmed(fields.happened),
+      expected: trimmed(fields.expected),
+      steps: trimmed(fields.steps),
+      contact: trimmed(fields.contact, 320),
+    },
+    attachments,
+    documentName: request.documentName,
+    appVersion: request.appVersion,
+    language: request.language,
+    endpoint: request.endpoint,
+    group: request.group,
+  }
+  const listed = [...files, 'report.txt', 'report.json']
+  const reportText = buildReportText({ request: report, stamp, files: listed, machineInfo })
+  await store('report.txt', reportText)
+  await store('report.json', JSON.stringify({
+    stamp,
+    fields: report.fields,
+    attachments,
+    files: listed,
+    project: projectName,
+    machineInfo,
+    documentName: report.documentName,
+    appVersion: report.appVersion,
+    language: report.language,
+  }, null, 2))
+  if (!files.includes('report.txt') || !files.includes('report.json')) return { ok: false, folder, detail: 'write' }
+  return { ok: true, folder, files, stamp, reportText }
+}
+
+ipcMain.handle('problem:submit', async (_event, request: ProblemReportRequest): Promise<ProblemReportResult> => {
+  const collected = await collectProblemReport(request)
+  if (!collected.ok) return { ok: false, folder: collected.folder, detail: collected.detail }
+  const folder = collected.folder as string
+  const files = collected.files ?? []
+  const reportText = collected.reportText ?? ''
+  logger.info('Problem report collected', { folder, files, sending: request.send !== false })
+  if (request.send === false) return { ok: true, folder, files, delivery: 'saved', channel: 'email' }
+
+  // The body already contains the report and machine details, so only the real
+  // attachments are uploaded.
+  const attachable = files.filter((file) => !['report.txt', 'report.json', 'machine-info.txt'].includes(file))
+  const endpoint = reportEndpoint(request.endpoint)
+  const outcome = await deliverReport(endpoint, `SymCad problem report ${collected.stamp}`, reportText, folder, attachable)
+  logger[outcome.delivery === 'sent' ? 'info' : 'warn']('Problem report delivery', {
+    folder, delivery: outcome.delivery, detail: outcome.detail, host: new URL(endpoint).host,
+  })
+  return { ok: true, folder, files, delivery: outcome.delivery, detail: outcome.detail, channel: 'email' }
+})
+
+/**
+ * WhatsApp group channel. The relay needs a one-time activation of the mailbox,
+ * which made "send by e-mail" look broken; the group always works. The bundle
+ * is written first (attachments stay available), the report text is copied so
+ * the user can paste it into the group, and the group is opened in the browser.
+ */
+ipcMain.handle('problem:whatsapp', async (_event, request: ProblemReportRequest): Promise<ProblemReportResult> => {
+  const collected = await collectProblemReport(request)
+  if (!collected.ok) return { ok: false, folder: collected.folder, detail: collected.detail }
+  const group = reportGroupUrl(request?.group, REPORT_WHATSAPP)
+  let copied = false
+  try {
+    clipboard.writeText(collected.reportText ?? '')
+    copied = true
+  } catch (error) {
+    logger.warn('Problem report text could not be copied', error)
+  }
+  // Automation must not open a real browser window; the probe sets this.
+  let opened = false
+  if (process.env.SYMCAD_NO_BROWSER !== '1') {
+    try {
+      await shell.openExternal(group)
+      opened = true
+    } catch (error) {
+      logger.warn('WhatsApp group could not be opened', error)
+    }
+  }
+  logger.info('Problem report prepared for WhatsApp', {
+    folder: collected.folder, host: new URL(group).host, copied, opened,
+  })
+  return {
+    ok: true,
+    folder: collected.folder,
+    files: collected.files,
+    delivery: 'saved',
+    channel: 'whatsapp',
+    group,
+    copied,
+    opened,
+  }
+})
+
+/** Settings → Reports: prove the configured endpoint accepts a message. */
+ipcMain.handle('problem:test', async (_event, candidate: unknown) => {
+  const endpoint = reportEndpoint(typeof candidate === 'string' ? candidate : '')
+  const outcome = await deliverForm(endpoint, () => {
+    const form = new FormData()
+    form.append('_subject', 'SymCad connection test')
+    form.append('_captcha', 'false')
+    form.append('message', `SymCad ${app.getVersion()} delivery test at ${new Date().toISOString()}`)
+    return form
+  })
+  logger.info('Problem report connection test', { host: new URL(endpoint).host, delivery: outcome.delivery, detail: outcome.detail })
+  return outcome
+})
+
+ipcMain.handle('problem:open-folder', async (_event, folder: unknown) => {
+  if (typeof folder !== 'string') return false
+  // Only folders inside the report root may be opened; `relative` rejects
+  // paths that climb out with `..` or point elsewhere on the disk.
+  const inside = relative(reportsRoot(), folder)
+  if (!inside || inside.startsWith('..') || isAbsolute(inside)) return false
+  const error = await shell.openPath(folder)
+  return error === ''
+})
+
+ipcMain.handle('file:export', async (_event, request: { data: string; encoding?: 'utf8' | 'base64'; suggestedName?: string; title?: string }) => {
+  const safeName = (request.suggestedName || 'symcad-export.txt').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'symcad-export.txt'
+  const payload = request.encoding === 'base64' ? Buffer.from(request.data, 'base64') : request.data
+  // Ask for a FOLDER and write the file here. Windows' save-as dialog checks
+  // the target folder against the same security policy before it returns a
+  // path, and answers with "you need administrator rights" — the user never
+  // sees a choice. A folder picker does not write, so the actual write decides
+  // between the chosen folder and the guaranteed project copy.
+  const suggested = defaultFolder()
+  let picked
+  try {
+    picked = await dialog.showOpenDialog(currentWindow(), {
+      title: request.title ? `${request.title}: izvēlies mapi` : 'Izvēlies mapi',
+      defaultPath: suggested,
+      buttonLabel: 'Saglabāt šajā mapē',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+  } catch (error) {
+    // A broken shell dialog must not cost the export: deliver it instead.
+    const reason = error instanceof Error ? error.message : String(error)
+    logger.warn('Export folder picker failed; delivering into project data', { reason })
+    return saveIntoProjectData(safeName, payload, { reason })
+  }
+  if (picked.canceled || !picked.filePaths[0]) {
+    logger.info('Export folder picker canceled', { title: request.title, suggested })
+    return { canceled: true }
+  }
+  const folder = picked.filePaths[0]
+  rememberFolder(folder)
+  logger.info('Export folder chosen', { folder, file: safeName })
+  const target = uniqueExportPath(folder, safeName)
+  try {
+    await writeFile(target, payload)
+    logger.info('Export saved into the chosen folder', { filePath: target })
+    return { canceled: false, filePath: target }
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code ?? '' : ''
+    const reason = error instanceof Error ? `${code} ${error.message}`.trim() : String(error)
+    logger.warn('The chosen folder refused the export; delivering into project data', { target, reason })
+    try {
+      return await saveIntoProjectData(safeName, payload, { requestedFolder: folder, reason })
+    } catch (second) {
+      logger.error('Delivering the export into project data failed', second)
+      return { canceled: false, message: `Saglabāt neizdevās: ${reason}` }
+    }
+  }
+})
+ipcMain.handle('mesh:open', async () => {
+  const result = await dialog.showOpenDialog(currentWindow(), {
+    title: 'Import mesh',
+    defaultPath: defaultFolder(),
+    properties: ['openFile'],
+    filters: [
+      { name: '3D model (STL, OBJ, PLY, GLB, glTF, 3MF)', extensions: ['stl', 'obj', 'ply', 'glb', 'gltf', '3mf'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  })
+  if (result.canceled || !result.filePaths[0]) return { canceled: true }
+  const filePath = result.filePaths[0]
+  rememberFolder(dirname(filePath))
+  const fileName = filePath.split(/[\\/]/).pop() ?? 'mesh.stl'
+  const buffer = await readFile(filePath)
+  return { canceled: false, filePath, fileName, dataBase64: buffer.toString('base64') }
+})
+
+ipcMain.handle('library:status', async () => {
+  const file = libraryFile()
+  for (const candidate of [file, join(app.getPath('userData'), 'library.json')]) {
+    try {
+      const info = await stat(candidate)
+      return { file: candidate, exists: true, size: info.size }
+    } catch { /* next */ }
+  }
+  return { file, exists: false, size: 0 }
+})
+ipcMain.handle('library:load', async (): Promise<LibraryData> => {
+  const candidates = [libraryFile(), join(app.getPath('userData'), 'library.json')]
+  for (const candidate of candidates) {
+    try {
+      const raw = await readFile(candidate, 'utf8')
+      const parsed = JSON.parse(raw) as Partial<LibraryData>
+      return {
+        version: 1,
+        categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+        items: Array.isArray(parsed.items) ? parsed.items : [],
+      }
+    } catch { /* try the next location */ }
+  }
+  return { version: 1, categories: [], items: [] }
+})
+ipcMain.handle('library:save', async (_event, data: LibraryData) => {
+  try {
+    const folder = dataFolder()
+    await mkdir(folder, { recursive: true })
+    await writeFile(libraryFile(), JSON.stringify(data), 'utf8')
+    return { success: true }
+  } catch (error) {
+    logger.error('Saving the part library failed', error)
+    const code = error instanceof Error && 'code' in error ? String((error as NodeJS.ErrnoException).code) : ''
+    return { success: false, message: `${code ? `${code}: ` : ''}${error instanceof Error ? error.message : String(error)}` }
+  }
+})
+
+ipcMain.handle('autosave:save', async (_event, request: SaveAutosaveRequest) => {
+  try {
+    const folder = autosaveFolder()
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'latest.symcad'), request.contents, 'utf8')
+    const limit = Math.max(0, Math.min(50, Math.trunc(request.historyLimit ?? 10)))
+    if (limit === 0) return true
+    const history = autosaveHistoryFolder()
+    await mkdir(history, { recursive: true })
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    await writeFile(join(history, `auto-${stamp}.symcad`), request.contents, 'utf8')
+    const files = (await readdir(history)).filter((file) => file.endsWith('.symcad')).sort()
+    for (const stale of files.slice(0, Math.max(0, files.length - limit))) {
+      await unlink(join(history, stale)).catch(() => undefined)
+    }
+    return true
+  } catch (error) {
+    logger.error('Autosave failed', error)
+    return false
+  }
+})
+ipcMain.handle('autosave:read', async (_event, file?: string) => {
+  try {
+    let path = join(autosaveFolder(), 'latest.symcad')
+    if (typeof file === 'string' && /^[A-Za-z0-9._-]+\.symcad$/.test(file)) path = join(autosaveHistoryFolder(), file)
+    const contents = await readFile(path, 'utf8')
+    const info = await stat(path).catch(() => undefined)
+    return { contents, savedAt: info?.mtimeMs }
+  } catch {
+    return {}
+  }
+})
+ipcMain.handle('autosave:list', async (): Promise<AutosaveEntry[]> => {
+  const folder = autosaveHistoryFolder()
+  try {
+    const names = (await readdir(folder)).filter((file) => /^auto-.*\.symcad$/.test(file))
+    const entries = await Promise.all(names.map(async (file) => {
+      const info = await stat(join(folder, file)).catch(() => undefined)
+      return { file, savedAt: info?.mtimeMs ?? 0, size: info?.size ?? 0 }
+    }))
+    return entries.sort((left, right) => right.savedAt - left.savedAt).slice(0, 30)
+  } catch {
+    return []
+  }
+})
+
+ipcMain.handle('settings:open-json', async () => {
+  const result = await dialog.showOpenDialog(currentWindow(), {
+    title: 'Open SymCad JSON',
+    defaultPath: defaultFolder(),
+    properties: ['openFile'],
+    filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
+  })
+  if (result.canceled || !result.filePaths[0]) return { canceled: true }
+  const filePath = result.filePaths[0]
+  rememberFolder(dirname(filePath))
+  return { canceled: false, filePath, contents: await readFile(filePath, 'utf8') }
+})
+ipcMain.handle('settings:save-json', async (_event, request: { contents: string; suggestedName?: string }) => {
+  const result = await dialog.showSaveDialog(currentWindow(), {
+    title: 'Save SymCad JSON',
+    defaultPath: join(defaultFolder(), request.suggestedName || 'symcad-settings.json'),
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  })
+  if (result.canceled || !result.filePath) return { canceled: true }
+  rememberFolder(dirname(result.filePath))
+  const saved = await writeFileWithFallback(result.filePath, request.contents)
+  return { canceled: false, filePath: saved.path, message: saved.fallback ? `Nevarēju rakstīt atlasītajā mapē; saglabāts: ${saved.path}` : undefined }
+})
+ipcMain.handle('app:open-folder', async (_event, kind: AppFolder) => {
+  // "Documents" means the folder designs are actually saved in (the remembered
+  // one, or Documents on a fresh profile), not the system Documents folder that
+  // usually holds nothing from SymCad.
+  const target = kind === 'documents' ? defaultFolder() : app.getPath('userData')
+  try { await mkdir(target, { recursive: true }) } catch { /* shell.openPath reports it */ }
+  const error = await shell.openPath(target)
+  if (error) logger.warn('Opening the folder failed', { target, error })
+  return error === ''
+})
+ipcMain.handle('app:set-ui-zoom', (_event, factor: number) => {
+  const window = currentWindow()
+  const safe = Math.min(1.35, Math.max(0.75, Number.isFinite(factor) ? factor : 1))
+  window.webContents.setZoomFactor(safe)
+})
+ipcMain.handle('window:minimize', () => currentWindow().minimize())
+ipcMain.handle('window:toggle-maximize', () => {
+  const window = currentWindow()
+  if (window.isMaximized()) window.unmaximize()
+  else window.maximize()
+})
+ipcMain.handle('window:set-maximized', (_event, maximized: boolean) => {
+  const window = currentWindow()
+  if (maximized) window.maximize()
+  else window.unmaximize()
+})
+ipcMain.handle('window:close', () => currentWindow().close())
+ipcMain.handle('app:set-log-level', (_event, level: LogLevelName) => { setLogLevel(level) })
+ipcMain.handle('app:log', (_event, entry: { message?: string; data?: Record<string, unknown> }) => {
+  if (!entry || typeof entry.message !== 'string' || !entry.message) return
+  logger.info(entry.message.slice(0, 220), entry.data)
+})
+ipcMain.handle('app:set-devtools', (_event, enabled: boolean) => { devToolsEnabled = Boolean(enabled) })
+
+app.whenReady().then(() => {
+  if (quitForExistingInstance) return
+  startupTrace('app ready')
+  logger.info('SymCad application ready', {
+    version: app.getVersion(),
+    platform: process.platform,
+    gpuMode,
+  })
+  captureDocumentArgument()
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'File', submenu: [
+      { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'quit' },
+    ] },
+    { label: 'View', submenu: [
+      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
+    ] },
+    { label: 'Help', submenu: [{
+      label: 'About SymCad',
+      click: () => {
+        const window = BrowserWindow.getFocusedWindow() ?? mainWindow
+        const options = {
+          type: 'info' as const,
+          title: 'SymCad',
+          message: `SymCad ${app.getVersion()}`,
+          detail: 'Local CAD workspace with AI-assisted design. Settings, icons, themes and tools are documented in docs/architecture.md.',
+        }
+        if (window) void dialog.showMessageBox(window, options)
+        else void dialog.showMessageBox(options)
+      },
+    }] },
+  ]))
+  createWindow()
+  // A background rebuild (SymCad.bat) can replace out\ while this copy runs.
+  // Recording its work here makes the "restart into the new build" talk happen
+  // on its own, instead of waiting for a second launch to notice it.
+  const rebuildPoll = setInterval(() => offerRestartForNewBuild(), 8000)
+  const stopRebuildPoll = () => clearInterval(rebuildPoll)
+  mainWindow?.once('closed', stopRebuildPoll)
+  app.on('window-all-closed', stopRebuildPoll)
+  if (!app.isPackaged) {
+    // Older shortcuts pointed straight at electron.exe, which skipped the build
+    // and kept launching stale code. Check the actual target and rewrite only a
+    // stale link: reading two .lnk files is cheap, rewriting them on every start
+    // is what used to block startup for a second.
+    try {
+      const details = shortcutDetails()
+      const shortcuts = [
+        join(app.getPath('desktop'), 'SymCad.lnk'),
+        join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'SymCad.lnk'),
+        join(dataFolder(), 'SymCad.lnk'),
+      ]
+      for (const target of shortcuts) {
+        if (!existsSync(target)) continue
+        try {
+          const current = shell.readShortcutLink(target)
+          if (current.target !== details.target || current.args !== details.args) writeShortcut(target)
+        } catch {
+          // A link owned by another profile or removed while starting is skipped.
+        }
+      }
+    } catch {
+      // Shortcut repair is optional; the app still starts.
+    }
+  }
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
+})
+
+/**
+ * A crashed renderer used to leave an empty window on screen with nothing in
+ * the log but an error line, which is what "the program opens but nothing works"
+ * looked like. Reload once or twice, so a transient Chromium crash recovers by
+ * itself instead of forcing the user to close and start the app again.
+ */
+let rendererRestarts = 0
+app.on('render-process-gone', (_event, _contents, details) => {
+  logger.error('Renderer process exited', details)
+  if (quitForExistingInstance || !mainWindow || mainWindow.isDestroyed()) return
+  if (rendererRestarts >= 2) {
+    logger.error('Renderer kept crashing; giving up on automatic reload')
+    return
+  }
+  rendererRestarts += 1
+  startupTrace(`renderer restart ${rendererRestarts}`)
+  setTimeout(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    logger.warn('Reloading the renderer after a crash', { attempt: rendererRestarts })
+    mainWindow.webContents.reload()
+  }, 400)
+})
+app.on('child-process-gone', (_event, details) => {
+  logger.error('Child process exited', details)
+  if (details.type !== 'GPU') return
+  // Escalate the next start: hardware → software → single process.
+  if (gpuMode === 'hardware') persistGpuMode('software')
+  else if (gpuMode === 'software') persistGpuMode('single')
+  logger.warn('GPU process failed; the next start will use a safer graphics mode', { gpuMode })
+})
+app.on('window-all-closed', () => { logger.info('All windows closed'); if (process.platform !== 'darwin') app.quit() })

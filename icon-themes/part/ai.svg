@@ -1,0 +1,11 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M2.5 30L11.5 24.5L20.5 30L11.5 19Z" fill="white" fill-opacity="0.25"/>
+<path d="M11.5 19L2.5 24.5L11.5 30L20.5 24.5L11.5 19Z" stroke="#9aa7b5" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M11.5 19V30" stroke="#9aa7b5" stroke-width="1.6"/>
+<path d="M2.5 24.5L20.5 30L11.5 24.5L2.5 24.5Z" fill="white" fill-opacity="0.15"/>
+<path d="M2.5 24.5L11.5 19L20.5 24.5L11.5 30L2.5 24.5Z" fill="none" stroke="black" stroke-opacity="0.25" stroke-linejoin="round"/>
+<path d="M15.5 8.5L17.9 13.6L23 16L17.9 18.4L15.5 23.5L13.1 18.4L8 16L13.1 13.6L15.5 8.5Z" fill="#18F2F2" stroke="black" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M23.8 2.5L25 5L27.5 6.2L25 7.4L23.8 10L22.6 7.4L20 6.2L22.6 5L23.8 2.5Z" fill="#18F2F2" stroke="black" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M26.5 12L27.2 13.6L28.8 14.3L27.2 15L26.5 16.7L25.8 15L24.2 14.3L25.8 13.6L26.5 12Z" fill="#18F2F2" stroke="black" stroke-width="1.1" stroke-linejoin="round"/>
+<path d="M19.5 13.6L18 14.9L16.4 13.9" stroke="black" stroke-width="1.2"/>
+</svg>

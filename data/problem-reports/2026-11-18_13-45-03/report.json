@@ -1,0 +1,63 @@
+{
+  "stamp": "2026-11-18_13-45-03",
+  "fields": {
+    "happened": "Čau draugs viss nedarbojas",
+    "expected": "Gribas lai darbojas viss. ",
+    "steps": "Sākums konteiners",
+    "contact": ""
+  },
+  "attachments": {
+    "screenshots": true,
+    "lastFailure": false,
+    "project": true,
+    "machine": true
+  },
+  "project": {
+    "name": "Jauna detaļa",
+    "contents": "{\"format\":\"symcad\",\"version\":2,\"name\":\"Jauna detaļa\",\"part\":{\"name\":\"Mounting plate\",\"width\":84,\"depth\":62,\"height\":12,\"holeDiameter\":8,\"holeSpacing\":34,\"material\":\"titanium\",\"color\":\"#8d97a3\"},\"sketches\":[],\"meshes\":[],\"partVisible\":false,\"savedAt\":\"2026-11-18T11:42:35.988Z\",\"appVersion\":\"0.13.69\"}"
+  },
+  "lastFailure": "",
+  "documentName": "Jauna detaļa",
+  "appVersion": "0.13.69",
+  "language": "lv",
+  "send": true,
+  "files": [
+    "window.png",
+    "Jauna detaļa.symcad",
+    "machine-info.txt",
+    "symcad-app.log"
+  ],
+  "machineInfo": {
+    "osType": "Windows_NT",
+    "osRelease": "10.0.26300",
+    "osVersion": "Windows 11 Home",
+    "arch": "x64",
+    "cpus": [
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H",
+      "12th Gen Intel(R) Core(TM) i5-12450H"
+    ],
+    "totalMemoryMb": 16085,
+    "freeMemoryMb": 3645,
+    "electron": "38.8.6",
+    "chrome": "140.0.7339.249",
+    "node": "22.22.0",
+    "appVersion": "0.13.69",
+    "locale": "lv",
+    "timezone": "Europe/Riga",
+    "screen": "1536x864 (scale 1.25)",
+    "gpu": "2d_canvas=enabled, direct_rendering_display_compositor=disabled_off_ok, gpu_compositing=enabled, multiple_raster_threads=enabled_on, opengl=enabled_on, rasterization=enabled, raw_draw=disabled_off_ok, skia_graphite=disabled_off, trees_in_viz=disabled_off, video_decode=enabled, video_encode=enabled, vulkan=disabled_off, webgl=enabled, webgl2=enabled, webgpu=enabled, webnn=disabled_off",
+    "hostname": "MSI",
+    "userData": "C:\\Users\\daimo\\AppData\\Roaming\\symcad",
+    "packaged": false
+  }
+}

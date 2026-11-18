@@ -1,0 +1,136 @@
+{
+  "name": "symcad",
+  "version": "0.13.69",
+  "private": true,
+  "description": "A local, extensible CAD workspace with AI-assisted design tools.",
+  "homepage": "https://symcad.lv",
+  "main": "out/main/index.js",
+  "author": "SymCad",
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron . --no-sandbox",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "npm run build && node scripts/e2e/run.mjs",
+    "test:e2e:fast": "node scripts/e2e/run.mjs",
+    "test:stability": "node scripts/e2e/run-stability.mjs",
+    "test:soak": "node scripts/e2e/probe-soak-30min.mjs 9960 30",
+    "test:soak:large": "node scripts/e2e/probe-soak-large.mjs 9980 30",
+    "icons": "node scripts/generate-icons.mjs",
+    "images:optimize": "node scripts/optimize-tutorial-images.mjs",
+    "install:local": "node scripts/install-local.mjs",
+    "install:linux": "bash scripts/install-linux.sh",
+    "install:mac": "bash scripts/install-mac.sh",
+    "release:manifest": "node scripts/make-update-manifest.mjs",
+    "notices": "node scripts/third-party-notices.mjs",
+    "build:win": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win && node scripts/fix-windows-integrity.mjs",
+    "build:win:portable": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win portable zip && node scripts/fix-windows-integrity.mjs",
+    "build:win:installer": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win nsis && node scripts/fix-windows-integrity.mjs",
+    "build:linux": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --linux",
+    "build:mac": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac",
+    "build:mac:both": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac dmg zip --x64 --arm64"
+  },
+  "dependencies": {
+    "@react-three/drei": "^9.122.0",
+    "@react-three/fiber": "^8.18.0",
+    "i18next": "^25.5.2",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-i18next": "^15.7.3",
+    "three": "^0.180.0",
+    "three-bvh-csg": "^0.0.17",
+    "three-stdlib": "^2.36.1",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.6",
+    "@types/react": "^18.3.24",
+    "@types/react-dom": "^18.3.7",
+    "@types/three": "^0.180.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "electron": "^38.2.2",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^5.0.0",
+    "sharp": "^0.33.5",
+    "typescript": "~5.8.3",
+    "vite": "^7.1.7",
+    "vitest": "^4.1.12"
+  },
+  "build": {
+    "appId": "com.symcad.desktop",
+    "productName": "SymCad",
+    "asar": true,
+    "compression": "maximum",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "THIRD_PARTY_NOTICES.txt",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable-${arch}.${ext}"
+    },
+    "nsis": {
+      "artifactName": "${productName}-${version}-setup-${arch}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SymCad"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Graphics",
+      "maintainer": "SymCad <symcad@localhost>",
+      "synopsis": "Local parametric CAD workspace",
+      "description": "SymCad is a local-first CAD workspace with sketch, solid, surface and sheet-metal tools, an illustrated manual in eight languages and an optional AI assistant.",
+      "desktop": {
+        "entry": {
+          "Name": "SymCad",
+          "GenericName": "CAD workspace",
+          "Comment": "Local parametric CAD workspace",
+          "Categories": "Graphics;Engineering;3DGraphics;",
+          "StartupWMClass": "SymCad"
+        }
+      },
+      "target": ["AppImage", "deb"],
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.graphics-design",
+      "target": ["dmg", "zip"],
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "fileAssociations": [
+      {
+        "ext": "symcad",
+        "name": "SymCad design",
+        "description": "SymCad parametric design",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      }
+    ]
+  }
+}

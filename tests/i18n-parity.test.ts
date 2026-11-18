@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import * as ai from '../src/renderer/i18n/ai'
+import * as commands from '../src/renderer/i18n/commands'
+import * as library from '../src/renderer/i18n/library'
+import * as materials from '../src/renderer/i18n/materials'
+import * as params from '../src/renderer/i18n/params'
+import * as parts from '../src/renderer/i18n/parts'
+import * as reference from '../src/renderer/i18n/reference'
+import * as ribbon from '../src/renderer/i18n/ribbon'
+import * as sketch from '../src/renderer/i18n/sketch'
+import * as solid from '../src/renderer/i18n/solid'
+import * as start from '../src/renderer/i18n/start'
+import * as tools from '../src/renderer/i18n/tools'
+import * as tutorial from '../src/renderer/i18n/tutorial'
+import * as ui from '../src/renderer/i18n/ui'
+import * as workspace from '../src/renderer/i18n/workspace'
+
+/**
+ * Every dictionary ships in the same eight languages. A key added to one
+ * language only, or a translation that drops a `{{placeholder}}`, shows up as
+ * English text (or as `{{count}}`) in a translated interface, and nobody
+ * notices until a user does.
+ */
+const LANGS = ['lv', 'ru', 'en', 'de', 'uk', 'lt', 'et', 'kk'] as const
+const BASE = 'lv'
+
+const modules: Record<string, Record<string, unknown>> = {
+  ai, commands, library, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
+}
+
+type Dict = Record<string, string>
+
+/** Every exported language map in a module (they are keyed by language code). */
+function dictionaries(module: Record<string, unknown>): Array<[string, Record<string, Dict>]> {
+  return Object.entries(module).filter(([, value]) => {
+    if (!value || typeof value !== 'object') return false
+    const record = value as Record<string, unknown>
+    return LANGS.every((lang) => record[lang] && typeof record[lang] === 'object')
+  }) as Array<[string, Record<string, Dict>]>
+}
+
+const placeholders = (text: string) => [...text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((match) => match[1]).sort()
+
+describe('translation dictionaries', () => {
+  it('has every key in all eight languages, with the same placeholders', () => {
+    const problems: string[] = []
+    let dictionariesChecked = 0
+    for (const [file, module] of Object.entries(modules)) {
+      const found = dictionaries(module)
+      if (!found.length) problems.push(`${file}: no language map found`)
+      for (const [name, map] of found) {
+        dictionariesChecked += 1
+        const base = map[BASE]
+        for (const lang of LANGS) {
+          const dict = map[lang]
+          const missing = Object.keys(base).filter((key) => !(key in dict))
+          const extra = Object.keys(dict).filter((key) => !(key in base))
+          if (missing.length) problems.push(`${file}.${name}.${lang}: missing ${missing.slice(0, 5).join(', ')}`)
+          if (extra.length) problems.push(`${file}.${name}.${lang}: extra ${extra.slice(0, 5).join(', ')}`)
+          for (const key of Object.keys(base)) {
+            if (!(key in dict)) continue
+            const expected = placeholders(base[key]).join(',')
+            const actual = placeholders(dict[key]).join(',')
+            if (expected !== actual) problems.push(`${file}.${name}.${lang}.${key}: placeholders ${actual || '—'} vs ${expected}`)
+          }
+        }
+      }
+    }
+    expect(dictionariesChecked).toBeGreaterThan(10)
+    expect(problems.slice(0, 20)).toEqual([])
+  })
+})

@@ -1,0 +1,72 @@
+# Builds SymCad on all three systems and, for a version tag, attaches the
+# installers to a GitHub Release. The app can then read that release with the
+# update feed `github:<owner>/<repo>` (Settings → Updates).
+#
+#   1. bump "version" in package.json
+#   2. git tag v0.14.0 && git push origin v0.14.0
+#   3. the release appears under the repository's Releases page
+#
+# Builds are unsigned: Windows shows SmartScreen and macOS asks for a
+# right-click → Open on first launch. Add signing secrets for public releases.
+name: Build and release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            command: npm run build:win
+            artifacts: |
+              dist/SymCad-*-portable-*.exe
+              dist/SymCad-*-*.zip
+          - name: Linux
+            os: ubuntu-latest
+            command: npm run build:linux
+            artifacts: |
+              dist/SymCad-*.AppImage
+              dist/SymCad-*.deb
+          - name: macOS
+            os: macos-latest
+            command: npm run build:mac:both
+            artifacts: |
+              dist/SymCad-*.dmg
+              dist/SymCad-*.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --reporter=dot
+      - name: Build
+        run: ${{ matrix.command }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symcad-${{ matrix.name }}
+          path: ${{ matrix.artifacts }}
+          if-no-files-found: error
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.artifacts }}
+          draft: false
+          generate_release_notes: true

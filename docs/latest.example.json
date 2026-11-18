@@ -1,0 +1,5 @@
+{
+  "version": "0.14.0",
+  "url": "https://example.com/downloads/SymCad-0.14.0-setup-x64.exe",
+  "notes": "Piemērs atjauninājumu manifestam. Ievieto savu versiju, lejupielādes saiti un jaunumu sarakstu. SymCad → Iestatījumi → Atjauninājumi → avots: https://jūsu-serveris/latest.json"
+}

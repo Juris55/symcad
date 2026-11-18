@@ -1,0 +1,16 @@
+{
+  "new": "new",
+  "open": "open",
+  "save": "save",
+  "undo": "undo",
+  "redo": "redo",
+  "sketch": "rect",
+  "extrude": "extrude",
+  "fillet": "fillet",
+  "move": "move",
+  "rotate": "rotate",
+  "measure": "measure",
+  "view": "box",
+  "grid": "grid",
+  "axes": "axes"
+}

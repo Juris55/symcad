@@ -1,0 +1,7 @@
+{
+  "id": "symcad-color",
+  "name": "SymCad Color",
+  "version": 1,
+  "description": "Original colorful SymCad command icons.",
+  "icons": ["new", "open", "save", "undo", "redo", "sketch", "extrude", "fillet", "move", "rotate", "measure", "view", "grid", "axes"]
+}
