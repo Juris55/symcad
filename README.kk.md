@@ -63,7 +63,7 @@ CAD ортасы: Fusion стиліндегі таспа, құрылым аға�
 
 ## Жүктеу
 
-Құрастырулар жарияланған кезде **[Releases](../../releases)** бөлімінде
+Құрастырулар жарияланған кезде **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)** бөлімінде
 болады.
 
 | Жүйе | Пакет |

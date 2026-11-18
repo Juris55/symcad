@@ -58,7 +58,7 @@ A development build. SymCad is usable for real work, but it is still an alpha:
 
 ## Download
 
-When builds are published, they are attached to **[Releases](../../releases)**.
+When builds are published, they are attached to **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
 
 | System | Package |
 | --- | --- |

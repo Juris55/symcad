@@ -61,7 +61,7 @@ Eine Entwicklungsversion. SymCad ist für echte Arbeit nutzbar, aber noch Alpha:
 
 ## Download
 
-Sobald Builds veröffentlicht sind, findest du sie unter **[Releases](../../releases)**.
+Sobald Builds veröffentlicht sind, findest du sie unter **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
 
 | System | Paket |
 | --- | --- |

@@ -60,7 +60,7 @@ Izstrādes versija. SymCad ir lietojams reālam darbam, bet joprojām ir alfa:
 
 ## Lejupielāde
 
-Kad būvējumi būs publicēti, tie būs pieejami **[Releases](../../releases)**.
+Kad būvējumi būs publicēti, tie būs pieejami **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
 
 | Sistēma | Pakotne |
 | --- | --- |

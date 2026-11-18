@@ -59,7 +59,7 @@ Arendusversioon. SymCad sobib päris tööks, kuid on veel alfa:
 
 ## Allalaadimine
 
-Kui buildid on avaldatud, leiad need **[Releases](../../releases)** alt.
+Kui buildid on avaldatud, leiad need **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)** alt.
 
 | Süsteem | Pakett |
 | --- | --- |

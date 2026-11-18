@@ -62,7 +62,7 @@ Kūrimo versija. SymCad tinka realiam darbui, bet vis dar yra alfa:
 
 ## Atsisiuntimas
 
-Kai versijos bus paskelbtos, jos bus **[Releases](../../releases)**.
+Kai versijos bus paskelbtos, jos bus **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
 
 | Sistema | Paketas |
 | --- | --- |
