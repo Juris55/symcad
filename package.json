@@ -26,12 +26,12 @@
     "install:mac": "bash scripts/install-mac.sh",
     "release:manifest": "node scripts/make-update-manifest.mjs",
     "notices": "node scripts/third-party-notices.mjs",
-    "build:win": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win && node scripts/fix-windows-integrity.mjs",
-    "build:win:portable": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win portable zip && node scripts/fix-windows-integrity.mjs",
-    "build:win:installer": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win nsis && node scripts/fix-windows-integrity.mjs",
-    "build:linux": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --linux",
-    "build:mac": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac",
-    "build:mac:both": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac dmg zip --x64 --arm64"
+    "build:win": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win --publish never && node scripts/fix-windows-integrity.mjs",
+    "build:win:portable": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win portable zip --publish never && node scripts/fix-windows-integrity.mjs",
+    "build:win:installer": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win nsis --publish never && node scripts/fix-windows-integrity.mjs",
+    "build:linux": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --linux --publish never",
+    "build:mac": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac --publish never",
+    "build:mac:both": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac dmg zip --x64 --arm64 --publish never"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",
@@ -80,11 +80,15 @@
       "target": [
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         },
         {
           "target": "zip",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -114,13 +118,19 @@
           "StartupWMClass": "SymCad"
         }
       },
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
     "mac": {
       "icon": "build/icon.png",
       "category": "public.app-category.graphics-design",
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
     "fileAssociations": [
