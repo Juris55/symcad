@@ -62,6 +62,7 @@ const en: CommandDict = {
   viewIso3d: 'Isometric',
   solidViews: 'Views',
   reportProblem: 'Report a problem',
+  symcadWebsite: 'SymCad website',
 }
 
 const lv: CommandDict = {
@@ -120,6 +121,7 @@ const lv: CommandDict = {
   viewIso3d: 'Izometrija',
   solidViews: 'Skati',
   reportProblem: 'Paziņot par problēmu',
+  symcadWebsite: 'SymCad vietne',
 }
 
 const ru: CommandDict = {
@@ -178,6 +180,7 @@ const ru: CommandDict = {
   viewIso3d: 'Изометрия',
   solidViews: 'Виды',
   reportProblem: 'Сообщить о проблеме',
+  symcadWebsite: 'Сайт SymCad',
 }
 
 const de: CommandDict = {
@@ -236,6 +239,7 @@ const de: CommandDict = {
   viewIso3d: 'Isometrie',
   solidViews: 'Ansichten',
   reportProblem: 'Problem melden',
+  symcadWebsite: 'SymCad-Website',
 }
 
 const uk: CommandDict = {
@@ -294,6 +298,7 @@ const uk: CommandDict = {
   viewIso3d: 'Ізометрія',
   solidViews: 'Вигляди',
   reportProblem: 'Повідомити про проблему',
+  symcadWebsite: 'Сайт SymCad',
 }
 
 const lt: CommandDict = {
@@ -352,6 +357,7 @@ const lt: CommandDict = {
   viewIso3d: 'Izometrija',
   solidViews: 'Vaizdai',
   reportProblem: 'Pranešti apie problemą',
+  symcadWebsite: 'SymCad svetainė',
 }
 
 const et: CommandDict = {
@@ -410,6 +416,7 @@ const et: CommandDict = {
   viewIso3d: 'Isomeetriline',
   solidViews: 'Vaadid',
   reportProblem: 'Teata probleemist',
+  symcadWebsite: 'SymCadi veebileht',
 }
 
 const kk: CommandDict = {
@@ -468,6 +475,7 @@ const kk: CommandDict = {
   viewIso3d: 'Изометрия',
   solidViews: 'Көріністер',
   reportProblem: 'Ақаулық туралы хабарлау',
+  symcadWebsite: 'SymCad сайты',
 }
 
 export const commandResources: Record<SupportedLanguage, CommandDict> = { lv, ru, en, de, uk, lt, et, kk }

@@ -18,6 +18,7 @@ import { commandResources } from './commands'
 import { loadSavedLanguagePacks } from './packs'
 import { tutorialResources } from './tutorial'
 import { reportResources } from './report'
+import { websiteResources } from './website'
 
 const supported = Object.keys(resources) as SupportedLanguage[]
 
@@ -51,6 +52,7 @@ for (const language of supported) {
         ...(sketchResources[language] ?? sketchResources.en),
         ...(solidResources[language] ?? solidResources.en),
         ...(reportResources[language] ?? reportResources.en),
+        ...(websiteResources[language] ?? websiteResources.en),
       },
       start: startResources[language] ?? startResources.en,
       ai: aiResources[language] ?? aiResources.en,

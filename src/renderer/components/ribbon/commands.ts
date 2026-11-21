@@ -1,7 +1,7 @@
 import {
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Box, Bug, Circle, Compass, Crop, Cuboid, Equal, Folder,
   Hand, Image, Import, LayoutGrid, Magnet, Minus, MousePointer2, Move3D, Plus, Rotate3D, Ruler, Save, Scissors,
-  SquareStack, Trash2, Upload, ZoomIn, ZoomOut,
+  QrCode, SquareStack, Trash2, Upload, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { CommandIconName } from '../../../shared/ipc'
@@ -223,6 +223,7 @@ export const TAB_GROUPS: Record<RibbonTab, RibbonGroupDef[]> = {
         w('viewFront', 'front', 'Front', Compass, 'view'),
         w('viewTop', 'top', 'Top', Compass, 'view'),
         w('viewRight', 'right', 'Right', Compass, 'view'),
+        w('website', 'symcadWebsite', 'SymCad website', QrCode, 'file'),
         w('help', 'reportProblem', 'Report a problem', Bug, 'file'),
       ],
     },

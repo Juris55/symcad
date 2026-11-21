@@ -42,6 +42,7 @@ function recorder(): { actions: RibbonActions; calls: string[] } {
     recogniseFeatures: hit('recogniseFeatures') as RibbonActions['recogniseFeatures'],
     openAi: hit('openAi') as RibbonActions['openAi'],
     reportProblem: hit('reportProblem') as RibbonActions['reportProblem'],
+    symcadWebsite: hit('symcadWebsite') as RibbonActions['symcadWebsite'],
     toggleMenu: hit('toggleMenu') as RibbonActions['toggleMenu'],
   }
   return { actions, calls }

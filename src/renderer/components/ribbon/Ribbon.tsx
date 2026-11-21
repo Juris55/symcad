@@ -50,6 +50,8 @@ export interface RibbonActions {
   openAi(mode: 'text' | 'vision'): void
   /** Open the problem-report form (fields + attachments). */
   reportProblem(): void
+  /** Show the website QR code with copy, save and link actions. */
+  symcadWebsite(): void
   toggleMenu(): void
 }
 
@@ -236,6 +238,7 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       case 'thicken': case 'surfaceThicken': actions.openSolidFeature('thicken'); break
       case 'screenshot': actions.screenshot(); break
       case 'reportProblem': actions.reportProblem(); break
+      case 'symcadWebsite': actions.symcadWebsite(); break
       case 'importMesh': case 'importMeshInsert': actions.importMesh(); break
       case 'exportStl': actions.exportMesh('stl'); break
       case 'exportObj': actions.exportMesh('obj'); break

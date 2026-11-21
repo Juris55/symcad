@@ -1086,12 +1086,16 @@ ipcMain.handle('image:open', async () => {
  * main process delivers it. The destination address lives only here, so the
  * interface (and the renderer bundle) never shows it.
  */
-const REPORT_EMAIL = 'symcad24@gmail.com'
+const REPORT_EMAIL = 'support@symcad.id.lv'
 /**
- * `SYMCAD_REPORT_ENDPOINT` points the report at a self-hosted relay (or a test
- * listener) without rebuilding and without exposing the mailbox in the UI.
+ * Built-in delivery goes through the SymCad website's own report endpoint: it
+ * is the same mailer the public site uses to reach support@symcad.id.lv, so a
+ * report arrives without any relay activation. `SYMCAD_REPORT_ENDPOINT` still
+ * points the report at a self-hosted relay (or a test listener) without
+ * rebuilding and without exposing the mailbox in the UI.
  */
-const REPORT_ENDPOINT = process.env.SYMCAD_REPORT_ENDPOINT?.trim() || `https://formsubmit.co/ajax/${REPORT_EMAIL}`
+const REPORT_SITE_ENDPOINT = 'https://symcad.id.lv/api/report'
+const REPORT_ENDPOINT = process.env.SYMCAD_REPORT_ENDPOINT?.trim() || REPORT_SITE_ENDPOINT
 /**
  * WhatsApp group is the reliable channel: the e-mail relay only delivers after
  * the mailbox owner confirms a one-time activation, which is why reports sent
@@ -1196,8 +1200,88 @@ async function deliverForm(endpoint: string, build: () => FormData): Promise<{ d
   }
 }
 
+/** `true` for the SymCad website's JSON report API (not a form relay). */
+function isSiteEndpoint(endpoint: string): boolean {
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase()
+    return host === 'symcad.id.lv' || host.endsWith('.symcad.id.lv')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Post a JSON body, preferring Chromium's network stack (system certificate
+ * store and proxy), exactly like the form relay path.
+ */
+async function deliverJson(endpoint: string, build: () => Record<string, unknown>): Promise<{ delivery: ProblemReportDelivery; detail?: string }> {
+  const post = async (fetcher: (url: string, init: RequestInit) => Promise<Response>) => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    try {
+      const response = await fetcher(endpoint, {
+        method: 'POST',
+        body: JSON.stringify(build()),
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'SymCad-problem-report' },
+      })
+      const body = await response.json().catch(() => null) as Record<string, unknown> | null
+      if (!response.ok) {
+        const reason = typeof body?.error === 'string' ? ` · ${body.error.slice(0, 80)}` : ''
+        return { delivery: 'http' as const, detail: `http-${response.status}${reason}` }
+      }
+      const reference = typeof body?.reference === 'string' ? body.reference : ''
+      if (body?.ok === true || reference) return { delivery: 'sent' as const, detail: reference || undefined }
+      return { delivery: 'rejected' as const, detail: String(body?.error ?? '').slice(0, 120) || 'api-rejected' }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  try {
+    return await post((url, init) => net.fetch(url, init) as unknown as Promise<Response>)
+  } catch (first) {
+    try {
+      return await post((url, init) => fetch(url, init))
+    } catch (second) {
+      const outcome = classifyDeliveryError(second)
+      const earlier = classifyDeliveryError(first).detail
+      return { ...outcome, detail: outcome.detail === 'offline' && earlier ? earlier : outcome.detail }
+    }
+  }
+}
+
+/** Fields the website's report form expects, so the mail reads like the site's own. */
+function siteReportFields(description: string, extra: { email?: string; language?: string; screenshotData?: string }): Record<string, unknown> {
+  return {
+    name: 'SymCad',
+    // The site requires an address; without the user's own, our mailbox is used
+    // so the message is never refused.
+    email: extra.email?.trim() || REPORT_EMAIL,
+    description: description.slice(0, 20_000),
+    category: 'app',
+    os: `${os.type()} ${os.release()}`,
+    version: app.getVersion(),
+    screenshotData: extra.screenshotData ?? '',
+    website: '',
+    consent: true,
+    lang: extra.language || 'lv',
+  }
+}
+
 /** Upload the files that are not already part of the message body. */
-async function deliverReport(endpoint: string, subject: string, text: string, folder: string, files: string[]): Promise<{ delivery: ProblemReportDelivery; detail?: string }> {
+async function deliverReport(endpoint: string, subject: string, text: string, folder: string, files: string[], meta: { email?: string; language?: string } = {}): Promise<{ delivery: ProblemReportDelivery; detail?: string }> {
+  // The SymCad website accepts one screenshot plus the written report, so the
+  // window capture travels inline and the text carries every other detail.
+  if (isSiteEndpoint(endpoint)) {
+    let screenshotData: string | undefined
+    if (files.includes('window.png')) {
+      try {
+        const png = await readFile(join(folder, 'window.png'))
+        if (png.byteLength <= 3_000_000) screenshotData = `data:image/png;base64,${png.toString('base64')}`
+      } catch { /* the screenshot is optional */ }
+    }
+    return deliverJson(endpoint, () => siteReportFields(text, { email: meta.email, language: meta.language, screenshotData }))
+  }
   const blobs: Array<{ name: string; type: string; bytes: Buffer }> = []
   for (const file of files) {
     const type = REPORT_ATTACHMENT_TYPES[file.split('.').pop()?.toLowerCase() ?? '']
@@ -1334,7 +1418,10 @@ ipcMain.handle('problem:submit', async (_event, request: ProblemReportRequest): 
   // attachments are uploaded.
   const attachable = files.filter((file) => !['report.txt', 'report.json', 'machine-info.txt'].includes(file))
   const endpoint = reportEndpoint(request.endpoint)
-  const outcome = await deliverReport(endpoint, `SymCad problem report ${collected.stamp}`, reportText, folder, attachable)
+  const outcome = await deliverReport(endpoint, `SymCad problem report ${collected.stamp}`, reportText, folder, attachable, {
+    email: request.fields?.contact,
+    language: request.language,
+  })
   logger[outcome.delivery === 'sent' ? 'info' : 'warn']('Problem report delivery', {
     folder, delivery: outcome.delivery, detail: outcome.detail, host: new URL(endpoint).host,
   })
@@ -1386,6 +1473,14 @@ ipcMain.handle('problem:whatsapp', async (_event, request: ProblemReportRequest)
 /** Settings → Reports: prove the configured endpoint accepts a message. */
 ipcMain.handle('problem:test', async (_event, candidate: unknown) => {
   const endpoint = reportEndpoint(typeof candidate === 'string' ? candidate : '')
+  if (isSiteEndpoint(endpoint)) {
+    const outcome = await deliverJson(endpoint, () => siteReportFields(
+      `SymCad ${app.getVersion()} delivery test at ${new Date().toISOString()}`,
+      { email: REPORT_EMAIL, language: app.getLocale() },
+    ))
+    logger.info('Problem report connection test', { host: new URL(endpoint).host, delivery: outcome.delivery, detail: outcome.detail })
+    return outcome
+  }
   const outcome = await deliverForm(endpoint, () => {
     const form = new FormData()
     form.append('_subject', 'SymCad connection test')

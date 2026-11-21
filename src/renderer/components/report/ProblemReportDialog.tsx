@@ -234,6 +234,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
               <small>{whatsapp ? t('ui.report_whatsapp_result_hint') : delivered ? t('ui.report_privacy') : collectedOnly ? t('ui.report_saved_hint') : t('ui.report_unsent_hint')}</small>
               {whatsapp && <p className="report-reason" data-report-copied={result.copied ? 'yes' : 'no'}>{result.copied ? t('ui.report_whatsapp_copied') : t('ui.report_whatsapp_not_copied')}</p>}
               {unsent && <p className="report-reason">{t(reasonKey(delivery))}</p>}
+              {delivered && result.detail && <small className="report-detail" data-report-reference>{result.detail}</small>}
               {unsent && result.detail && result.detail !== delivery && <small className="report-detail">{result.detail}</small>}
               {result.folder && (
                 <div className="report-result-actions">

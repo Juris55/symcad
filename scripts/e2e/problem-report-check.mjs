@@ -62,7 +62,7 @@ try {
   check('all four attachments are listed', await client.evaluate("['screenshots','lastFailure','project','machine'].every((k) => Boolean(document.querySelector(`[data-att=${k}]`)))"))
 
   const body = await client.evaluate('document.body.innerText')
-  check('mailbox is hidden from the interface', !body.includes('symcad24@gmail.com') && !body.includes('@gmail.com'), 'mailbox leaked into the DOM')
+  check('mailbox is hidden from the interface', !body.includes('support@symcad.id.lv') && !body.includes('@gmail.com'), 'mailbox leaked into the DOM')
 
   await setValue('[data-field=happened]', 'Apply on Fillet left the part unchanged and the panel stayed open.')
   await setValue('[data-field=expected]', 'Round the four vertical edges by 4 mm.')

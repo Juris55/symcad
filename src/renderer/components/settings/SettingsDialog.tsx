@@ -14,7 +14,7 @@ import {
 } from '../../store/useAppStore'
 import type { SupportedLanguage } from '../../i18n/resources'
 import type { AutosaveEntry } from '../../../shared/ipc'
-import type { UpdateCheckResult } from '../../../shared/ipc'
+import { DEFAULT_UPDATE_FEED, type UpdateCheckResult } from '../../../shared/ipc'
 import { LANGUAGES } from '../../i18n/languages'
 import { reportGroupUrl, SUPPORT_WHATSAPP_URL } from '../../../shared/problemReport'
 import { mergedResources } from '../../i18n'
@@ -178,7 +178,9 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
   const checkUpdates = async () => {
     setUpdateCheck({ kind: 'checking' })
     try {
-      const result = await window.symcad.checkForUpdates(store.updateFeed.trim())
+      // An empty field still checks the built-in download repository, so the
+      // button works on a fresh install without any address to type.
+      const result = await window.symcad.checkForUpdates(store.updateFeed.trim() || DEFAULT_UPDATE_FEED)
       setUpdateCheck({ kind: result.ok ? 'done' : 'error', result })
     } catch (error) {
       setUpdateCheck({ kind: 'error', result: { ok: false, current: version, error: String((error as Error)?.message ?? error) } })
@@ -1002,7 +1004,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                   label={t('ui.upd_source')}
                   value={store.updateFeed}
                   onChange={(value) => store.set('updateFeed', value)}
-                  placeholder={t('ui.upd_source_placeholder')}
+                  placeholder={DEFAULT_UPDATE_FEED}
                   monospace
                 />
                 <p className="su-help">{t('ui.upd_source_hint')}</p>

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { SupportedLanguage } from '../i18n/resources'
+import { DEFAULT_UPDATE_FEED } from '../../shared/ipc'
 import { defaultCustomTheme, type CustomTheme, type Theme } from '../themes/types'
 
 export type IconThemeId = string
@@ -258,7 +259,7 @@ export const defaultSettings: SettingsFields = {
   recentLimit: 8,
   logLevel: 'info',
   devTools: false,
-  updateFeed: '',
+  updateFeed: DEFAULT_UPDATE_FEED,
   reportEndpoint: '',
   supportWhatsapp: '',
 }

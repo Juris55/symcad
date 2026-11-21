@@ -39,7 +39,7 @@ const ICON_COMMAND_LIST = [
   'undo', 'redo', 'cut', 'copy', 'delete',
   'zoomIn', 'zoomOut', 'visibility', 'panelLeft', 'panelRight',
   'settings', 'theme', 'template', 'play', 'screenshot', 'measure',
-  'grid', 'axes', 'home', 'folder', 'cube', 'help', 'select', 'exit',
+  'grid', 'axes', 'home', 'folder', 'cube', 'help', 'website', 'select', 'exit',
   'sketch', 'line', 'circle', 'circleCenter', 'circle3pt', 'arc', 'arcCenter',
   'rect', 'rectCenter', 'square', 'squareCenter', 'polygon', 'polygonCenter',
   'polyline', 'point', 'slot', 'ellipse', 'spline', 'text', 'gear',
@@ -98,6 +98,13 @@ export interface BinaryFileRequest {
 }
 
 export type LastAutosaveResult = { contents?: string; savedAt?: number }
+
+/**
+ * Where Settings → Updates looks for a new build when the field is left empty.
+ * The download repository publishes one GitHub release per version, so the
+ * check works without any manifest to host.
+ */
+export const DEFAULT_UPDATE_FEED = 'github:Juris55/symcad-downloads'
 
 export type {
   MachineInfoInput,

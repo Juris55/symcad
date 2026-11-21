@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { LANGUAGES } from './i18n/languages'
 import {
   Activity, Box, Camera, ChevronDown, ChevronRight, Circle, Command, Copy, Crosshair, Cuboid, Eye, EyeOff,
-  Bug, FilePlus2, FolderOpen, Grid2X2, HelpCircle, Keyboard, Layers3, Maximize2, Minimize2, Minus, MoreHorizontal, Move3D, Package, BookOpen, Download,
+  Bug, FilePlus2, FolderOpen, Grid2X2, HelpCircle, Keyboard, QrCode, Layers3, Maximize2, Minimize2, Minus, MoreHorizontal, Move3D, Package, BookOpen, Download,
   PanelLeftClose, PanelRightClose, Pencil, Plus, Redo2, Rocket, Rotate3D, Ruler, Save, Search, Settings2, GitBranch, Trash2, Undo2, X,
 } from 'lucide-react'
 import { changeLanguage } from './i18n'
@@ -40,6 +40,7 @@ import { rebuildFromFeatures, FEATURE_TREE_PRESETS, featureTreeForGenerator, gea
 import FeatureTreePanel from './components/solid/FeatureTreePanel'
 import TutorialCenter from './components/tutorial/TutorialCenter'
 import ProblemReportDialog from './components/report/ProblemReportDialog'
+import WebsiteDialog from './components/website/WebsiteDialog'
 import { buildSteps } from './features/geometry/buildSteps'
 import type { DrawingPartKind } from './features/geometry/drawingParts'
 import type { GearPresetKind } from './features/geometry/gearParts'
@@ -403,6 +404,8 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   /** "Report a problem" form; the project snapshot is taken when it opens. */
   const [reportOpen, setReportOpen] = useState(false)
+  /** "SymCad website" dialog with the QR code. */
+  const [websiteOpen, setWebsiteOpen] = useState(false)
   const [reportProject, setReportProject] = useState<string | null>(null)
   const [aiMode, setAiMode] = useState<AiDialogMode | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
@@ -3934,6 +3937,7 @@ export default function App() {
     recogniseFeatures,
     openAi: (mode) => setAiMode(mode),
     reportProblem: openProblemReport,
+    symcadWebsite: () => setWebsiteOpen(true),
     toggleMenu: () => setMenuOpen((open) => !open),
   }
 
@@ -3982,6 +3986,7 @@ export default function App() {
     { id: 'shortcut-startmenu', label: t('ui.integration_startmenu'), group: t('ui.palette_group_tools'), run: () => void createShortcut('startmenu') },
     { id: 'shortcuts', label: t('ui.shortcuts_title'), group: t('ui.palette_group_help'), keywords: translatedAliases('ui.shortcuts_title'), run: () => setShortcutsOpen(true) },
     { id: 'report-problem', label: t('ui.report_title'), hint: 'Ctrl+Shift+B', group: t('ui.palette_group_help'), keywords: `${translatedAliases('ui.report_title')} bug kļūda error problem problemе`, run: openProblemReport },
+    { id: 'symcad-website', label: t('ui.site_help'), group: t('ui.palette_group_help'), keywords: `${translatedAliases('ui.site_help')} website vietne саит svetainė veebileht qr link saite`, run: () => setWebsiteOpen(true) },
     { id: 'start-screen', label: t('start.title', { defaultValue: 'Sākums' }), group: t('ui.palette_group_layout'), keywords: `${translatedAliases('start.title')} start`, run: () => setStartScreenVisible(true) },
     { id: 'preset-default', label: `${t('ui.layout_presets')}: ${t('ui.layout_preset_default')}`, group: t('ui.palette_group_layout'), run: () => store.applyLayoutPreset('default') },
     { id: 'preset-compact', label: `${t('ui.layout_presets')}: ${t('ui.layout_preset_compact')}`, group: t('ui.palette_group_layout'), run: () => store.applyLayoutPreset('compact') },
@@ -4926,6 +4931,7 @@ export default function App() {
             <button type="button" onClick={() => { setMenuOpen(false); setShortcutsOpen(true) }}><Keyboard size={16} />{t('ui.shortcuts_title')}</button>
             <button type="button" data-action="check-updates" onClick={() => { setMenuOpen(false); openSettings('updates') }}><Download size={16} />{t('ui.upd_check')}</button>
             <button type="button" data-action="report-problem" onClick={openProblemReport}><Bug size={16} />{t('ui.report_title')}</button>
+            <button type="button" data-action="symcad-website" onClick={() => { setMenuOpen(false); setWebsiteOpen(true) }}><QrCode size={16} />{t('ui.site_help')}</button>
             <button type="button" data-action="open-start" onClick={() => { setMenuOpen(false); setStartScreenVisible(true) }}><FilePlus2 size={16} />{t('start.title', { defaultValue: 'Sākuma ekrāns' })}</button>
             <button type="button" onClick={() => { setMenuOpen(false); void createShortcut('desktop') }}><Rocket size={16} />{t('ui.launcher_create')}</button>
             {store.recentFiles.length > 0 && <>
@@ -4998,6 +5004,8 @@ export default function App() {
           version={version}
         />
       )}
+
+      {websiteOpen && <WebsiteDialog onClose={() => setWebsiteOpen(false)} onNotify={setToast} />}
 
       {reportOpen && (
         <ProblemReportDialog

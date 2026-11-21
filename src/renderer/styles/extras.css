@@ -4614,3 +4614,57 @@ select.material-select:focus {
   font-size: 9.5px !important;
   opacity: 0.8;
 }
+
+/* ===== SymCad website (QR code) ============================================ */
+.website-modal { width: min(520px, 92vw); }
+.website-body { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 18px 18px; }
+.website-qr { background: #fff; padding: 10px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border); }
+.website-qr canvas { display: block; width: 260px; height: 260px; image-rendering: pixelated; }
+.website-link { display: flex; flex-direction: column; gap: 4px; width: 100%; font-size: 12px; color: var(--text-muted); }
+.website-link input {
+  width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--panel-raised); color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.website-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+
+/* The "SymCad website" chip sits on a light strip in the light theme: give it
+   full-strength text so its name is always readable, whatever the theme. */
+.su-commandbar-button[data-command="symcadWebsite"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.su-commandbar-button[data-command="symcadWebsite"]:hover {
+  color: var(--text);
+}
+
+/* The dialog's own buttons: `.accent-button` has no global rule, so it used to
+   render as a bare white browser button with an invisible label. */
+.website-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.website-actions button:hover { background: var(--panel-hover); border-color: var(--accent); }
+
+.website-actions .accent-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06231d;
+}
+
+.website-actions .accent-button:hover { background: var(--accent-strong, var(--accent)); }
+
+.website-actions button:disabled { opacity: .5; cursor: not-allowed; }
