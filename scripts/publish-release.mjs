@@ -1,0 +1,119 @@
+/**
+ * Publishes SymCad 0.13.70 to https://github.com/Juris55/symcad-downloads/releases
+ *
+ *   node scripts/publish-release.mjs
+ *
+ * The token is never passed on the command line (it would end up in the shell
+ * history and in process listings). It is read from the first place that has it:
+ *
+ *   1. GITHUB_TOKEN / GH_TOKEN environment variable
+ *   2. .secrets/gh-token.txt (git-ignored, one line, no quotes)
+ *
+ * Only files that exist are uploaded, so the release can start with the two
+ * Windows builds and be re-run after CI adds the Linux/macOS ones. Existing
+ * assets with the same name are replaced.
+ */
+import { readFileSync, existsSync, statSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const REPO = 'Juris55/symcad-downloads'
+const VERSION = '0.13.70'
+const TAG = `v${VERSION}`
+
+const token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || readTokenFile()).trim()
+if (!token) {
+  console.error('No GitHub token found.')
+  console.error('Put it in .secrets/gh-token.txt (one line) or set GITHUB_TOKEN, then run this again.')
+  process.exit(1)
+}
+
+function readTokenFile() {
+  for (const candidate of [join(root, '.secrets', 'gh-token.txt'), join(root, '..', '.secrets', 'gh-token.txt')]) {
+    if (existsSync(candidate)) return readFileSync(candidate, 'utf8')
+  }
+  return ''
+}
+
+const headers = {
+  Authorization: `Bearer ${token}`,
+  Accept: 'application/vnd.github+json',
+  'User-Agent': 'SymCad-release-publisher',
+  'X-GitHub-Api-Version': '2022-11-28',
+}
+
+const api = async (path, init = {}) => {
+  const response = await fetch(`https://api.github.com${path}`, { ...init, headers: { ...headers, ...(init.headers ?? {}) } })
+  const text = await response.text()
+  let body = null
+  try { body = text ? JSON.parse(text) : null } catch { body = { raw: text.slice(0, 400) } }
+  if (!response.ok) {
+    const message = body?.message ? `${body.message}${body.errors ? ` ${JSON.stringify(body.errors)}` : ''}` : `http-${response.status}`
+    throw new Error(`${init.method ?? 'GET'} ${path} → ${response.status}: ${message}`)
+  }
+  return body
+}
+
+const notes = readFileSync(join(root, 'docs', `release-${VERSION}.md`), 'utf8')
+
+const candidates = [
+  join(root, 'dist70', `SymCad-${VERSION}-portable-x64.exe`),
+  join(root, 'dist70', `SymCad-${VERSION}-win.zip`),
+  join(root, 'dist70', `SymCad-${VERSION}-x86_64.AppImage`),
+  join(root, 'dist70', `SymCad-${VERSION}-amd64.deb`),
+  join(root, 'dist70', `SymCad-${VERSION}-arm64.dmg`),
+  join(root, 'dist70', `SymCad-${VERSION}-x64.dmg`),
+]
+const assets = candidates.filter((file) => existsSync(file) && statSync(file).isFile())
+
+let release
+try {
+  release = await api(`/repos/${REPO}/releases/tags/${TAG}`)
+  console.log(`Release ${TAG} exists (id ${release.id}); updating its notes.`)
+  release = await api(`/repos/${REPO}/releases/${release.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: `SymCad ${VERSION}`, body: notes }),
+  })
+} catch (error) {
+  if (!/404/.test(String(error.message))) throw error
+  console.log(`Creating release ${TAG}.`)
+  release = await api(`/repos/${REPO}/releases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tag_name: TAG,
+      name: `SymCad ${VERSION}`,
+      body: notes,
+      draft: false,
+      prerelease: false,
+      target_commitish: 'main',
+    }),
+  })
+}
+
+const existing = new Map((release.assets ?? []).map((asset) => [asset.name, asset.id]))
+
+for (const file of assets) {
+  const name = basename(file)
+  const bytes = readFileSync(file)
+  if (existing.has(name)) {
+    console.log(`Replacing ${name}…`)
+    await api(`/repos/${REPO}/releases/assets/${existing.get(name)}`, { method: 'DELETE' })
+  } else {
+    console.log(`Uploading ${name} (${(bytes.byteLength / (1024 * 1024)).toFixed(0)} MB)…`)
+  }
+  const uploaded = await api(`https://uploads.github.com/repos/${REPO}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: bytes,
+  })
+  console.log(`  → ${uploaded.browser_download_url}`)
+}
+
+const finished = await api(`/repos/${REPO}/releases/tags/${TAG}`)
+console.log('')
+console.log(`Release: ${finished.html_url}`)
+console.log(`Tag: ${finished.tag_name} · assets: ${(finished.assets ?? []).length}`)
+console.log('The app reads this URL with the feed github:Juris55/symcad-downloads.')

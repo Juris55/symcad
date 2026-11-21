@@ -13,3 +13,6 @@ Thumbs.db
 .vscode/
 .idea/
 .cloud-attachments/
+
+# Local release credentials (never commit)
+.secrets/
