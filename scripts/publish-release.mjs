@@ -57,6 +57,12 @@ const api = async (path, init = {}) => {
 
 const notes = readFileSync(join(root, 'docs', `release-${VERSION}.md`), 'utf8')
 
+// A release tag must point at a commit. This repo keeps its download releases on
+// whatever branch is currently the default one (it is "wordpress", not "main"),
+// so read it instead of guessing.
+const repo = await api(`/repos/${REPO}`)
+const baseBranch = repo.default_branch
+
 const candidates = [
   join(root, 'dist70', `SymCad-${VERSION}-portable-x64.exe`),
   join(root, 'dist70', `SymCad-${VERSION}-win.zip`),
@@ -88,7 +94,7 @@ try {
       body: notes,
       draft: false,
       prerelease: false,
-      target_commitish: 'main',
+      target_commitish: baseBranch,
     }),
   })
 }
@@ -104,12 +110,18 @@ for (const file of assets) {
   } else {
     console.log(`Uploading ${name} (${(bytes.byteLength / (1024 * 1024)).toFixed(0)} MB)…`)
   }
-  const uploaded = await api(`https://uploads.github.com/repos/${REPO}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`, {
+  // Uploads go to a different host, so they cannot use the api.github.com helper.
+  const uploadUrl = `https://uploads.github.com/repos/${REPO}/releases/${release.id}/assets?name=${encodeURIComponent(name)}`
+  const uploadResponse = await fetch(uploadUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream' },
+    headers: { ...headers, 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.byteLength) },
     body: bytes,
   })
-  console.log(`  → ${uploaded.browser_download_url}`)
+  const uploadBody = await uploadResponse.json().catch(() => ({}))
+  if (!uploadResponse.ok) {
+    throw new Error(`upload ${name} → ${uploadResponse.status}: ${uploadBody?.message ?? uploadBody?.errors ?? 'unknown'}`)
+  }
+  console.log(`  → ${uploadBody.browser_download_url}`)
 }
 
 const finished = await api(`/repos/${REPO}/releases/tags/${TAG}`)

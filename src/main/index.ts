@@ -1,12 +1,16 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, screen, shell } from 'electron'
 import { join, dirname, isAbsolute, relative } from 'node:path'
 import * as os from 'node:os'
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmod, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { logger, setLogLevel } from './utils/logger'
 import { fileURLToPath } from 'node:url'
 import { importIconThemePack, scanIconThemes } from './iconThemes'
-import type { AppFolder, AutosaveEntry, LibraryData, LogLevelName, SaveAutosaveRequest, SaveFileRequest } from '../shared/ipc'
+import { DEFAULT_UPDATE_FEED, type AppFolder, type AutosaveEntry, type LibraryData, type LogLevelName, type SaveAutosaveRequest, type SaveFileRequest, type UpdateCheckResult } from '../shared/ipc'
+import { pickUpdateAsset, updateFileName, versionNewer, type UpdateEvent } from '../shared/update'
 import { buildMachineInfo, buildReportText, classifyDeliveryError, classifyDeliveryResponse, reportGroupUrl, reportStamp, safeReportFileName, SUPPORT_WHATSAPP_URL, type MachineInfoInput, type ProblemReportDelivery, type ProblemReportRequest, type ProblemReportResult } from '../shared/problemReport'
 
 let mainWindow: BrowserWindow | null = null
@@ -629,12 +633,24 @@ ipcMain.handle('app:version', () => app.getVersion())
  */
 /** Read a manifest body (`{version,url,notes}`) or a GitHub release body. */
 function releaseFromBody(body: Record<string, unknown>, github: boolean) {
+  const assets = Array.isArray(body.assets)
+    ? body.assets
+        .map((entry) => entry && typeof entry === 'object' ? entry as Record<string, unknown> : null)
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry))
+        .map((entry) => ({
+          name: String(entry.name ?? ''),
+          url: String(github ? entry.browser_download_url ?? '' : entry.url ?? ''),
+          size: Number(entry.size) || undefined,
+        }))
+        .filter((entry) => entry.name && entry.url)
+    : undefined
   if (github) {
     const tag = String(body.tag_name ?? '')
     return {
       latest: tag.replace(/^v/i, ''),
       url: typeof body.html_url === 'string' ? body.html_url : undefined,
       notes: typeof body.body === 'string' ? body.body.slice(0, 4000) : undefined,
+      assets,
     }
   }
   const latest = String(body.version ?? body.latest ?? '')
@@ -643,6 +659,7 @@ function releaseFromBody(body: Record<string, unknown>, github: boolean) {
     latest: latest.replace(/^v/i, ''),
     url: typeof body.url === 'string' ? body.url : typeof body.download === 'string' ? body.download : undefined,
     notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : undefined,
+    assets,
   }
 }
 
@@ -696,17 +713,235 @@ async function readUpdateFeed(feed: string) {
   }
 }
 
-ipcMain.handle('app:check-updates', async (_event, feed: unknown) => {
+/** Read the feed once and report the file that fits this machine. */
+async function checkUpdates(feed: string): Promise<UpdateCheckResult> {
   const current = app.getVersion()
   const checkedAt = Date.now()
-  if (typeof feed !== 'string') return { ok: false, current, error: 'invalid-feed', checkedAt }
+  if (typeof feed !== 'string' || !feed.trim()) return { ok: false, current, error: 'no-feed', checkedAt }
   try {
     const release = await readUpdateFeed(feed)
-    return { ok: true, current, checkedAt, ...release }
+    const asset = pickUpdateAsset(release.assets, process.platform, process.arch)
+    return { ok: true, current, checkedAt, ...release, asset }
   } catch (error) {
     const raw = String((error as Error)?.message ?? error)
     return { ok: false, current, checkedAt, error: raw === 'The operation was aborted.' ? 'timeout' : raw.slice(0, 200) }
   }
+}
+
+ipcMain.handle('app:check-updates', async (_event, feed: unknown) =>
+  checkUpdates(typeof feed === 'string' ? feed : ''))
+
+// ---------------------------------------------------------------------------
+// Automatic updates
+//
+// The public download repository publishes one GitHub release per version. On
+// start (and every six hours) SymCad reads the newest release, picks the file
+// for this machine, downloads it in the background and offers "restart and
+// install". A missing match falls back to opening the release page, so the
+// feature never depends on a particular asset being present.
+// ---------------------------------------------------------------------------
+let autoUpdateEnabled = true
+let autoUpdateFeed = process.env.SYMCAD_UPDATE_FEED?.trim() || DEFAULT_UPDATE_FEED
+let autoUpdateTimer: NodeJS.Timeout | null = null
+let updateState: UpdateEvent | null = null
+let updateDownloading = false
+const skippedUpdateVersions = new Set<string>()
+
+function updatePrefsPath(): string {
+  return join(dataFolder(), 'update-prefs.json')
+}
+
+function readUpdatePrefs(): { autoUpdate?: boolean; skipped?: string[]; feed?: string } {
+  try {
+    const parsed = JSON.parse(readFileSync(updatePrefsPath(), 'utf8')) as { autoUpdate?: unknown; skipped?: unknown; feed?: unknown }
+    return {
+      autoUpdate: typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : undefined,
+      skipped: Array.isArray(parsed.skipped) ? parsed.skipped.filter((value): value is string => typeof value === 'string') : [],
+      feed: typeof parsed.feed === 'string' && parsed.feed.trim() ? parsed.feed.trim() : undefined,
+    }
+  } catch {
+    return {}
+  }
+}
+
+function writeUpdatePrefs(): void {
+  try {
+    mkdirSync(dataFolder(), { recursive: true })
+    writeFileSync(updatePrefsPath(), JSON.stringify({
+      autoUpdate: autoUpdateEnabled,
+      skipped: [...skippedUpdateVersions],
+      feed: autoUpdateFeed,
+    }, null, 2), 'utf8')
+  } catch (error) {
+    logger.warn('Could not store update preferences', error)
+  }
+}
+
+function emitUpdate(event: UpdateEvent): void {
+  updateState = event
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:event', event)
+}
+
+/** Download the chosen asset into <userData>/updates, streaming progress. */
+async function downloadUpdate(feed = autoUpdateFeed): Promise<{ ok: boolean; error?: string }> {
+  if (updateDownloading) return { ok: false, error: 'busy' }
+  const result = await checkUpdates(feed)
+  if (!result.ok || !result.latest) return { ok: false, error: result.error ?? 'no-version' }
+  const asset = result.asset ?? pickUpdateAsset(result.assets, process.platform, process.arch)
+  if (!asset) {
+    emitUpdate({ kind: 'available', version: result.latest, url: result.url, notes: result.notes })
+    return { ok: false, error: 'no-asset' }
+  }
+  const version = result.latest
+  const target = join(app.getPath('userData'), 'updates', updateFileName(asset))
+  if (existsSync(target)) {
+    emitUpdate({ kind: 'ready', version, filePath: target, assetName: asset.name })
+    return { ok: true }
+  }
+  updateDownloading = true
+  const partial = `${target}.part`
+  emitUpdate({ kind: 'downloading', version, received: 0, total: asset.size ?? 0, percent: 0 })
+  try {
+    await mkdir(dirname(target), { recursive: true })
+    const response = await net.fetch(asset.url, { headers: { 'User-Agent': 'SymCad-updater' } })
+    if (!response.ok || !response.body) throw new Error(`http-${response.status}`)
+    const total = Number(response.headers.get('content-length')) || asset.size || 0
+    let received = 0
+    let lastPercent = -1
+    const source = Readable.fromWeb(response.body as unknown as import('node:stream/web').ReadableStream)
+    source.on('data', (chunk: Buffer) => {
+      received += chunk.length
+      const percent = total ? Math.min(100, Math.round((received / total) * 100)) : 0
+      if (percent === lastPercent) return
+      lastPercent = percent
+      emitUpdate({ kind: 'downloading', version, received, total, percent })
+    })
+    await pipeline(source, createWriteStream(partial))
+    await rename(partial, target)
+    emitUpdate({ kind: 'ready', version, filePath: target, assetName: asset.name })
+    logger.info('Update downloaded', { version, file: target, bytes: received })
+    return { ok: true }
+  } catch (error) {
+    const reason = String((error as Error)?.message ?? error)
+    logger.warn('Update download failed', { version, asset: asset.name, reason })
+    emitUpdate({ kind: 'error', version, error: reason.slice(0, 200), url: result.url })
+    return { ok: false, error: reason }
+  } finally {
+    updateDownloading = false
+    try { await unlink(partial) } catch { /* the partial file may not exist */ }
+  }
+}
+
+/** Run the downloaded package. Windows installers start after SymCad quits. */
+async function installUpdate(): Promise<{ ok: boolean; error?: string }> {
+  if (updateState?.kind !== 'ready') return { ok: false, error: 'not-ready' }
+  const filePath = updateState.filePath
+  if (!existsSync(filePath)) return { ok: false, error: 'missing' }
+  try {
+    const lower = filePath.toLowerCase()
+    if (process.platform === 'win32') {
+      if (lower.endsWith('.zip')) {
+        shell.showItemInFolder(filePath)
+        return { ok: false, error: 'zip' }
+      }
+      // `relaunch` starts the new copy after this process is gone, otherwise
+      // the single-instance lock would focus the old window and the update
+      // would never appear.
+      app.relaunch({ execPath: filePath })
+      setTimeout(() => app.exit(0), 400)
+      return { ok: true }
+    }
+    if (process.platform === 'linux' && lower.endsWith('.appimage')) {
+      const runningImage = process.env.APPIMAGE
+      if (runningImage) {
+        await writeFile(runningImage, await readFile(filePath))
+        await chmod(runningImage, 0o755)
+        app.relaunch()
+        app.exit(0)
+        return { ok: true }
+      }
+      await chmod(filePath, 0o755)
+      spawn(filePath, [], { detached: true, stdio: 'ignore', cwd: dirname(filePath) }).unref()
+      setTimeout(() => app.exit(0), 600)
+      return { ok: true }
+    }
+    const error = await shell.openPath(filePath)
+    return error ? { ok: false, error } : { ok: true }
+  } catch (error) {
+    return { ok: false, error: String((error as Error)?.message ?? error) }
+  }
+}
+
+/** One background pass: check, then download when the release has a file. */
+async function autoUpdatePass(): Promise<void> {
+  if (!autoUpdateEnabled || updateDownloading) return
+  if (process.env.SYMCAD_NO_UPDATE_CHECK === '1') return
+  emitUpdate({ kind: 'checking' })
+  const result = await checkUpdates(autoUpdateFeed)
+  if (!result.ok || !result.latest) {
+    emitUpdate({ kind: 'error', error: result.error ?? 'no-version' })
+    return
+  }
+  if (!versionNewer(result.latest, result.current)) {
+    emitUpdate({ kind: 'current', version: result.current })
+    return
+  }
+  if (skippedUpdateVersions.has(result.latest)) {
+    emitUpdate({ kind: 'available', version: result.latest, url: result.url, notes: result.notes, asset: result.asset })
+    return
+  }
+  emitUpdate({ kind: 'available', version: result.latest, url: result.url, notes: result.notes, asset: result.asset })
+  if (!result.asset || process.env.SYMCAD_NO_UPDATE_DOWNLOAD === '1') return
+  // A previous run may already have fetched this version; keep it ready.
+  const target = join(app.getPath('userData'), 'updates', updateFileName(result.asset))
+  if (existsSync(target)) {
+    emitUpdate({ kind: 'ready', version: result.latest, filePath: target, assetName: result.asset.name })
+    return
+  }
+  await downloadUpdate()
+}
+
+function startAutoUpdate(): void {
+  const prefs = readUpdatePrefs()
+  autoUpdateEnabled = prefs.autoUpdate !== false
+  autoUpdateFeed = process.env.SYMCAD_UPDATE_FEED?.trim() || prefs.feed?.trim() || DEFAULT_UPDATE_FEED
+  for (const version of prefs.skipped ?? []) skippedUpdateVersions.add(version)
+  if (autoUpdateTimer) clearInterval(autoUpdateTimer)
+  if (!autoUpdateEnabled) return
+  // Give the workspace a moment to appear before touching the network.
+  setTimeout(() => void autoUpdatePass(), 8000)
+  autoUpdateTimer = setInterval(() => void autoUpdatePass(), 6 * 60 * 60 * 1000)
+}
+
+ipcMain.handle('app:set-auto-update', async (_event, enabled: unknown) => {
+  autoUpdateEnabled = Boolean(enabled)
+  writeUpdatePrefs()
+  if (autoUpdateEnabled) startAutoUpdate()
+  else if (autoUpdateTimer) {
+    clearInterval(autoUpdateTimer)
+    autoUpdateTimer = null
+  }
+})
+
+ipcMain.handle('app:set-update-feed', async (_event, feed: unknown) => {
+  if (typeof feed !== 'string') return false
+  // A test or a managed install can pin the feed with an environment variable;
+  // the renderer then must not overwrite it with its stored default.
+  if (process.env.SYMCAD_UPDATE_FEED?.trim()) return true
+  autoUpdateFeed = feed.trim() || DEFAULT_UPDATE_FEED
+  writeUpdatePrefs()
+  return true
+})
+
+ipcMain.handle('app:update-state', () => updateState)
+ipcMain.handle('app:update-download', () => downloadUpdate())
+ipcMain.handle('app:update-install', () => installUpdate())
+ipcMain.handle('app:update-skip', async (_event, version: unknown) => {
+  if (typeof version === 'string' && version.trim()) {
+    skippedUpdateVersions.add(version.trim())
+    writeUpdatePrefs()
+  }
+  return true
 })
 
 ipcMain.handle('app:open-external', async (_event, url: unknown) => {
@@ -1203,8 +1438,11 @@ async function deliverForm(endpoint: string, build: () => FormData): Promise<{ d
 /** `true` for the SymCad website's JSON report API (not a form relay). */
 function isSiteEndpoint(endpoint: string): boolean {
   try {
-    const host = new URL(endpoint).hostname.toLowerCase()
-    return host === 'symcad.id.lv' || host.endsWith('.symcad.id.lv')
+    const url = new URL(endpoint)
+    const host = url.hostname.toLowerCase()
+    // A mirror or a local test server that speaks the same JSON schema is
+    // recognized by its path, so the screenshot and attachment path is used.
+    return host === 'symcad.id.lv' || host.endsWith('.symcad.id.lv') || url.pathname.replace(/\/+$/, '') === '/api/report'
   } catch {
     return false
   }
@@ -1212,12 +1450,13 @@ function isSiteEndpoint(endpoint: string): boolean {
 
 /**
  * Post a JSON body, preferring Chromium's network stack (system certificate
- * store and proxy), exactly like the form relay path.
+ * store and proxy), exactly like the form relay path. A busy mailer (HTTP 429)
+ * or a temporary server error is retried briefly instead of losing the report.
  */
 async function deliverJson(endpoint: string, build: () => Record<string, unknown>): Promise<{ delivery: ProblemReportDelivery; detail?: string }> {
   const post = async (fetcher: (url: string, init: RequestInit) => Promise<Response>) => {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 20_000)
+    const timer = setTimeout(() => controller.abort(), 60_000)
     try {
       const response = await fetcher(endpoint, {
         method: 'POST',
@@ -1237,50 +1476,124 @@ async function deliverJson(endpoint: string, build: () => Record<string, unknown
       clearTimeout(timer)
     }
   }
-  try {
-    return await post((url, init) => net.fetch(url, init) as unknown as Promise<Response>)
-  } catch (first) {
+  const attempt = async (): Promise<{ delivery: ProblemReportDelivery; detail?: string }> => {
     try {
-      return await post((url, init) => fetch(url, init))
-    } catch (second) {
-      const outcome = classifyDeliveryError(second)
-      const earlier = classifyDeliveryError(first).detail
-      return { ...outcome, detail: outcome.detail === 'offline' && earlier ? earlier : outcome.detail }
+      return await post((url, init) => net.fetch(url, init) as unknown as Promise<Response>)
+    } catch (first) {
+      try {
+        return await post((url, init) => fetch(url, init))
+      } catch (second) {
+        const outcome = classifyDeliveryError(second)
+        const earlier = classifyDeliveryError(first).detail
+        return { ...outcome, detail: outcome.detail === 'offline' && earlier ? earlier : outcome.detail }
+      }
     }
   }
+  let outcome = await attempt()
+  for (let retry = 0; retry < 2 && /http-(429|5\d\d)/.test(outcome.detail ?? ''); retry += 1) {
+    logger.info('Problem report mailer busy; retrying', { endpoint, detail: outcome.detail, retry: retry + 1 })
+    await new Promise((resolve) => setTimeout(resolve, retry === 0 ? 2000 : 5000))
+    outcome = await attempt()
+  }
+  return outcome
 }
 
 /** Fields the website's report form expects, so the mail reads like the site's own. */
-function siteReportFields(description: string, extra: { email?: string; language?: string; screenshotData?: string }): Record<string, unknown> {
+function siteReportFields(description: string, extra: {
+  email?: string
+  language?: string
+  screenshotData?: string
+  attachments?: Array<{ name: string; type: string; data: string }>
+}): Record<string, unknown> {
   return {
     name: 'SymCad',
     // The site requires an address; without the user's own, our mailbox is used
     // so the message is never refused.
     email: extra.email?.trim() || REPORT_EMAIL,
-    description: description.slice(0, 20_000),
+    // The site stores 12 000 characters; staying just below keeps the tail
+    // (machine details and the last failure) from being cut off mid-line.
+    description: description.slice(0, 11_500),
     category: 'app',
     os: `${os.type()} ${os.release()}`,
     version: app.getVersion(),
     screenshotData: extra.screenshotData ?? '',
+    attachments: extra.attachments ?? [],
     website: '',
     consent: true,
     lang: extra.language || 'lv',
   }
 }
 
+/**
+ * The website accepts one screenshot and compresses its own uploads to a
+ * 1600 px JPEG. Sending the raw window PNG (often several megabytes) made the
+ * mailer refuse the whole report, so the same compression is applied here.
+ */
+async function siteScreenshot(folder: string): Promise<string | undefined> {
+  try {
+    const png = await readFile(join(folder, 'window.png'))
+    const image = nativeImage.createFromBuffer(png)
+    if (image.isEmpty()) return undefined
+    const size = image.getSize()
+    const max = 1600
+    const scale = Math.min(1, max / Math.max(size.width, size.height))
+    const resized = scale < 1
+      ? image.resize({ width: Math.round(size.width * scale), height: Math.round(size.height * scale), quality: 'good' })
+      : image
+    const jpeg = resized.toJPEG(82)
+    // Stay well below the site's 6 MB image limit even after base64 inflates it.
+    if (!jpeg.byteLength || jpeg.byteLength > 5_500_000) return undefined
+    return `data:image/jpeg;base64,${jpeg.toString('base64')}`
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Read the bundle files as base64 for the website API, which attaches them to
+ * the support e-mail. The per-file and total caps keep the request below the
+ * server's 48 MB body limit even after base64 adds 33%.
+ */
+async function siteAttachments(folder: string, files: string[]): Promise<{ attachments: Array<{ name: string; type: string; data: string }>; skipped: string[] }> {
+  const attachments: Array<{ name: string; type: string; data: string }> = []
+  const skipped: string[] = []
+  let total = 0
+  for (const file of files) {
+    if (file === 'window.png' || file === 'report.txt' || file === 'report.json') continue
+    const type = REPORT_ATTACHMENT_TYPES[file.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream'
+    try {
+      const bytes = await readFile(join(folder, file))
+      if (bytes.byteLength > 12 * 1024 * 1024) {
+        skipped.push(`${file} (${Math.round(bytes.byteLength / 1024 / 1024)} MB, too large)`)
+        continue
+      }
+      total += bytes.byteLength
+      if (total > 30 * 1024 * 1024) {
+        skipped.push(`${file} (report too large)`)
+        continue
+      }
+      attachments.push({ name: file, type, data: bytes.toString('base64') })
+    } catch {
+      skipped.push(`${file} (unreadable)`)
+    }
+  }
+  return { attachments, skipped }
+}
+
 /** Upload the files that are not already part of the message body. */
 async function deliverReport(endpoint: string, subject: string, text: string, folder: string, files: string[], meta: { email?: string; language?: string } = {}): Promise<{ delivery: ProblemReportDelivery; detail?: string }> {
-  // The SymCad website accepts one screenshot plus the written report, so the
-  // window capture travels inline and the text carries every other detail.
+  // The SymCad website takes one screenshot inline plus base64 attachments;
+  // its mailer puts both into the support e-mail.
   if (isSiteEndpoint(endpoint)) {
-    let screenshotData: string | undefined
-    if (files.includes('window.png')) {
-      try {
-        const png = await readFile(join(folder, 'window.png'))
-        if (png.byteLength <= 3_000_000) screenshotData = `data:image/png;base64,${png.toString('base64')}`
-      } catch { /* the screenshot is optional */ }
-    }
-    return deliverJson(endpoint, () => siteReportFields(text, { email: meta.email, language: meta.language, screenshotData }))
+    const screenshotData = files.includes('window.png') ? await siteScreenshot(folder) : undefined
+    const { attachments, skipped } = await siteAttachments(folder, files)
+    const note = skipped.length ? `\r\n\r\n---\r\nNot attached (kept in the local report folder):\r\n${skipped.join('\r\n')}` : ''
+    return deliverJson(endpoint, () => siteReportFields(`${text}${note}`, {
+      email: meta.email,
+      language: meta.language,
+      screenshotData,
+      attachments,
+    }))
   }
   const blobs: Array<{ name: string; type: string; bytes: Buffer }> = []
   for (const file of files) {
@@ -1388,7 +1701,13 @@ async function collectProblemReport(request: ProblemReportRequest): Promise<Coll
     group: request.group,
   }
   const listed = [...files, 'report.txt', 'report.json']
-  const reportText = buildReportText({ request: report, stamp, files: listed, machineInfo })
+  const body = buildReportText({ request: report, stamp, files: listed, machineInfo })
+  // The e-mail body should carry the failure text itself: the website mailer
+  // only takes one screenshot, so an attached last-failure.txt would otherwise
+  // never reach support.
+  const reportText = lastFailure.trim()
+    ? `${body}\r\n\r\n---\r\nLast failure\r\n${lastFailure.trim().slice(0, 12_000)}`
+    : body
   await store('report.txt', reportText)
   await store('report.json', JSON.stringify({
     stamp,
@@ -1740,6 +2059,10 @@ app.whenReady().then(() => {
     }] },
   ]))
   createWindow()
+  // Background update check: reads the public download release, downloads the
+  // file for this machine and offers a restart. Settings → Updates can turn it
+  // off; the manual button keeps working either way.
+  startAutoUpdate()
   // A background rebuild (SymCad.bat) can replace out\ while this copy runs.
   // Recording its work here makes the "restart into the new build" talk happen
   // on its own, instead of waiting for a second launch to notice it.

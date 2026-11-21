@@ -122,6 +122,8 @@ export interface SettingsFields {
   devTools: boolean
   /** JSON manifest URL or `github:owner/repo` for the update check. */
   updateFeed: string
+  /** Check and download new versions in the background. */
+  autoUpdate: boolean
   /** Form/relay URL for problem reports; empty uses the built-in address. */
   reportEndpoint: string
   /** WhatsApp support group link; empty uses the built-in group. */
@@ -260,6 +262,7 @@ export const defaultSettings: SettingsFields = {
   logLevel: 'info',
   devTools: false,
   updateFeed: DEFAULT_UPDATE_FEED,
+  autoUpdate: true,
   reportEndpoint: '',
   supportWhatsapp: '',
 }

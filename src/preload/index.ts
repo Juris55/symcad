@@ -1,9 +1,21 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { SymCadBridge } from '../shared/ipc'
+import type { UpdateEvent } from '../shared/update'
 
 const bridge: SymCadBridge = {
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   checkForUpdates: (feed) => ipcRenderer.invoke('app:check-updates', feed),
+  setAutoUpdate: (enabled) => ipcRenderer.invoke('app:set-auto-update', enabled),
+  setUpdateFeed: (feed) => ipcRenderer.invoke('app:set-update-feed', feed),
+  getUpdateState: () => ipcRenderer.invoke('app:update-state'),
+  onUpdateEvent: (callback) => {
+    const listener = (_event: unknown, payload: UpdateEvent) => callback(payload)
+    ipcRenderer.on('update:event', listener)
+    return () => ipcRenderer.removeListener('update:event', listener)
+  },
+  downloadUpdate: () => ipcRenderer.invoke('app:update-download'),
+  installUpdate: () => ipcRenderer.invoke('app:update-install'),
+  skipUpdate: (version) => ipcRenderer.invoke('app:update-skip', version),
   openExternalUrl: (url) => ipcRenderer.invoke('app:open-external', url),
   writeDocumentPath: (filePath, contents) => ipcRenderer.invoke('document:write-path', filePath, contents),
   openDocument: () => ipcRenderer.invoke('document:open'),

@@ -1000,6 +1000,9 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
             {section === 'updates' && (
               <SettingsCard title={t('ui.nav_updates')} icon={<Download size={15} />} wide>
                 <p className="su-help" data-current-version={version}>{t('ui.upd_current', { version })}</p>
+                <SettingsRow label={t('ui.upd_auto')} help={t('ui.upd_auto_help')}>
+                  <Switch label={t('ui.upd_auto')} checked={store.autoUpdate} onChange={(value) => store.set('autoUpdate', value)} />
+                </SettingsRow>
                 <TextField
                   label={t('ui.upd_source')}
                   value={store.updateFeed}

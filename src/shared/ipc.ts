@@ -1,5 +1,6 @@
 // Icons are React components in the renderer; the shared module only defines data shapes.
 import type { ProblemReportDelivery, ProblemReportRequest, ProblemReportResult } from './problemReport'
+import type { UpdateAsset, UpdateEvent } from './update'
 
 export interface OpenFileResult {
   canceled: boolean
@@ -190,12 +191,30 @@ export interface UpdateCheckResult {
   /** Machine-readable failure reason (`no-feed`, `http-404`, `timeout`, …). */
   error?: string
   checkedAt?: number
+  /** Files attached to the release, when the feed lists them. */
+  assets?: UpdateAsset[]
+  /** The file that fits this machine, when one could be picked. */
+  asset?: UpdateAsset
 }
 
 export interface SymCadBridge {
   getAppVersion(): Promise<string>
   /** Read the newest version from a JSON manifest or a `github:owner/repo` feed. */
   checkForUpdates(feed: string): Promise<UpdateCheckResult>
+  /** Turn the background check/download on or off (persisted by the main process). */
+  setAutoUpdate(enabled: boolean): Promise<void>
+  /** Use a different feed for the background check (persisted by the main process). */
+  setUpdateFeed(feed: string): Promise<boolean>
+  /** Latest background update event, so a late subscriber sees the current state. */
+  getUpdateState(): Promise<UpdateEvent | null>
+  /** Subscribe to background update events; returns an unsubscribe function. */
+  onUpdateEvent(callback: (event: UpdateEvent) => void): () => void
+  /** Download the file picked for this machine. */
+  downloadUpdate(): Promise<{ ok: boolean; error?: string }>
+  /** Run the downloaded installer / open the downloaded package. */
+  installUpdate(): Promise<{ ok: boolean; error?: string }>
+  /** Do not offer this version again. */
+  skipUpdate(version: string): Promise<boolean>
   /** Open a download page in the system browser (http/https only). */
   openExternalUrl(url: string): Promise<boolean>
   /** Headless/self-test save to an explicit `.symcad` path (no dialog). */

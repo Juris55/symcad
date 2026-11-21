@@ -40,6 +40,7 @@ import { rebuildFromFeatures, FEATURE_TREE_PRESETS, featureTreeForGenerator, gea
 import FeatureTreePanel from './components/solid/FeatureTreePanel'
 import TutorialCenter from './components/tutorial/TutorialCenter'
 import ProblemReportDialog from './components/report/ProblemReportDialog'
+import UpdateBanner from './components/update/UpdateBanner'
 import WebsiteDialog from './components/website/WebsiteDialog'
 import { buildSteps } from './features/geometry/buildSteps'
 import type { DrawingPartKind } from './features/geometry/drawingParts'
@@ -584,6 +585,10 @@ export default function App() {
   useEffect(() => { void window.symcad.setLogLevel(store.logLevel) }, [store.logLevel])
   useEffect(() => { void window.symcad.setDevTools(store.devTools) }, [store.devTools])
   useEffect(() => { void window.symcad.setUiZoom(store.uiScale) }, [store.uiScale])
+  // Keep the main process in step with the Settings switch. The default is on,
+  // so a fresh install checks the public release without any setup.
+  useEffect(() => { void window.symcad.setAutoUpdate(store.autoUpdate) }, [store.autoUpdate])
+  useEffect(() => { void window.symcad.setUpdateFeed(store.updateFeed) }, [store.updateFeed])
   /** Re-read the icon packs from disk, so an imported pack applies at once. */
   const reloadIconThemes = async () => {
     try {
@@ -5251,6 +5256,8 @@ export default function App() {
       )}
 
       {toast && <div className="toast-message"><span className="green-dot" />{toast}</div>}
+
+      <UpdateBanner />
 
       <AiProgressHud opened={aiMode !== null} />
     </main>
