@@ -1,6 +1,6 @@
 {
   "name": "symcad",
-  "version": "0.13.70",
+  "version": "0.13.71",
   "private": true,
   "description": "A local, extensible CAD workspace with AI-assisted design tools.",
   "homepage": "https://symcad.id.lv",

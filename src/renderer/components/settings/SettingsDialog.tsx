@@ -163,7 +163,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
     }).catch(() => undefined)
   }
   /** Which reason text belongs to a failed delivery attempt. */
-  const reportReason = (delivery?: string) => t(`ui.report_reason_${['activation', 'offline', 'blocked', 'rejected', 'http'].includes(delivery ?? '') ? delivery : 'rejected'}`)
+  const reportReason = (delivery?: string) => t(`ui.report_reason_${['activation', 'offline', 'blocked', 'rejected', 'http', 'rate'].includes(delivery ?? '') ? delivery : 'rejected'}`)
   const testReport = async () => {
     setReportTest({ kind: 'testing' })
     try {

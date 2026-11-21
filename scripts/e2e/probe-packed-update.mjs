@@ -1,11 +1,11 @@
-import { spawn } from 'node:child_process'
+﻿import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { connect } from './cdp.mjs'
 import { log } from './lib.mjs'
 
 /** Packaged build must carry the automatic update code and read the real feed. */
-const exe = process.argv[2] ?? 'dist70/SymCad-0.13.70-portable-x64.exe'
+const exe = process.argv[2] ?? 'dist71/SymCad-0.13.71-portable-x64.exe'
 const port = Number(process.argv[3] ?? 9895)
 const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
 const profile = resolve('.tmp/e2e/profile-packed-update')
@@ -21,7 +21,7 @@ try {
   await sleep(1200)
   const version = await client.evaluate('window.symcad.getAppVersion()')
   log('version', version)
-  if (version !== '0.13.70') throw new Error(`unexpected version ${version}`)
+  if (version !== '0.13.71') throw new Error(`unexpected version ${version}`)
   const state = await client.evaluate('window.symcad.getUpdateState()')
   log('initial update state', JSON.stringify(state))
   let latest = state

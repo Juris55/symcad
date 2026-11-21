@@ -94,7 +94,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
   const openGroup = () => { void window.symcad.openExternalUrl(result?.group || groupLink) }
 
   /** Why the relay did not take the message, in the reader's language. */
-  const REASONS = ['activation', 'offline', 'blocked', 'rejected', 'http']
+  const REASONS = ['activation', 'offline', 'blocked', 'rejected', 'http', 'rate']
   const reasonKey = (delivery?: string) =>
     REASONS.includes(delivery ?? '') ? `ui.report_reason_${delivery}` : 'ui.report_reason_rejected'
 

@@ -1465,6 +1465,11 @@ async function deliverJson(endpoint: string, build: () => Record<string, unknown
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'SymCad-problem-report' },
       })
       const body = await response.json().catch(() => null) as Record<string, unknown> | null
+      if (response.status === 429) {
+        const wait = Number(body?.retryAfter)
+        const retry = Number.isFinite(wait) && wait > 0 ? ` · retry-after-${Math.ceil(wait)}s` : ''
+        return { delivery: 'rate' as const, detail: `rate-limited${retry}` }
+      }
       if (!response.ok) {
         const reason = typeof body?.error === 'string' ? ` · ${body.error.slice(0, 80)}` : ''
         return { delivery: 'http' as const, detail: `http-${response.status}${reason}` }
@@ -1490,7 +1495,7 @@ async function deliverJson(endpoint: string, build: () => Record<string, unknown
     }
   }
   let outcome = await attempt()
-  for (let retry = 0; retry < 2 && /http-(429|5\d\d)/.test(outcome.detail ?? ''); retry += 1) {
+  for (let retry = 0; retry < 2 && /http-5\d\d/.test(outcome.detail ?? ''); retry += 1) {
     logger.info('Problem report mailer busy; retrying', { endpoint, detail: outcome.detail, retry: retry + 1 })
     await new Promise((resolve) => setTimeout(resolve, retry === 0 ? 2000 : 5000))
     outcome = await attempt()
@@ -1516,6 +1521,9 @@ function siteReportFields(description: string, extra: {
     category: 'app',
     os: `${os.type()} ${os.release()}`,
     version: app.getVersion(),
+    // The desktop app gets a higher report limit than the public web form;
+    // testing a few reports in a row must not end in HTTP 429.
+    client: 'symcad-app',
     screenshotData: extra.screenshotData ?? '',
     attachments: extra.attachments ?? [],
     website: '',

@@ -87,6 +87,8 @@ export type ProblemReportDelivery =
   | 'rejected'
   /** The relay answered with a non-2xx status. */
   | 'http'
+  /** The server asked to slow down (HTTP 429); try again later. */
+  | 'rate'
 
 export interface ProblemReportResult {
   ok: boolean

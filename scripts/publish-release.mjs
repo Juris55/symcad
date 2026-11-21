@@ -1,5 +1,5 @@
-/**
- * Publishes SymCad 0.13.70 to https://github.com/Juris55/symcad-downloads/releases
+﻿/**
+ * Publishes SymCad 0.13.71 to https://github.com/Juris55/symcad-downloads/releases
  *
  *   node scripts/publish-release.mjs
  *
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REPO = 'Juris55/symcad-downloads'
-const VERSION = '0.13.70'
+const VERSION = '0.13.71'
 const TAG = `v${VERSION}`
 
 const token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || readTokenFile()).trim()
@@ -64,13 +64,13 @@ const repo = await api(`/repos/${REPO}`)
 const baseBranch = repo.default_branch
 
 const candidates = [
-  join(root, 'dist70', `SymCad-${VERSION}-portable-x64.exe`),
-  join(root, 'dist70', `SymCad-${VERSION}-win.zip`),
-  join(root, 'dist70', `SymCad-${VERSION}-x86_64.AppImage`),
-  join(root, 'dist70', `SymCad-${VERSION}-amd64.deb`),
-  join(root, 'dist70', `SymCad-${VERSION}-linux-x64-portable.tar.gz`),
-  join(root, 'dist70', `SymCad-${VERSION}-arm64.dmg`),
-  join(root, 'dist70', `SymCad-${VERSION}-x64.dmg`),
+  join(root, 'dist71', `SymCad-${VERSION}-portable-x64.exe`),
+  join(root, 'dist71', `SymCad-${VERSION}-win.zip`),
+  join(root, 'dist71', `SymCad-${VERSION}-x86_64.AppImage`),
+  join(root, 'dist71', `SymCad-${VERSION}-amd64.deb`),
+  join(root, 'dist71', `SymCad-${VERSION}-linux-x64-portable.tar.gz`),
+  join(root, 'dist71', `SymCad-${VERSION}-arm64.dmg`),
+  join(root, 'dist71', `SymCad-${VERSION}-x64.dmg`),
 ]
 const assets = candidates.filter((file) => existsSync(file) && statSync(file).isFile())
 
