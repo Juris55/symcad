@@ -68,6 +68,7 @@ const candidates = [
   join(root, 'dist70', `SymCad-${VERSION}-win.zip`),
   join(root, 'dist70', `SymCad-${VERSION}-x86_64.AppImage`),
   join(root, 'dist70', `SymCad-${VERSION}-amd64.deb`),
+  join(root, 'dist70', `SymCad-${VERSION}-linux-x64-portable.tar.gz`),
   join(root, 'dist70', `SymCad-${VERSION}-arm64.dmg`),
   join(root, 'dist70', `SymCad-${VERSION}-x64.dmg`),
 ]
