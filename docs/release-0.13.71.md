@@ -45,6 +45,8 @@
   nonāca support@symcad.id.lv (pārbaudīts ar IMAP).
 - Limita pārbaude: 12 ziņojumi pēc kārtas atgriež `400` (validācija), nevis
   `429`, un nākamais pilnais ziņojums atgriež `200` ar atsauci.
+- `node scripts/e2e/report-rate-check.mjs` — mākslīgs `429` parāda skaidru
+  “Pārāk daudz ziņojumu” paziņojumu un saglabā ziņojumu mapē.
 - Liels pielikums (3 MB) izgāja caur nginx un nonāca e-pastā.
 
 ## Lejupielādes
