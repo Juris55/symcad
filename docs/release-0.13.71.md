@@ -6,7 +6,8 @@
   ziņojumi tagad izmanto atsevišķu limitu (50 stundā no vienas IP), kamēr
   publiskā vietnes forma paliek 6 stundā. Kopējais drošības ierobežojums ir
   80 stundā. Tāpēc vairāki testa ziņojumi pēc kārtas vairs nebeidzas ar
-  `HTTP 429`.
+  `HTTP 429`. Arī vecākās 0.13.70 būves tiek atpazītas pēc versijas un OS
+  laukiem, tāpēc tām augstākais limits darbojas jau pirms atjaunināšanas.
 - **Skaidrs paziņojums, ja limits tomēr sasniegts** — programma vairs nerāda
   vispārīgu “servera kļūda”, bet “Pārāk daudz ziņojumu; uzgaidi dažas minūtes
   un mēģini vēlreiz”. Ziņojums paliek saglabāts mapē.
