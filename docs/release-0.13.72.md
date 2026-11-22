@@ -56,6 +56,14 @@ Tagad atjauninājums tiek uzstādīts īstajā programmas mapē:
 
 ## Lejupielādes
 
-Release `v0.13.72` satur Windows `portable`, `win.zip` un `setup` failus, kā
-arī Linux un macOS būves. Iestatījumi → Atjauninājumi pēc noklusējuma lasa
+Release `v0.13.72` satur visas platformas:
+
+- Windows: `SymCad-0.13.72-setup-x64.exe`,
+  `SymCad-0.13.72-portable-x64.exe`, `SymCad-0.13.72-win.zip`
+- Linux: `SymCad-0.13.72-x86_64.AppImage`, `SymCad-0.13.72-amd64.deb`,
+  `SymCad-0.13.72-linux-x64-portable.tar.gz`
+- macOS: `SymCad-0.13.72-arm64.dmg` (Apple Silicon),
+  `SymCad-0.13.72-x64.dmg` (Intel)
+
+Iestatījumi → Atjauninājumi pēc noklusējuma lasa
 `github:Juris55/symcad-downloads`.
