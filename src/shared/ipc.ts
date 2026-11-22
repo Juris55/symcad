@@ -213,6 +213,8 @@ export interface SymCadBridge {
   downloadUpdate(): Promise<{ ok: boolean; error?: string }>
   /** Run the downloaded installer / open the downloaded package. */
   installUpdate(): Promise<{ ok: boolean; error?: string }>
+  /** Check the feed right now instead of waiting for the next interval. */
+  checkUpdateNow(): Promise<UpdateEvent | null>
   /** Do not offer this version again. */
   skipUpdate(version: string): Promise<boolean>
   /** Open a download page in the system browser (http/https only). */
@@ -260,6 +262,8 @@ export interface SymCadBridge {
   toggleMaximizeWindow(): Promise<void>
   setWindowMaximized(maximized: boolean): Promise<void>
   closeWindow(): Promise<void>
+  /** Quit the whole application (saves the window state and applies a ready update). */
+  quitApp(): Promise<void>
   setLogLevel(level: LogLevelName): Promise<void>
   setDevTools(enabled: boolean): Promise<void>
   /** Renderer diagnostics (performance timings) in the same log file. */

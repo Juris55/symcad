@@ -182,6 +182,11 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
       // button works on a fresh install without any address to type.
       const result = await window.symcad.checkForUpdates(store.updateFeed.trim() || DEFAULT_UPDATE_FEED)
       setUpdateCheck({ kind: result.ok ? 'done' : 'error', result })
+      // A manual check should behave like the automatic one: fetch the new
+      // version right away instead of only showing a link.
+      if (result.ok && result.latest && result.asset && versionNewer(result.latest, version)) {
+        void window.symcad.downloadUpdate().catch(() => undefined)
+      }
     } catch (error) {
       setUpdateCheck({ kind: 'error', result: { ok: false, current: version, error: String((error as Error)?.message ?? error) } })
     }

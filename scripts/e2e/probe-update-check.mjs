@@ -74,7 +74,7 @@ try {
   if (!nav.some((label) => /atjaunin|update/i.test(label))) throw new Error('the update section is missing')
   const versionText = await client.evaluate("(document.querySelector('[data-current-version]')?.innerText || '').trim()")
   log('version line', versionText)
-  if (!versionText.includes('0.13.71')) throw new Error(`the version line is wrong: ${versionText}`)
+  if (!versionText.includes('0.13.72')) throw new Error(`the version line is wrong: ${versionText}`)
 
   const setFeed = async (value) => {
     await client.evaluate(`(() => {
@@ -107,7 +107,7 @@ try {
   if (!/faster booleans/i.test(notes)) throw new Error('release notes are missing')
   await shot('updates-newer.png')
 
-  manifest = { version: '0.13.71', url: 'https://example.com/symcad-0.13.71.exe', notes: '' }
+  manifest = { version: '0.13.72', url: 'https://example.com/symcad-0.13.72.exe', notes: '' }
   const current = await check()
   log('current', JSON.stringify(current))
   if (current.kind !== 'current') throw new Error(`up-to-date state wrong: ${JSON.stringify(current)}`)
@@ -122,7 +122,7 @@ try {
   await sleep(500)
   const diag = await client.evaluate("(document.querySelector('[data-diagnostics]')?.innerText || '').trim()")
   log('diagnostics', diag.slice(0, 120))
-  if (!diag.includes('0.13.71')) throw new Error('the diagnostics report has no version')
+  if (!diag.includes('0.13.72')) throw new Error('the diagnostics report has no version')
   if (!/platform:/i.test(diag)) throw new Error('the diagnostics report has no platform line')
 
   log('errs', await client.evaluate('JSON.stringify(window.__errs ?? [])'))
@@ -134,3 +134,4 @@ try {
   server.close()
   process.exit(1)
 }
+

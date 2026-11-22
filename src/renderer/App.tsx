@@ -4,7 +4,7 @@ import { LANGUAGES } from './i18n/languages'
 import {
   Activity, Box, Camera, ChevronDown, ChevronRight, Circle, Command, Copy, Crosshair, Cuboid, Eye, EyeOff,
   Bug, FilePlus2, FolderOpen, Grid2X2, HelpCircle, Keyboard, QrCode, Layers3, Maximize2, Minimize2, Minus, MoreHorizontal, Move3D, Package, BookOpen, Download,
-  PanelLeftClose, PanelRightClose, Pencil, Plus, Redo2, Rocket, Rotate3D, Ruler, Save, Search, Settings2, GitBranch, Trash2, Undo2, X,
+  PanelLeftClose, PanelRightClose, Pencil, Plus, Power, Redo2, Rocket, Rotate3D, Ruler, Save, Search, Settings2, GitBranch, Trash2, Undo2, X,
 } from 'lucide-react'
 import { changeLanguage } from './i18n'
 import { translatedAliases } from './i18n/aliases'
@@ -4948,6 +4948,8 @@ export default function App() {
             </>}
             <div className="quick-menu-divider" />
             <button type="button" onClick={() => { setSettingsOpen(true); setMenuOpen(false) }}><Settings2 size={16} />{t('app.settings')}</button>
+            <div className="quick-menu-divider" />
+            <button type="button" className="quick-menu-exit" data-action="exit-app" onClick={() => { setMenuOpen(false); void window.symcad.quitApp() }}><Power size={16} />{t('ui.action_exit')}</button>
             <div className="quick-menu-foot">SymCad · {version}</div>
           </div>
         </>

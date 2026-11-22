@@ -1,6 +1,6 @@
 {
   "name": "symcad",
-  "version": "0.13.71",
+  "version": "0.13.72",
   "private": true,
   "description": "A local, extensible CAD workspace with AI-assisted design tools.",
   "homepage": "https://symcad.id.lv",
@@ -64,7 +64,7 @@
     "appId": "com.symcad.desktop",
     "productName": "SymCad",
     "asar": true,
-    "compression": "maximum",
+    "compression": "normal",
     "directories": {
       "buildResources": "build",
       "output": "dist"
@@ -144,3 +144,4 @@
     ]
   }
 }
+

@@ -3,7 +3,7 @@ import { join, dirname, isAbsolute, relative } from 'node:path'
 import * as os from 'node:os'
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { chmod, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { logger, setLogLevel } from './utils/logger'
@@ -82,6 +82,129 @@ function ensureWritableUserData(): boolean {
 // Must run before the app is ready, so Chromium picks up the new profile path.
 ensureWritableUserData()
 
+// ---------------------------------------------------------------------------
+// In-place update helper
+//
+// Windows cannot replace a running EXE. The updater starts the freshly
+// unpacked copy with `--symcad-apply-update`; that copy waits for this process
+// to exit, copies itself over the installation folder and (optionally) starts
+// the new version. `app.relaunch({ execPath: portableExe })` only ran a
+// temporary extraction, which is why the new version disappeared again after
+// the next normal start.
+// ---------------------------------------------------------------------------
+const APPLY_UPDATE_FLAG = '--symcad-apply-update'
+
+interface ApplyUpdateRequest {
+  source: string
+  target: string
+  pid: number
+  mode: 'tree' | 'file'
+  relaunch: boolean
+}
+
+function parseApplyUpdateRequest(argv: string[]): ApplyUpdateRequest | null {
+  const at = argv.indexOf(APPLY_UPDATE_FLAG)
+  if (at < 0) return null
+  const value = (flag: string): string | undefined => {
+    const index = argv.indexOf(flag, at)
+    return index >= 0 ? argv[index + 1] : undefined
+  }
+  const source = value('--apply-source')
+  const target = value('--apply-target')
+  const pid = Number(value('--apply-pid'))
+  if (!source || !target || !Number.isFinite(pid) || pid <= 0) return null
+  return {
+    source,
+    target,
+    pid,
+    mode: value('--apply-mode') === 'file' ? 'file' : 'tree',
+    relaunch: value('--apply-relaunch') === '1',
+  }
+}
+
+const applyUpdateRequest = parseApplyUpdateRequest(process.argv)
+const applyUpdateMode = Boolean(applyUpdateRequest)
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    // EPERM still means the process exists (another user owns it).
+    return (error as NodeJS.ErrnoException)?.code === 'EPERM'
+  }
+}
+
+async function copyFileSettled(from: string, to: string): Promise<void> {
+  // Electron patches fs so a path that contains `.asar` is treated as an
+  // archive. Copying the archive file itself then fails with
+  // "not found in .../app.asar"; disabling that layer for the copy makes it a
+  // normal file again. Restored immediately afterwards.
+  const patched = process as unknown as { noAsar?: boolean }
+  const previous = patched.noAsar
+  patched.noAsar = true
+  try {
+    // Windows keeps a handle on the old EXE/asar for a moment after the process
+    // exits; retry instead of failing the whole update on one EBUSY.
+    let lastError: unknown
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      try {
+        await copyFile(from, to)
+        return
+      } catch (error) {
+        lastError = error
+        const code = (error as NodeJS.ErrnoException)?.code
+        if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES' && code !== 'ENOENT') throw error
+        await wait(250)
+      }
+    }
+    throw lastError
+  } finally {
+    patched.noAsar = previous
+  }
+}
+
+async function copyTreeSettled(from: string, to: string): Promise<void> {
+  await mkdir(to, { recursive: true })
+  const entries = await readdir(from, { withFileTypes: true })
+  for (const entry of entries) {
+    const source = join(from, entry.name)
+    const target = join(to, entry.name)
+    if (entry.isDirectory()) await copyTreeSettled(source, target)
+    else if (entry.isFile()) await copyFileSettled(source, target)
+  }
+}
+
+async function runApplyUpdate(request: ApplyUpdateRequest): Promise<void> {
+  try {
+    const deadline = Date.now() + 4 * 60 * 1000
+    while (processAlive(request.pid) && Date.now() < deadline) await wait(200)
+    if (request.mode === 'file') await copyFileSettled(request.source, request.target)
+    else await copyTreeSettled(request.source, request.target)
+    logger.info('Update copied in place', { mode: request.mode, target: request.target, relaunch: request.relaunch })
+    if (request.relaunch) {
+      const exe = request.mode === 'file' ? request.target : join(request.target, 'SymCad.exe')
+      const cwd = request.mode === 'file' ? dirname(request.target) : request.target
+      if (existsSync(exe)) spawn(exe, [], { detached: true, stdio: 'ignore', cwd }).unref()
+    }
+  } catch (error) {
+    logger.error('Could not apply the downloaded update', error)
+  } finally {
+    app.exit(0)
+  }
+}
+
+if (applyUpdateRequest) {
+  app.disableHardwareAcceleration()
+  // The old copy still holds the normal profile. A separate userData folder
+  // keeps Chromium from treating the helper as a second instance of a locked
+  // profile and closing it before the files are copied.
+  try { app.setPath('userData', join(os.tmpdir(), `symcad-apply-${process.pid}`)) } catch { /* keep the default */ }
+  void app.whenReady().then(() => runApplyUpdate(applyUpdateRequest))
+}
+
 // One window per profile: a second launch focuses the running copy instead of
 // opening another one. When the profile is not writable the lock file cannot be
 // created reliably, so there the app always starts (a stale lock used to make it
@@ -106,8 +229,8 @@ function rememberInstancePid() {
   }
 }
 
-const haveLock = app.requestSingleInstanceLock()
-const otherInstance = liveInstancePid()
+const haveLock = applyUpdateMode ? true : app.requestSingleInstanceLock()
+const otherInstance = applyUpdateMode ? null : liveInstancePid()
 if (!haveLock) console.warn(`SymCad instance lock not granted (another copy pid: ${otherInstance ?? 'none'})`)
 
 /**
@@ -147,7 +270,10 @@ function offerRestartForNewBuild(): void {
   }).catch(() => { /* the prompt is optional */ })
 }
 
-if (haveLock) {
+if (applyUpdateMode) {
+  // The helper must not take the single-instance lock or write the PID file:
+  // the copy it replaces is still running until the copy loop starts.
+} else if (haveLock) {
   app.on('second-instance', () => {
     const window = currentWindow()
     if (window) {
@@ -443,6 +569,13 @@ function createWindow() {
   })
   mainWindow.on('close', () => { if (mainWindow) saveWindowState(mainWindow) })
   mainWindow.on('closed', () => { mainWindow = null })
+  // A laptop that wakes from sleep should see a new release without waiting for
+  // the next interval. Throttled so switching windows does not hammer GitHub.
+  mainWindow.on('focus', () => {
+    if (applyUpdateMode || !autoUpdateEnabled || updateDownloading) return
+    if (Date.now() - autoUpdateLastCheckedAt < AUTO_UPDATE_FOCUS_THROTTLE_MS) return
+    void autoUpdatePass()
+  })
 }
 
 function currentWindow(): BrowserWindow {
@@ -713,6 +846,19 @@ async function readUpdateFeed(feed: string) {
   }
 }
 
+/** True when this copy runs from electron-builder's single-file portable EXE. */
+function isPortableBuild(): boolean {
+  return Boolean(process.env.PORTABLE_EXECUTABLE_FILE)
+}
+
+/**
+ * Which Windows asset fits this copy: an installed folder is replaced with the
+ * ZIP tree, a portable copy is replaced with the portable EXE.
+ */
+function windowsAssetPreference(): 'zip' | 'portable' {
+  return process.platform === 'win32' && isPortableBuild() ? 'portable' : 'zip'
+}
+
 /** Read the feed once and report the file that fits this machine. */
 async function checkUpdates(feed: string): Promise<UpdateCheckResult> {
   const current = app.getVersion()
@@ -720,7 +866,7 @@ async function checkUpdates(feed: string): Promise<UpdateCheckResult> {
   if (typeof feed !== 'string' || !feed.trim()) return { ok: false, current, error: 'no-feed', checkedAt }
   try {
     const release = await readUpdateFeed(feed)
-    const asset = pickUpdateAsset(release.assets, process.platform, process.arch)
+    const asset = pickUpdateAsset(release.assets, process.platform, process.arch, windowsAssetPreference())
     return { ok: true, current, checkedAt, ...release, asset }
   } catch (error) {
     const raw = String((error as Error)?.message ?? error)
@@ -735,17 +881,126 @@ ipcMain.handle('app:check-updates', async (_event, feed: unknown) =>
 // Automatic updates
 //
 // The public download repository publishes one GitHub release per version. On
-// start (and every six hours) SymCad reads the newest release, picks the file
-// for this machine, downloads it in the background and offers "restart and
-// install". A missing match falls back to opening the release page, so the
-// feature never depends on a particular asset being present.
+// start (and every 15 minutes, plus when the window regains focus) SymCad reads
+// the newest release, picks the file for this machine, downloads it in the
+// background and prepares it. A ready update is also applied when the app is
+// closed normally, so the next start is the new version even if the user never
+// pressed "Restart and install".
+//
+// Windows cannot overwrite a running EXE. The freshly unpacked copy is started
+// with `--symcad-apply-update`; it waits for this process to exit and copies
+// itself over the installation folder. That is what makes the update persist.
 // ---------------------------------------------------------------------------
 let autoUpdateEnabled = true
 let autoUpdateFeed = process.env.SYMCAD_UPDATE_FEED?.trim() || DEFAULT_UPDATE_FEED
 let autoUpdateTimer: NodeJS.Timeout | null = null
+let autoUpdateLastCheckedAt = 0
 let updateState: UpdateEvent | null = null
 let updateDownloading = false
+let updateChecking = false
+let updateApplying = false
+/** The downloaded file that is waiting to be applied, independent of UI state. */
+let readyUpdate: { version: string; filePath: string; assetName?: string } | null = null
 const skippedUpdateVersions = new Set<string>()
+
+/** How often a running copy looks for a new release. */
+const AUTO_UPDATE_INTERVAL_MS = 15 * 60 * 1000
+/** After sleep or a long task, one focus check is enough; ignore rapid switches. */
+const AUTO_UPDATE_FOCUS_THROTTLE_MS = 90 * 1000
+
+function updatesFolder(): string {
+  return join(app.getPath('userData'), 'updates')
+}
+
+/** Folder where a ZIP release is unpacked before it replaces the install. */
+function unpackedFolder(version: string): string {
+  return join(updatesFolder(), `unpacked-${version.replace(/[^\w.-]+/g, '-')}`)
+}
+
+function runProcess(command: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { windowsHide: true, stdio: 'ignore' })
+    child.on('error', reject)
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`))))
+  })
+}
+
+/** Unpack a ZIP release. Windows 10/11 ships bsdtar; PowerShell is the fallback. */
+async function extractZip(zipPath: string, destination: string): Promise<void> {
+  await mkdir(destination, { recursive: true })
+  const tarExe = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+  if (existsSync(tarExe)) {
+    await runProcess(tarExe, ['-xf', zipPath, '-C', destination])
+    return
+  }
+  const quote = (value: string) => `'${value.replace(/'/g, "''")}'`
+  await runProcess('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+    `Expand-Archive -LiteralPath ${quote(zipPath)} -DestinationPath ${quote(destination)} -Force`,
+  ])
+}
+
+/**
+ * Unpack a ZIP update once, so closing the app can apply it immediately.
+ * Returns the folder that holds the new `SymCad.exe`, or null when the file is
+ * not a Windows ZIP.
+ *
+ * The "ready" event is emitted before unpacking finishes so the progress bar
+ * disappears immediately. A click on "Restart and install" during that unpack
+ * used to start a second extraction into the same folder and fail; one shared
+ * promise makes both callers wait for the same result.
+ */
+let unpackTask: { version: string; promise: Promise<string | null> } | null = null
+
+async function prepareUpdatePackage(filePath: string, version: string): Promise<string | null> {
+  if (process.platform !== 'win32' || !filePath.toLowerCase().endsWith('.zip')) return null
+  const destination = unpackedFolder(version)
+  if (existsSync(join(destination, 'SymCad.exe'))) return destination
+  if (unpackTask?.version === version) return unpackTask.promise
+  const promise = (async () => {
+    await rm(destination, { recursive: true, force: true })
+    await extractZip(filePath, destination)
+    if (!existsSync(join(destination, 'SymCad.exe'))) throw new Error('archive-missing-exe')
+    return destination
+  })()
+  unpackTask = { version, promise }
+  try {
+    return await promise
+  } finally {
+    if (unpackTask?.promise === promise) unpackTask = null
+  }
+}
+
+/** Start the downloaded copy as a helper that replaces this installation. */
+function spawnApplyHelper(source: string, target: string, mode: 'tree' | 'file', relaunch: boolean): boolean {
+  const helperExe = mode === 'tree' ? join(source, 'SymCad.exe') : process.execPath
+  if (!existsSync(helperExe)) return false
+  try {
+    spawn(helperExe, [
+      APPLY_UPDATE_FLAG,
+      '--apply-source', source,
+      '--apply-target', target,
+      '--apply-pid', String(process.pid),
+      '--apply-mode', mode,
+      '--apply-relaunch', relaunch ? '1' : '0',
+    ], { detached: true, stdio: 'ignore', env: process.env }).unref()
+    return true
+  } catch (error) {
+    logger.warn('Could not start the update helper', error)
+    return false
+  }
+}
+
+/** A ready update: tell the renderer and unpack it for an instant apply. */
+async function markUpdateReady(version: string, filePath: string, assetName?: string): Promise<void> {
+  readyUpdate = { version, filePath, assetName }
+  emitUpdate({ kind: 'ready', version, filePath, assetName, installsOnExit: true })
+  try {
+    await prepareUpdatePackage(filePath, version)
+  } catch (error) {
+    logger.warn('Could not unpack the downloaded update yet', error)
+  }
+}
 
 function updatePrefsPath(): string {
   return join(dataFolder(), 'update-prefs.json')
@@ -787,15 +1042,15 @@ async function downloadUpdate(feed = autoUpdateFeed): Promise<{ ok: boolean; err
   if (updateDownloading) return { ok: false, error: 'busy' }
   const result = await checkUpdates(feed)
   if (!result.ok || !result.latest) return { ok: false, error: result.error ?? 'no-version' }
-  const asset = result.asset ?? pickUpdateAsset(result.assets, process.platform, process.arch)
+  const asset = result.asset ?? pickUpdateAsset(result.assets, process.platform, process.arch, windowsAssetPreference())
   if (!asset) {
     emitUpdate({ kind: 'available', version: result.latest, url: result.url, notes: result.notes })
     return { ok: false, error: 'no-asset' }
   }
   const version = result.latest
-  const target = join(app.getPath('userData'), 'updates', updateFileName(asset))
+  const target = join(updatesFolder(), updateFileName(asset))
   if (existsSync(target)) {
-    emitUpdate({ kind: 'ready', version, filePath: target, assetName: asset.name })
+    await markUpdateReady(version, target, asset.name)
     return { ok: true }
   }
   updateDownloading = true
@@ -818,7 +1073,7 @@ async function downloadUpdate(feed = autoUpdateFeed): Promise<{ ok: boolean; err
     })
     await pipeline(source, createWriteStream(partial))
     await rename(partial, target)
-    emitUpdate({ kind: 'ready', version, filePath: target, assetName: asset.name })
+    await markUpdateReady(version, target, asset.name)
     logger.info('Update downloaded', { version, file: target, bytes: received })
     return { ok: true }
   } catch (error) {
@@ -832,24 +1087,49 @@ async function downloadUpdate(feed = autoUpdateFeed): Promise<{ ok: boolean; err
   }
 }
 
-/** Run the downloaded package. Windows installers start after SymCad quits. */
+/**
+ * Apply the downloaded update and restart. The replacement itself is done by a
+ * helper copy of the new version after this process exits, so the files on disk
+ * really change and the next start is the new version.
+ */
 async function installUpdate(): Promise<{ ok: boolean; error?: string }> {
-  if (updateState?.kind !== 'ready') return { ok: false, error: 'not-ready' }
-  const filePath = updateState.filePath
+  if (updateApplying) return { ok: false, error: 'busy' }
+  if (!readyUpdate) return { ok: false, error: 'not-ready' }
+  const { filePath, version } = readyUpdate
   if (!existsSync(filePath)) return { ok: false, error: 'missing' }
   try {
     const lower = filePath.toLowerCase()
     if (process.platform === 'win32') {
       if (lower.endsWith('.zip')) {
-        shell.showItemInFolder(filePath)
-        return { ok: false, error: 'zip' }
+        if (isPortableBuild()) {
+          shell.showItemInFolder(filePath)
+          return { ok: false, error: 'portable-zip' }
+        }
+        updateApplying = true
+        emitUpdate({ kind: 'applying', version })
+        const source = await prepareUpdatePackage(filePath, version)
+        if (!source) throw new Error('archive-missing-exe')
+        if (!spawnApplyHelper(source, dirname(process.execPath), 'tree', true)) throw new Error('helper-missing')
+        setTimeout(() => app.exit(0), 300)
+        return { ok: true }
       }
-      // `relaunch` starts the new copy after this process is gone, otherwise
-      // the single-instance lock would focus the old window and the update
-      // would never appear.
-      app.relaunch({ execPath: filePath })
-      setTimeout(() => app.exit(0), 400)
-      return { ok: true }
+      if (lower.endsWith('.exe')) {
+        const portableExe = process.env.PORTABLE_EXECUTABLE_FILE
+        if (portableExe) {
+          updateApplying = true
+          emitUpdate({ kind: 'applying', version })
+          if (!spawnApplyHelper(filePath, portableExe, 'file', true)) throw new Error('helper-missing')
+          setTimeout(() => app.exit(0), 300)
+          return { ok: true }
+        }
+        // A setup EXE installs itself over the current folder; /S keeps it
+        // silent, and NSIS starts the new version when it finishes.
+        spawn(filePath, ['/S'], { detached: true, stdio: 'ignore' }).unref()
+        setTimeout(() => app.exit(0), 600)
+        return { ok: true }
+      }
+      shell.showItemInFolder(filePath)
+      return { ok: false, error: 'unsupported' }
     }
     if (process.platform === 'linux' && lower.endsWith('.appimage')) {
       const runningImage = process.env.APPIMAGE
@@ -868,37 +1148,84 @@ async function installUpdate(): Promise<{ ok: boolean; error?: string }> {
     const error = await shell.openPath(filePath)
     return error ? { ok: false, error } : { ok: true }
   } catch (error) {
+    updateApplying = false
     return { ok: false, error: String((error as Error)?.message ?? error) }
   }
 }
 
+/**
+ * Apply a ready update while the app closes normally. No relaunch: the user
+ * asked to quit, so the next manual start is simply the new version.
+ */
+let quitApplyStarted = false
+async function applyUpdateOnQuit(): Promise<void> {
+  if (quitApplyStarted || applyUpdateMode) return
+  if (process.platform !== 'win32') return
+  if (!readyUpdate) return
+  const { filePath, version } = readyUpdate
+  const lower = filePath.toLowerCase()
+  if (lower.endsWith('.zip') && !isPortableBuild()) {
+    const source = await prepareUpdatePackage(filePath, version).catch(() => null)
+    if (source) quitApplyStarted = spawnApplyHelper(source, dirname(process.execPath), 'tree', false)
+    return
+  }
+  const portableExe = process.env.PORTABLE_EXECUTABLE_FILE
+  if (lower.endsWith('.exe') && portableExe) {
+    quitApplyStarted = spawnApplyHelper(filePath, portableExe, 'file', false)
+  }
+}
+
+let quitApplyChecked = false
+app.on('before-quit', (event) => {
+  if (applyUpdateMode || quitApplyChecked) return
+  if (!readyUpdate) return
+  quitApplyChecked = true
+  // Unpacking may take a few seconds the first time. Hold the quit until the
+  // helper is started, then exit; the helper waits for this process to end.
+  event.preventDefault()
+  void applyUpdateOnQuit().finally(() => app.exit(0))
+})
+
 /** One background pass: check, then download when the release has a file. */
 async function autoUpdatePass(): Promise<void> {
-  if (!autoUpdateEnabled || updateDownloading) return
+  if (!autoUpdateEnabled || updateDownloading || updateChecking) return
   if (process.env.SYMCAD_NO_UPDATE_CHECK === '1') return
-  emitUpdate({ kind: 'checking' })
-  const result = await checkUpdates(autoUpdateFeed)
-  if (!result.ok || !result.latest) {
-    emitUpdate({ kind: 'error', error: result.error ?? 'no-version' })
-    return
-  }
-  if (!versionNewer(result.latest, result.current)) {
-    emitUpdate({ kind: 'current', version: result.current })
-    return
-  }
-  if (skippedUpdateVersions.has(result.latest)) {
+  autoUpdateLastCheckedAt = Date.now()
+  updateChecking = true
+  // Do not replace a visible "ready" notice with "checking"; the ready update
+  // must survive later background checks so quitting can still apply it.
+  if (!readyUpdate) emitUpdate({ kind: 'checking' })
+  try {
+    const result = await checkUpdates(autoUpdateFeed)
+    if (!result.ok || !result.latest) {
+      emitUpdate({ kind: 'error', error: result.error ?? 'no-version' })
+      return
+    }
+    if (!versionNewer(result.latest, result.current)) {
+      emitUpdate({ kind: 'current', version: result.current })
+      return
+    }
+    // The same version is already downloaded: keep it ready.
+    if (readyUpdate && !versionNewer(result.latest, readyUpdate.version) && existsSync(readyUpdate.filePath)) {
+      emitUpdate({ kind: 'ready', version: readyUpdate.version, filePath: readyUpdate.filePath, assetName: readyUpdate.assetName, installsOnExit: true })
+      return
+    }
+    if (skippedUpdateVersions.has(result.latest)) {
+      emitUpdate({ kind: 'available', version: result.latest, url: result.url, notes: result.notes, asset: result.asset })
+      return
+    }
     emitUpdate({ kind: 'available', version: result.latest, url: result.url, notes: result.notes, asset: result.asset })
-    return
+    if (!result.asset || process.env.SYMCAD_NO_UPDATE_DOWNLOAD === '1') return
+    // A previous run may already have fetched this version; keep it ready.
+    const target = join(updatesFolder(), updateFileName(result.asset))
+    if (existsSync(target)) {
+      await markUpdateReady(result.latest, target, result.asset.name)
+      return
+    }
+    await downloadUpdate()
+  } finally {
+    updateChecking = false
   }
-  emitUpdate({ kind: 'available', version: result.latest, url: result.url, notes: result.notes, asset: result.asset })
-  if (!result.asset || process.env.SYMCAD_NO_UPDATE_DOWNLOAD === '1') return
-  // A previous run may already have fetched this version; keep it ready.
-  const target = join(app.getPath('userData'), 'updates', updateFileName(result.asset))
-  if (existsSync(target)) {
-    emitUpdate({ kind: 'ready', version: result.latest, filePath: target, assetName: result.asset.name })
-    return
-  }
-  await downloadUpdate()
 }
 
 function startAutoUpdate(): void {
@@ -908,9 +1235,10 @@ function startAutoUpdate(): void {
   for (const version of prefs.skipped ?? []) skippedUpdateVersions.add(version)
   if (autoUpdateTimer) clearInterval(autoUpdateTimer)
   if (!autoUpdateEnabled) return
-  // Give the workspace a moment to appear before touching the network.
-  setTimeout(() => void autoUpdatePass(), 8000)
-  autoUpdateTimer = setInterval(() => void autoUpdatePass(), 6 * 60 * 60 * 1000)
+  // Check as soon as the workspace appears, then every 15 minutes. The old
+  // six-hour interval meant a release could sit unnoticed for a working day.
+  setTimeout(() => void autoUpdatePass(), 1500)
+  autoUpdateTimer = setInterval(() => void autoUpdatePass(), AUTO_UPDATE_INTERVAL_MS)
 }
 
 ipcMain.handle('app:set-auto-update', async (_event, enabled: unknown) => {
@@ -936,6 +1264,10 @@ ipcMain.handle('app:set-update-feed', async (_event, feed: unknown) => {
 ipcMain.handle('app:update-state', () => updateState)
 ipcMain.handle('app:update-download', () => downloadUpdate())
 ipcMain.handle('app:update-install', () => installUpdate())
+ipcMain.handle('app:update-check-now', async () => {
+  await autoUpdatePass()
+  return updateState
+})
 ipcMain.handle('app:update-skip', async (_event, version: unknown) => {
   if (typeof version === 'string' && version.trim()) {
     skippedUpdateVersions.add(version.trim())
@@ -2028,6 +2360,7 @@ ipcMain.handle('window:set-maximized', (_event, maximized: boolean) => {
   else window.unmaximize()
 })
 ipcMain.handle('window:close', () => currentWindow().close())
+ipcMain.handle('app:quit', () => { app.quit() })
 ipcMain.handle('app:set-log-level', (_event, level: LogLevelName) => { setLogLevel(level) })
 ipcMain.handle('app:log', (_event, entry: { message?: string; data?: Record<string, unknown> }) => {
   if (!entry || typeof entry.message !== 'string' || !entry.message) return
@@ -2036,7 +2369,7 @@ ipcMain.handle('app:log', (_event, entry: { message?: string; data?: Record<stri
 ipcMain.handle('app:set-devtools', (_event, enabled: boolean) => { devToolsEnabled = Boolean(enabled) })
 
 app.whenReady().then(() => {
-  if (quitForExistingInstance) return
+  if (quitForExistingInstance || applyUpdateMode) return
   startupTrace('app ready')
   logger.info('SymCad application ready', {
     version: app.getVersion(),
@@ -2129,6 +2462,7 @@ app.on('render-process-gone', (_event, _contents, details) => {
   }, 400)
 })
 app.on('child-process-gone', (_event, details) => {
+  if (applyUpdateMode) return
   logger.error('Child process exited', details)
   if (details.type !== 'GPU') return
   // Escalate the next start: hardware → software → single process.
@@ -2136,4 +2470,4 @@ app.on('child-process-gone', (_event, details) => {
   else if (gpuMode === 'software') persistGpuMode('single')
   logger.warn('GPU process failed; the next start will use a safer graphics mode', { gpuMode })
 })
-app.on('window-all-closed', () => { logger.info('All windows closed'); if (process.platform !== 'darwin') app.quit() })
+app.on('window-all-closed', () => { logger.info('All windows closed'); if (!applyUpdateMode && process.platform !== 'darwin') app.quit() })

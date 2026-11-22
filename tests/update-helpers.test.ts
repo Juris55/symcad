@@ -32,6 +32,26 @@ describe('pickUpdateAsset', () => {
     expect(pickUpdateAsset(release, 'win32', 'x64')?.name).toBe('SymCad-0.13.70-portable-x64.exe')
   })
 
+  it('takes the ZIP for an installed Windows copy, so the new version stays on disk', () => {
+    expect(pickUpdateAsset(release, 'win32', 'x64', 'zip')?.name).toBe('SymCad-0.13.70-win.zip')
+  })
+
+  it('takes the portable EXE for a portable Windows copy', () => {
+    expect(pickUpdateAsset(release, 'win32', 'x64', 'portable')?.name).toBe('SymCad-0.13.70-portable-x64.exe')
+  })
+
+  it('takes the setup EXE when the release has one', () => {
+    const withSetup = [...release, asset('SymCad-0.13.70-setup-x64.exe')]
+    expect(pickUpdateAsset(withSetup, 'win32', 'x64', 'setup')?.name).toBe('SymCad-0.13.70-setup-x64.exe')
+    // An older build ignores the preference and still ranks setup first.
+    expect(pickUpdateAsset(withSetup, 'win32', 'x64')?.name).toBe('SymCad-0.13.70-setup-x64.exe')
+  })
+
+  it('keeps the old order for older builds and other platforms', () => {
+    expect(pickUpdateAsset(release, 'win32', 'x64', undefined)?.name).toBe('SymCad-0.13.70-portable-x64.exe')
+    expect(pickUpdateAsset(release, 'darwin', 'arm64', 'zip')?.name).toBe('SymCad-0.13.70-arm64.dmg')
+  })
+
   it('prefers the matching DMG on macOS', () => {
     expect(pickUpdateAsset(release, 'darwin', 'arm64')?.name).toBe('SymCad-0.13.70-arm64.dmg')
     expect(pickUpdateAsset(release, 'darwin', 'x64')?.name).toBe('SymCad-0.13.70-x64.dmg')

@@ -5,9 +5,9 @@ import type { UpdateEvent } from '../../../shared/update'
 
 /**
  * Background update notice. The main process checks the public download
- * release on start and every six hours, downloads the file for this machine
- * and reports progress here. Nothing is installed without the user pressing
- * "Restart and install".
+ * release on start, every 15 minutes and when the window regains focus, then
+ * downloads the file for this machine and reports progress here. A ready
+ * update is applied when the user restarts or closes SymCad.
  */
 export function UpdateBanner() {
   const { t } = useTranslation()
@@ -40,7 +40,7 @@ export function UpdateBanner() {
   const install = async () => {
     setBusy(true)
     const result = await window.symcad.installUpdate()
-    // A ZIP cannot install itself; the folder is open and the notice stays.
+    // A refused install (missing file, unsupported package) keeps the notice.
     if (!result.ok) setBusy(false)
   }
   const later = async () => {
