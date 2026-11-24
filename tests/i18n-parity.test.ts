@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import * as ai from '../src/renderer/i18n/ai'
+import * as advancedCommands from '../src/renderer/i18n/advancedCommands'
+import * as advancedCore from '../src/renderer/i18n/advancedCore'
+import * as advancedEngineering from '../src/renderer/i18n/advancedEngineering'
+import * as advancedTools from '../src/renderer/i18n/advancedTools'
 import * as commands from '../src/renderer/i18n/commands'
 import * as library from '../src/renderer/i18n/library'
+import * as manufacturing from '../src/renderer/i18n/manufacturing'
 import * as materials from '../src/renderer/i18n/materials'
 import * as params from '../src/renderer/i18n/params'
 import * as parts from '../src/renderer/i18n/parts'
@@ -25,7 +30,8 @@ const LANGS = ['lv', 'ru', 'en', 'de', 'uk', 'lt', 'et', 'kk'] as const
 const BASE = 'lv'
 
 const modules: Record<string, Record<string, unknown>> = {
-  ai, commands, library, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
+  advancedCommands, advancedCore, advancedEngineering, advancedTools,
+  ai, commands, library, manufacturing, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
 }
 
 type Dict = Record<string, string>

@@ -1,4 +1,5 @@
 import type { SavedSketch, SketchPlane } from '../sketch/types'
+import type { PartConfiguration } from './configurations'
 
 /** One drilled hole, millimetres from the part centre (x → width, z → depth). */
 export interface PartHole {
@@ -186,6 +187,8 @@ export interface SymCadDocument {
   savedAt?: string
   /** Build that wrote the file, for support and migrations (format 2). */
   appVersion?: string
+  /** Part variations stored in the same file (optional). */
+  configurations?: PartConfiguration[]
 }
 
 /**
@@ -257,6 +260,7 @@ export function parseSymCadDocument(contents: string): SymCadDocument {
       partVisible: document.partVisible !== false,
       savedAt: typeof document.savedAt === 'string' ? document.savedAt : undefined,
       appVersion: typeof document.appVersion === 'string' ? document.appVersion : undefined,
+      configurations: sanitizeConfigurations(document.configurations),
     }
   } catch (error) {
     if (error instanceof SymCadDocumentError) throw error
@@ -272,6 +276,7 @@ export function serializeSymCadDocument(document: {
   meshes?: SavedMesh[]
   partVisible?: boolean
   appVersion?: string
+  configurations?: PartConfiguration[]
 }): string {
   const payload: SymCadDocument = {
     format: 'symcad',
@@ -283,6 +288,7 @@ export function serializeSymCadDocument(document: {
     partVisible: document.partVisible,
     savedAt: new Date().toISOString(),
     appVersion: document.appVersion,
+    configurations: document.configurations?.length ? document.configurations : undefined,
   }
   return JSON.stringify(payload)
 }
@@ -300,6 +306,30 @@ const isSavedGeometry = (value: unknown): value is { position: string; normal?: 
 }
 
 /** Keep only well-formed solids, so a broken file cannot crash the scene. */
+/** Configurations are optional data; drop anything that is not a usable entry. */
+function sanitizeConfigurations(input: unknown): PartConfiguration[] | undefined {
+  if (!Array.isArray(input)) return undefined
+  const list: PartConfiguration[] = []
+  for (const entry of input) {
+    if (!entry || typeof entry !== 'object') continue
+    const item = entry as Partial<PartConfiguration>
+    if (typeof item.id !== 'string' || typeof item.name !== 'string' || !item.params || typeof item.params !== 'object') continue
+    const params: Record<string, number> = {}
+    for (const [key, value] of Object.entries(item.params)) {
+      if (typeof value === 'number' && Number.isFinite(value)) params[key] = value
+    }
+    list.push({
+      id: item.id,
+      name: item.name.slice(0, 60),
+      params,
+      ...(item.meta && typeof item.meta === 'object' ? { meta: item.meta as Record<string, string> } : {}),
+      ...(item.features && typeof item.features === 'object' ? { features: item.features } : {}),
+      ...(typeof item.notes === 'string' ? { notes: item.notes } : {}),
+    })
+  }
+  return list.length ? list : undefined
+}
+
 function sanitizeMeshes(input: unknown): SavedMesh[] {
   if (!Array.isArray(input)) return []
   const meshes: SavedMesh[] = []

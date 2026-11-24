@@ -10,7 +10,7 @@ import { log, launch, waitFor, exitChild, killApp, outDir } from './lib.mjs'
  * pass must notice it, download the file and put the banner into "ready".
  *
  * Part 2: the real public feed (github:Juris55/symcad-downloads) must answer
- * with 0.13.72 and list the Windows files the website links rely on.
+ * with 0.13.73 and list the Windows files the website links rely on.
  */
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const PORT = 9893
@@ -85,14 +85,14 @@ try {
   const result = await client.evaluate("window.symcad.checkForUpdates('github:Juris55/symcad-downloads')")
   log('real feed', JSON.stringify({ ok: result?.ok, latest: result?.latest, current: result?.current, error: result?.error, asset: result?.asset?.name, assets: result?.assets?.map((entry) => entry.name) }))
   check('public feed answers', result?.ok === true, result?.error)
-  check('public feed advertises 0.13.72', result?.latest === '0.13.72', result?.latest)
-  check('this build is the advertised version', result?.current === '0.13.72', result?.current)
-  check('installed Windows copy takes the ZIP', result?.asset?.name === 'SymCad-0.13.72-win.zip', result?.asset?.name)
+  check('public feed advertises 0.13.73', result?.latest === '0.13.73', result?.latest)
+  check('this build is the advertised version', result?.current === '0.13.73', result?.current)
+  check('installed Windows copy takes the ZIP', result?.asset?.name === 'SymCad-0.13.73-win.zip', result?.asset?.name)
   const names = result?.assets?.map((entry) => entry.name) ?? []
   for (const name of [
-    'SymCad-0.13.72-setup-x64.exe',
-    'SymCad-0.13.72-portable-x64.exe',
-    'SymCad-0.13.72-win.zip',
+    'SymCad-0.13.73-setup-x64.exe',
+    'SymCad-0.13.73-portable-x64.exe',
+    'SymCad-0.13.73-win.zip',
   ]) check(`release keeps ${name}`, names.includes(name), JSON.stringify(names))
 
   const autoState = await waitFor(async () => {

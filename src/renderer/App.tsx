@@ -69,6 +69,11 @@ import { bakeGeometry, booleanMeshes, splitMeshGeometry } from './features/mesh/
 import { CommandGlyph, listLoadedIconThemes, registerIconThemeAssets } from './icons/registry'
 import { useLibraryStore } from './store/useLibraryStore'
 import { useMeshStore, useToolStore, type ImportedMesh, type MeasureMode } from './store/useToolStore'
+import AdvancedToolsDialog from './components/advanced/AdvancedToolsDialog'
+import ManufacturingDialog from './components/manufacturing/ManufacturingDialog'
+import { configurationOps, type PartConfiguration } from './features/geometry/configurations'
+import { importStep } from './features/exchange/step'
+import { importIges } from './features/exchange/iges'
 
 const millimetersPerUnit: Record<MeasurementUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 }
 const sceneMillimetres = 25
@@ -410,6 +415,17 @@ export default function App() {
   const [reportProject, setReportProject] = useState<string | null>(null)
   const [aiMode, setAiMode] = useState<AiDialogMode | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  /** Extended tools: STEP/IGES, drawings, kinematics, FEA, standards, fits, AI, configurations, surfacing, scripting, history, TNP. */
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [advancedTab, setAdvancedTab] = useState<string | null>(null)
+  const [manufacturingOpen, setManufacturingOpen] = useState(false)
+  const [manufacturingTab, setManufacturingTab] = useState<string | null>(null)
+  const [configurations, setConfigurations] = useState<PartConfiguration[]>([])
+  const configurationsRef = useRef<PartConfiguration[]>([])
+  const saveConfigurations = (list: PartConfiguration[]) => {
+    configurationsRef.current = list
+    setConfigurations(list)
+  }
   const [builderKind, setBuilderKind] = useState<GeneratedPartKind | null>(null)
   const [solidFeature, setSolidFeature] = useState<SolidFeatureKind | null>(null)
   /** Part the open dialog belongs to, independent of the async selection. */
@@ -642,6 +658,7 @@ export default function App() {
         partVisible,
         sketches: useSketchStore.getState().saved,
         meshes: useMeshStore.getState().meshes.map(meshToSaved),
+          configurations: configurationsRef.current,
         appVersion: version ?? undefined,
       }))
     } catch {
@@ -658,6 +675,7 @@ export default function App() {
     const name = parsed.name || fallback
     setDocumentName(name)
     useSketchStore.getState().setSavedSketches(parsed.sketches ?? [])
+    saveConfigurations(parsed.configurations ?? [])
     // Solids come back with their transforms, generator and edge feature, so a
     // fillet can be reopened and changed after loading the file.
     const restored = (parsed.meshes ?? []).map(savedToMesh).filter((mesh): mesh is ImportedMesh => mesh !== null)
@@ -749,6 +767,7 @@ export default function App() {
         partVisible: useToolStore.getState().partVisible,
         sketches: useSketchStore.getState().saved,
         meshes: useMeshStore.getState().meshes.map(meshToSaved),
+          configurations: configurationsRef.current,
         appVersion: await window.symcad.getAppVersion().catch(() => undefined),
       })
       const result = await window.symcad.writeDocumentPath(path, contents)
@@ -851,6 +870,7 @@ export default function App() {
           partVisible,
           sketches: useSketchStore.getState().saved,
           meshes: useMeshStore.getState().meshes.map(meshToSaved),
+          configurations: configurationsRef.current,
           appVersion: version ?? undefined,
         }),
         suggestedName: `${documentName || t('start.new_part', { defaultValue: 'Jauna detaļa' })}.symcad`,
@@ -3901,6 +3921,73 @@ export default function App() {
     requestView(kind)
   }
 
+  const openAdvanced = (tabKey?: string) => {
+    setAdvancedTab(tabKey ?? null)
+    setAdvancedOpen(true)
+  }
+
+  const openManufacturing = (tabKey?: string) => {
+    setManufacturingTab(tabKey ?? null)
+    setManufacturingOpen(true)
+  }
+
+  const addGeometryToScene = (name: string, geometry: BufferGeometry) => {
+    const mesh = createImportedMesh(name, geometry)
+    addMesh(mesh)
+    setSelection({ kind: 'mesh', id: mesh.id })
+  }
+
+  const applyFeatureOperations = (meshId: string, ops: FeatureOp[]) => {
+    updateMesh(meshId, { geometry: rebuildFromFeatures(ops), features: ops, generator: undefined })
+  }
+
+  const applyConfigurationToMesh = (meshId: string, configuration: PartConfiguration) => {
+    const mesh = meshes.find((entry) => entry.id === meshId)
+    if (!mesh) return
+    if (mesh.features?.length) {
+      const ops = configurationOps(mesh.features, configuration)
+      updateMesh(meshId, { geometry: rebuildFromFeatures(ops), features: ops })
+      return
+    }
+    if (mesh.generator) {
+      updateMesh(meshId, {
+        geometry: buildGeneratedPart(mesh.generator.kind as GeneratedPartKind, configuration.params, configuration.meta ?? {}),
+        generator: { kind: mesh.generator.kind, params: { ...configuration.params }, meta: { ...(configuration.meta ?? {}) } },
+      })
+    }
+  }
+
+  const restoreFromHistory = (contents: string) => {
+    try {
+      adoptDocument(contents)
+      setAdvancedOpen(false)
+      setToast(t('ui.adv_hist_restored', { defaultValue: 'Versija atjaunota' }))
+    } catch (error) {
+      reportError(documentErrorMessage(error), t('app.open'))
+    }
+  }
+
+  const applyMotionPoses = (poses: Array<{ id: string; rotation: [number, number, number]; position: [number, number, number] }>) => {
+    for (const pose of poses) updateMesh(pose.id, { rotation: pose.rotation, position: pose.position })
+  }
+
+  const importExchangeFile = async (kind: 'step' | 'iges') => {
+    try {
+      const result = await window.symcad.openMeshFile()
+      if (result.canceled || !result.dataBase64) return
+      const name = result.fileName || (kind === 'step' ? 'model.step' : 'model.iges')
+      const text = new TextDecoder().decode(fromBase64(result.dataBase64))
+      const imported = kind === 'step' ? importStep(text) : importIges(text)
+      const mesh = createImportedMesh(name, imported.geometry)
+      addMesh(mesh)
+      setSelection({ kind: 'mesh', id: mesh.id })
+      setToast(t('ui.adv_import_done', { defaultValue: 'Modelis importēts' }))
+    } catch (error) {
+      console.error('SymCad exchange import failed', error)
+      reportError(`${t('ui.adv_export_failed', { defaultValue: 'Eksports neizdevās' })}: ${error instanceof Error ? error.message : ''}`)
+    }
+  }
+
   const actions: RibbonActions = {
     newDocument,
     openDocument: () => void openDocument(),
@@ -3943,6 +4030,8 @@ export default function App() {
     openAi: (mode) => setAiMode(mode),
     reportProblem: openProblemReport,
     symcadWebsite: () => setWebsiteOpen(true),
+    openAdvanced,
+    openManufacturing,
     toggleMenu: () => setMenuOpen((open) => !open),
   }
 
@@ -3981,6 +4070,12 @@ export default function App() {
     { id: 'export-ply', label: t('ui.action_export_ply'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_export_ply'), run: () => void exportMesh('ply') },
     { id: 'export-obj', label: t('ui.action_export_obj'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_export_obj'), run: () => void exportMesh('obj') },
     { id: 'screenshot', label: t('ui.action_screenshot'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_screenshot'), run: () => void screenshot() },
+    { id: 'advanced-tools', label: t('app.advancedTools'), group: t('ui.palette_group_tools'), keywords: `${translatedAliases('app.advancedTools')} step iges fea fits drawing kinematics surfacing script history`, run: () => openAdvanced() },
+    { id: 'manufacturing', label: t('ui.man_title'), group: t('ui.palette_group_tools'), keywords: `manufacturing cam nesting dxf laser flat mates bom cost brep repair gcode`, run: () => openManufacturing() },
+    { id: 'manufacturing-cam', label: t('ui.man_tab_cam'), group: t('ui.palette_group_tools'), keywords: `cam gcode toolpath frēzēšana milling contour`, run: () => openManufacturing('cam') },
+    { id: 'manufacturing-nesting', label: t('ui.man_tab_nesting'), group: t('ui.palette_group_tools'), keywords: `nesting laser cut dxf loksne sheet layout`, run: () => openManufacturing('nesting') },
+    { id: 'manufacturing-flat', label: t('ui.man_tab_sheet'), group: t('ui.palette_group_tools'), keywords: `sheet metal flat pattern k-factor bend allowance išklotne`, run: () => openManufacturing('sheet') },
+    { id: 'manufacturing-tolerance', label: t('ui.man_tab_tolerance'), group: t('ui.palette_group_tools'), keywords: `tolerance stack up worst case rss pielaides`, run: () => openManufacturing('tolerance') },
     { id: 'part-builder', label: t('ui.pb_title'), group: t('ui.palette_group_tools'), keywords: translatedAliases('ui.pb_title'), run: () => openPartBuilder('box') },
     { id: 'sketch', label: t('ui.sk_title'), hint: t('ui.sk_plane'), group: t('ui.palette_group_tools'), keywords: translatedAliases('ui.sk_title'), run: () => openSketch('select') },
     { id: 'measure-distance', label: t('ui.measure_distance_mode'), hint: 'M', group: t('ui.palette_group_tools'), run: () => startMeasure('distance') },
@@ -4035,6 +4130,7 @@ export default function App() {
           setPart(parsed.part, { history: false })
           setDocumentName(parsed.name)
           useSketchStore.getState().setSavedSketches(parsed.sketches ?? [])
+          saveConfigurations(parsed.configurations ?? [])
           const restored = (parsed.meshes ?? []).map(savedToMesh).filter((mesh): mesh is ImportedMesh => mesh !== null)
           healRestoredMeshes(restored)
           useMeshStore.getState().setMeshes(restored)
@@ -4082,6 +4178,7 @@ export default function App() {
           partVisible: useToolStore.getState().partVisible,
           sketches: useSketchStore.getState().saved,
           meshes: useMeshStore.getState().meshes.map(meshToSaved),
+          configurations: configurationsRef.current,
           appVersion: version ?? undefined,
         }),
         historyLimit: useAppStore.getState().autosaveHistory,
@@ -5026,6 +5123,48 @@ export default function App() {
       )}
 
       {aiMode && <AiDialog mode={aiMode} onClose={() => setAiMode(null)} onOpenAiSettings={() => { setAiMode(null); openSettings('ai') }} />}
+
+      {advancedOpen && (
+        <AdvancedToolsDialog
+          meshes={meshes}
+          selectedId={selection.kind === 'mesh' ? selection.id : undefined}
+          documentName={documentName}
+          initialTab={advancedTab ?? undefined}
+          configurations={configurations}
+          getDocumentContents={() => serializeSymCadDocument({
+            name: documentName,
+            part,
+            partVisible,
+            sketches: useSketchStore.getState().saved,
+            meshes: useMeshStore.getState().meshes.map(meshToSaved),
+            configurations: configurationsRef.current,
+            appVersion: version ?? undefined,
+          })}
+          onClose={() => setAdvancedOpen(false)}
+          onAddGeometry={addGeometryToScene}
+          onApplyOperations={applyFeatureOperations}
+          onApplyConfiguration={applyConfigurationToMesh}
+          onRestoreDocument={restoreFromHistory}
+          onPose={applyMotionPoses}
+          onExport={(request) => void window.symcad.exportFile(request)}
+          onImportExchange={(kind) => void importExchangeFile(kind)}
+          onSaveConfigurations={saveConfigurations}
+          onToast={setToast}
+        />
+      )}
+
+      {manufacturingOpen && (
+        <ManufacturingDialog
+          meshes={meshes}
+          selectedId={selection.kind === 'mesh' ? selection.id : undefined}
+          initialTab={manufacturingTab ?? undefined}
+          onClose={() => setManufacturingOpen(false)}
+          onAddGeometry={addGeometryToScene}
+          onPose={applyMotionPoses}
+          onExport={(request) => void window.symcad.exportFile(request)}
+          onToast={setToast}
+        />
+      )}
 
       {libraryOpen && (
         <LibraryDialog

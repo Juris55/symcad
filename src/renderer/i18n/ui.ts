@@ -1475,4 +1475,22 @@ const kk: UiDict = {
   pattern_count_min: "Кемінде 2 көшірме",
 }
 
-export const uiResources: Record<SupportedLanguage, UiDict> = { lv, ru, en, de, uk, lt, et, kk }
+const baseUiResources: Record<SupportedLanguage, UiDict> = { lv, ru, en, de, uk, lt, et, kk }
+
+/** Dialog strings the app asks for directly but that had no catalogue entry. */
+const uiExtras: Record<SupportedLanguage, UiDict> = {
+  lv: { autosave_none: 'Nav automātiski saglabāta darba', solid_calculating: 'Aprēķina…', split_done: 'Ķermenis sadalīts divos', split_failed: 'Šo ķermeni nevarēja sadalīt' },
+  ru: { autosave_none: 'Нет автосохранённой работы', solid_calculating: 'Расчёт…', split_done: 'Тело разделено на два', split_failed: 'Не удалось разделить это тело' },
+  en: { autosave_none: 'No autosaved work', solid_calculating: 'Calculating…', split_done: 'Body split in two', split_failed: 'Could not split this body' },
+  de: { autosave_none: 'Keine automatisch gespeicherte Arbeit', solid_calculating: 'Berechnung…', split_done: 'Körper in zwei Teile geteilt', split_failed: 'Dieser Körper ließ sich nicht teilen' },
+  uk: { autosave_none: 'Немає автоматично збереженої роботи', solid_calculating: 'Розрахунок…', split_done: 'Тіло розділено на два', split_failed: 'Не вдалося розділити це тіло' },
+  lt: { autosave_none: 'Nėra automatiškai išsaugoto darbo', solid_calculating: 'Skaičiuojama…', split_done: 'Kūnas padalintas į dvi dalis', split_failed: 'Nepavyko padalinti šio kūno' },
+  et: { autosave_none: 'Automaatselt salvestatud tööd pole', solid_calculating: 'Arvutamine…', split_done: 'Keha jagatud kaheks', split_failed: 'Seda keha ei saanud jagada' },
+  kk: { autosave_none: 'Автоматты сақталған жұмыс жоқ', solid_calculating: 'Есептелуде…', split_done: 'Дене екіге бөлінді', split_failed: 'Бұл денені бөлу мүмкін болмады' },
+}
+
+export const uiResources: Record<SupportedLanguage, UiDict> = (Object.keys(baseUiResources) as SupportedLanguage[])
+  .reduce((catalog, language) => {
+    catalog[language] = { ...baseUiResources[language], ...uiExtras[language] }
+    return catalog
+  }, {} as Record<SupportedLanguage, UiDict>)

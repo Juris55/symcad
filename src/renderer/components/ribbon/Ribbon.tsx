@@ -52,6 +52,10 @@ export interface RibbonActions {
   reportProblem(): void
   /** Show the website QR code with copy, save and link actions. */
   symcadWebsite(): void
+  /** Extended tools dialog: exchange, drawings, kinematics, FEA, standards, fits, AI, configurations, surfacing, scripting, history, TNP. */
+  openAdvanced(tab?: string): void
+  /** Manufacturing dialog: B-Rep, CAM, nesting, mates, cost, audit and more. */
+  openManufacturing(tab?: string): void
   toggleMenu(): void
 }
 
@@ -197,6 +201,19 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
     const solidOperation = SKETCH_SOLID_COMMANDS[entry.key]
     if (solidOperation) {
       actions.openSketchSolid(solidOperation)
+      return
+    }
+    const advancedTabs: Record<string, string> = {
+      exportStep: 'exchange', exportIges: 'exchange', technicalDrawing: 'drawings',
+      feaAnalysis: 'fea', standardParts: 'standards', fitsTolerances: 'fits',
+      scripting: 'script', advancedTools: 'exchange',
+    }
+    if (advancedTabs[entry.key]) {
+      actions.openAdvanced(advancedTabs[entry.key])
+      return
+    }
+    if (entry.key === 'manufacturing') {
+      actions.openManufacturing('brep')
       return
     }
     switch (entry.key) {

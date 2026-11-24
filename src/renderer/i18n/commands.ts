@@ -478,4 +478,22 @@ const kk: CommandDict = {
   symcadWebsite: 'SymCad сайты',
 }
 
-export const commandResources: Record<SupportedLanguage, CommandDict> = { lv, ru, en, de, uk, lt, et, kk }
+const baseCommandResources: Record<SupportedLanguage, CommandDict> = { lv, ru, en, de, uk, lt, et, kk }
+
+/** Labels the app asks for directly but that the ribbon table does not carry. */
+const commandExtras: Record<SupportedLanguage, CommandDict> = {
+  lv: { default_assembly: 'Jauna montāža', newAssembly: 'Izveidota jauna montāža', undoMesh: 'Detaļu operācija atmesta', union: 'Savienot' },
+  ru: { default_assembly: 'Новая сборка', newAssembly: 'Создана новая сборка', undoMesh: 'Операция с телами отменена', union: 'Объединить' },
+  en: { default_assembly: 'New assembly', newAssembly: 'New assembly created', undoMesh: 'Body operation undone', union: 'Union' },
+  de: { default_assembly: 'Neue Baugruppe', newAssembly: 'Neue Baugruppe erstellt', undoMesh: 'Körperoperation rückgängig gemacht', union: 'Vereinigen' },
+  uk: { default_assembly: 'Нове складання', newAssembly: 'Створено нове складання', undoMesh: 'Операцію з тілами скасовано', union: 'Об’єднати' },
+  lt: { default_assembly: 'Nauja sąranka', newAssembly: 'Sukurta nauja sąranka', undoMesh: 'Kūnų operacija atšaukta', union: 'Sujungti' },
+  et: { default_assembly: 'Uus koost', newAssembly: 'Uus koost loodud', undoMesh: 'Kehaoperatsioon võetud tagasi', union: 'Ühenda' },
+  kk: { default_assembly: 'Жаңа құрастырма', newAssembly: 'Жаңа құрастырма жасалды', undoMesh: 'Дене операциясы қайтарылды', union: 'Біріктіру' },
+}
+
+export const commandResources: Record<SupportedLanguage, CommandDict> = (Object.keys(baseCommandResources) as SupportedLanguage[])
+  .reduce((catalog, language) => {
+    catalog[language] = { ...baseCommandResources[language], ...commandExtras[language] }
+    return catalog
+  }, {} as Record<SupportedLanguage, CommandDict>)

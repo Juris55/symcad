@@ -19,6 +19,11 @@ import { loadSavedLanguagePacks } from './packs'
 import { tutorialResources } from './tutorial'
 import { reportResources } from './report'
 import { websiteResources } from './website'
+import { advancedCoreResources } from './advancedCore'
+import { advancedEngineeringResources } from './advancedEngineering'
+import { advancedToolsResources } from './advancedTools'
+import { manufacturingResources } from './manufacturing'
+import { advancedCommandResources } from './advancedCommands'
 
 const supported = Object.keys(resources) as SupportedLanguage[]
 
@@ -38,6 +43,7 @@ for (const language of supported) {
       app: {
         ...baseApp,
         ...(commandResources[language] ?? commandResources.en),
+        ...(advancedCommandResources[language] ?? advancedCommandResources.en),
       },
       ui: {
         ...(uiResources[language] ?? uiResources.en),
@@ -53,6 +59,10 @@ for (const language of supported) {
         ...(solidResources[language] ?? solidResources.en),
         ...(reportResources[language] ?? reportResources.en),
         ...(websiteResources[language] ?? websiteResources.en),
+        ...(advancedCoreResources[language] ?? advancedCoreResources.en),
+        ...(advancedEngineeringResources[language] ?? advancedEngineeringResources.en),
+        ...(advancedToolsResources[language] ?? advancedToolsResources.en),
+        ...(manufacturingResources[language] ?? manufacturingResources.en),
       },
       start: startResources[language] ?? startResources.en,
       ai: aiResources[language] ?? aiResources.en,

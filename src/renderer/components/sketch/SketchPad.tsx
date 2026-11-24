@@ -20,6 +20,7 @@ import {
   treatPolylineCorners, trimEntity, type ToolOptions,
 } from '../../features/sketch/operations'
 import { buildSketchSolid } from '../../features/sketch/solid'
+import { recommendedFits } from '../../features/geometry/fits'
 import {
   alignEdgeReference, applyDimension, dimensionAnchor, entityFieldValue, entityFields, isRoundCentreRef,
   measureDimension, pickReference, refPoint, setEntityField, type EntityField,
@@ -1339,6 +1340,9 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
           {dimensionEdit && (() => {
             const dimension = sketch.dimensions.find((entry) => entry.id === dimensionEdit.id)
             const parsed = evaluateExpression(dimensionEdit.text)
+            // ISO 286 hints for the size being typed, in millimetres.
+            const nominalMm = parsed === null || dimension?.kind === 'angle' ? null : parsed * (MM_PER_UNIT[unit] || 1)
+            const fitHints = nominalMm && nominalMm > 0.5 && nominalMm <= 500 ? recommendedFits(nominalMm).slice(0, 3) : []
             const press = (key: string) => {
               setDimensionEdit((current) => {
                 if (!current) return current
@@ -1383,6 +1387,21 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                   <b>{parsed === null ? t('ui.sk_bad_expression') : parsed}</b>
                   <small>{dimension?.kind === 'angle' ? '°' : unit}</small>
                 </div>
+                {fitHints.length > 0 && (
+                  <div className="sketch-calc-fits">
+                    <small>{t('ui.adv_fit_recommendations')}</small>
+                    <div>
+                      {fitHints.map((hint) => (
+                        <button
+                          key={`${hint.hole}/${hint.shaft}`}
+                          type="button"
+                          title={t(hint.useKey)}
+                          onClick={() => void navigator.clipboard?.writeText(`${hint.hole}/${hint.shaft}`).catch(() => undefined)}
+                        >{hint.hole}/{hint.shaft}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <button type="button" className="sketch-calc-apply" onClick={commitDimensionEditor}>
                   <Check size={13} />{t('ui.solid_apply')}
                 </button>

@@ -1313,7 +1313,7 @@ export function generatedMetrics(kind: GeneratedPartKind, params: GeneratedParam
     }
     case 'flywheelHousing': return [
       { labelKey: 'pb_outside_diameter', value: p.size, unit: 'mm', decimals: 1 },
-      { labelKey: 'pb_bore_diameter', value: p.bore, unit: 'mm', decimals: 1 },
+      { labelKey: 'p_bore_diameter', value: p.bore, unit: 'mm', decimals: 1 },
       { labelKey: 'pb_threads_count', value: p.tapCount, unit: '', decimals: 0 },
       { labelKey: 'pb_total_length', value: p.height, unit: 'mm', decimals: 1 },
     ]

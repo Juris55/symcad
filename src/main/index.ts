@@ -2164,6 +2164,15 @@ ipcMain.handle('problem:open-folder', async (_event, folder: unknown) => {
 ipcMain.handle('file:export', async (_event, request: { data: string; encoding?: 'utf8' | 'base64'; suggestedName?: string; title?: string }) => {
   const safeName = (request.suggestedName || 'symcad-export.txt').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'symcad-export.txt'
   const payload = request.encoding === 'base64' ? Buffer.from(request.data, 'base64') : request.data
+  // Automated end-to-end runs cannot answer a native folder picker, so an
+  // explicit test directory (never set by the app itself) writes straight there.
+  const testFolder = process.env.SYMCAD_TEST_EXPORT_DIR
+  if (testFolder) {
+    const target = uniqueExportPath(testFolder, safeName)
+    await writeFile(target, payload)
+    logger.info('Export written into the test folder', { filePath: target })
+    return { canceled: false, filePath: target }
+  }
   // Ask for a FOLDER and write the file here. Windows' save-as dialog checks
   // the target folder against the same security policy before it returns a
   // path, and answers with "you need administrator rights" — the user never
@@ -2214,7 +2223,7 @@ ipcMain.handle('mesh:open', async () => {
     defaultPath: defaultFolder(),
     properties: ['openFile'],
     filters: [
-      { name: '3D model (STL, OBJ, PLY, GLB, glTF, 3MF)', extensions: ['stl', 'obj', 'ply', 'glb', 'gltf', '3mf'] },
+      { name: '3D model (STL, OBJ, PLY, GLB, glTF, 3MF, STEP, IGES)', extensions: ['stl', 'obj', 'ply', 'glb', 'gltf', '3mf', 'step', 'stp', 'iges', 'igs'] },
       { name: 'All files', extensions: ['*'] },
     ],
   })
