@@ -1,12 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { BufferGeometry } from 'three'
+import { BoxGeometry, type BufferGeometry } from 'three'
 import type { ImportedMesh } from '../../store/useToolStore'
 import type { AdvancedExportRequest, AdvancedPose } from '../advanced/AdvancedToolsDialog'
 import { exportStepBrep, recognizeSurfaces } from '../../features/manufacturing/brep'
 import { CAM_MATERIALS, CAM_TOOLS, POSTS, planCam, toGcode, toolpathSvg, type CamJob, type PostKind } from '../../features/manufacturing/cam'
 import { parseDxf, parseSvg, polylinesToGeometry, polylinesToSvg, type Polyline2 } from '../../features/manufacturing/dxfImport'
-import { DEFAULT_NEST, nestParts, nestToDxf, nestToSvg, type NestOptions } from '../../features/manufacturing/nesting'
 import { BEND_MATERIALS, flatPattern, flatPatternDxf, flatPatternSvg, type FlatOptions, type FlatProfile } from '../../features/manufacturing/sheetFlat'
 import { solveMates, type Mate, type MateKind } from '../../features/manufacturing/mates'
 import { bomTotals, explodedOffsets, interferencePairs, obbOf, rollupBom, type AssemblyItem, type BomLine } from '../../features/manufacturing/assembly'
@@ -16,6 +15,16 @@ import { diffBodies, fingerprint, repairGeometry, snapshotBodies, type BodySnaps
 import { DEFAULT_CASES, feaReportMarkdown, runLoadCases, type CaseResult, type LoadCase } from '../../features/manufacturing/feaReport'
 import { MacroRecorder, validateMacro } from '../../features/manufacturing/macro'
 import type { FeaOptions } from '../../features/analysis/fea'
+import { SHEET_MATERIALS, cuttingSuggestion, laserPresetFor, sheetMaterialById } from '../../features/manufacturing/materials'
+import { TOOLS, toolById, type ToolChangeMode } from '../../features/manufacturing/toolLibrary'
+import { FEATURE_CATALOG, SETUP_NOTES, allFeatureOps, featureSpec, opsBySetup, type FurnitureFeature, type FurnitureKind } from '../../features/manufacturing/furniture'
+import { FURNITURE_PRESETS, furniturePresetById } from '../../features/manufacturing/furnitureParts'
+import { DEFAULT_MACHINE, buildFurnitureProgram, type MachineSettings, type PostKind as FurnPost } from '../../features/manufacturing/toolpath'
+import { LASER_POSTS, laserGcode, laserPreviewSvg, planLaser, type LaserMode, type LaserPost } from '../../features/manufacturing/laser'
+import {
+  SHEET_SIZES, customSheet, cutListCsv, defaultNestConfig, nestPro, nestProDxf, nestProSvg, partsFromFootprints, sheetStock,
+  type NestConfig, type SheetStock,
+} from '../../features/manufacturing/nestPro'
 
 /** Millimetres per scene unit, matching the rest of the renderer. */
 const MM = 25
@@ -43,6 +52,10 @@ const footprint = (geometry: BufferGeometry): { width: number; depth: number } =
   return { width: Math.max(1, box.max.x - box.min.x), depth: Math.max(1, box.max.z - box.min.z) }
 }
 
+/** Tool label with the kind translated; the bit names stay shop-standard. */
+const toolKindLabel = (kind: string, diameter: number, tx: (key: string) => string): string =>
+  `${tx(`toolkind_${kind}`)} Ø${diameter}`
+
 const massKg = (geometryMm: BufferGeometry, material: string): number => {
   const entry = MATERIAL_PRICES.find((candidate) => candidate.id === material) ?? MATERIAL_PRICES[0]
   const volumeCm3 = Math.abs(fingerprint(geometryMm).volume) / 1000
@@ -61,12 +74,12 @@ export interface ManufacturingDialogProps {
 }
 
 type TabKey =
-  | 'brep' | 'cam' | 'import' | 'nesting' | 'sheet' | 'mates' | 'bom'
-  | 'clash' | 'tolerance' | 'cost' | 'audit' | 'analysis' | 'macro'
+  | 'brep' | 'cam' | 'furniture' | 'laser' | 'import' | 'nesting' | 'sheet' | 'mates' | 'bom'
+  | 'clash' | 'tolerance' | 'cost' | 'audit' | 'analysis' | 'macro' | 'settings'
 
 const TABS: TabKey[] = [
-  'brep', 'cam', 'import', 'nesting', 'sheet', 'mates', 'bom',
-  'clash', 'tolerance', 'cost', 'audit', 'analysis', 'macro',
+  'brep', 'cam', 'furniture', 'laser', 'import', 'nesting', 'sheet', 'mates', 'bom',
+  'clash', 'tolerance', 'cost', 'audit', 'analysis', 'macro', 'settings',
 ]
 
 const label = { fontSize: 12, color: 'var(--text-dim, #94a3b8)', display: 'block', marginBottom: 3 } as const
@@ -132,6 +145,8 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
   const { t } = useTranslation()
   const tx = (key: string) => t(`ui.${key}`, { defaultValue: key })
   const [tab, setTab] = useState<TabKey>((props.initialTab as TabKey) ?? 'brep')
+  const [machine, setMachine] = useState<MachineSettings>(DEFAULT_MACHINE)
+  const [materialId, setMaterialId] = useState('melamine')
   const recorder = useRef(new MacroRecorder())
 
   const exportFile = (request: AdvancedExportRequest, command: string, args?: Record<string, unknown>) => {
@@ -142,7 +157,7 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
     recorder.current.record(command, args)
     props.onAddGeometry(name, geometry)
   }
-  const shared = { ...props, tx, exportFile, addGeometry, recorder }
+  const shared = { ...props, tx, exportFile, addGeometry, recorder, machine, setMachine, materialId, setMaterialId }
 
   return (
     <div
@@ -167,6 +182,7 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
           {TABS.map((entry) => (
             <button
               key={entry}
+              data-tab-key={entry}
               onClick={() => setTab(entry)}
               style={{
                 ...button,
@@ -181,6 +197,8 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
         <div style={{ flex: 1, overflow: 'auto', padding: 14 }}>
           <TabPane active={tab === 'brep'}><BrepTab {...shared} /></TabPane>
           <TabPane active={tab === 'cam'}><CamTab {...shared} /></TabPane>
+          <TabPane active={tab === 'furniture'}><FurnitureTab {...shared} /></TabPane>
+          <TabPane active={tab === 'laser'}><LaserTab {...shared} /></TabPane>
           <TabPane active={tab === 'import'}><ImportTab {...shared} /></TabPane>
           <TabPane active={tab === 'nesting'}><NestingTab {...shared} /></TabPane>
           <TabPane active={tab === 'sheet'}><SheetTab {...shared} /></TabPane>
@@ -192,6 +210,7 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
           <TabPane active={tab === 'audit'}><AuditTab {...shared} /></TabPane>
           <TabPane active={tab === 'analysis'}><AnalysisTab {...shared} /></TabPane>
           <TabPane active={tab === 'macro'}><MacroTab {...shared} /></TabPane>
+          <TabPane active={tab === 'settings'}><SettingsTab {...shared} /></TabPane>
         </div>
       </div>
     </div>
@@ -203,6 +222,10 @@ interface TabProps extends ManufacturingDialogProps {
   exportFile: (request: AdvancedExportRequest, command: string, args?: Record<string, unknown>) => void
   addGeometry: (name: string, geometry: BufferGeometry, command?: string, args?: Record<string, unknown>) => void
   recorder: React.MutableRefObject<MacroRecorder>
+  machine: MachineSettings
+  setMachine: (settings: MachineSettings) => void
+  materialId: string
+  setMaterialId: (id: string) => void
 }
 
 function BrepTab({ meshes, selectedId, tx, exportFile, onToast }: TabProps) {
@@ -356,6 +379,315 @@ function CamTab({ meshes, selectedId, tx, exportFile, onToast }: TabProps) {
   )
 }
 
+function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToast }: TabProps) {
+  const [presetId, setPresetId] = useState(FURNITURE_PRESETS[0].id)
+  const [features, setFeatures] = useState<FurnitureFeature[]>(FURNITURE_PRESETS[0].features)
+  const [material, setMaterial] = useState(FURNITURE_PRESETS[0].material)
+  const [size, setSize] = useState({
+    width: FURNITURE_PRESETS[0].width, depth: FURNITURE_PRESETS[0].depth, thickness: FURNITURE_PRESETS[0].thickness,
+  })
+  const [kind, setKind] = useState<FurnitureKind>('shelfPin')
+  const [program, setProgram] = useState<ReturnType<typeof buildFurnitureProgram> | null>(null)
+  const preset = furniturePresetById(presetId)
+  const part = { ...size, material }
+  const ops = useMemo(() => allFeatureOps(features, part), [features, size, material])
+  const setups = useMemo(() => opsBySetup(ops), [ops])
+  const materialEntry = sheetMaterialById(material)
+
+  const loadPreset = (id: string) => {
+    const next = furniturePresetById(id)
+    setPresetId(id)
+    setFeatures(next.features)
+    setMaterial(next.material)
+    setSize({ width: next.width, depth: next.depth, thickness: next.thickness })
+    setProgram(null)
+  }
+
+  const setMachineField = <K extends keyof MachineSettings>(key: K, value: MachineSettings[K]) => setMachine({ ...machine, [key]: value })
+
+  return (
+    <div>
+      <Note text={tx('furn_note')} />
+      <Row>
+        <Field text={tx('furn_preset')}>
+          <select value={presetId} style={input} onChange={(event) => loadPreset(event.target.value)}>
+            {FURNITURE_PRESETS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('man_material')}>
+          <select value={material} style={input} onChange={(event) => { setMaterial(event.target.value); setProgram(null) }}>
+            {SHEET_MATERIALS.filter((entry) => entry.group !== 'metal').map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('man_width')}>{numberInput(size.width, (value) => setSize({ ...size, width: value }), 10)}</Field>
+        <Field text={tx('man_depth')}>{numberInput(size.depth, (value) => setSize({ ...size, depth: value }), 10)}</Field>
+        <Field text={tx('man_thickness')}>
+          <select value={size.thickness} style={input} onChange={(event) => setSize({ ...size, thickness: Number(event.target.value) })}>
+            {materialEntry.thicknesses.map((value) => <option key={value} value={value}>{value} mm</option>)}
+          </select>
+        </Field>
+      </Row>
+      <Row>
+        <Field text={tx('furn_feature')}>
+          <select value={kind} style={input} onChange={(event) => setKind(event.target.value as FurnitureKind)}>
+            {FEATURE_CATALOG.map((entry) => <option key={entry.kind} value={entry.kind}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <button
+          style={button}
+          onClick={() => {
+            setFeatures([...features, { id: `f-${Date.now()}`, kind, x: Math.round(size.width / 2), y: Math.round(size.depth / 2), count: 1 }])
+            setProgram(null)
+          }}
+        >+ {tx('furn_add_feature')}</button>
+        <button
+          style={button}
+          onClick={() => {
+            addGeometry(`${tx(preset.labelKey.replace('ui.', ''))} ${size.width}×${size.depth}`, new BoxGeometry(size.width, size.thickness, size.depth), 'body', { name: presetId })
+            onToast(tx('man_done'))
+          }}
+        >{tx('furn_make_part')}</button>
+      </Row>
+      <div style={card}>
+        <Table
+          head={[tx('furn_feature'), tx('furn_setup'), tx('man_count'), '']}
+          rows={features.map((feature, index) => [
+            tx(featureSpec(feature.kind).labelKey.replace('ui.', '')),
+            tx((SETUP_NOTES.find((note) => note.setup === (feature.setup ?? featureSpec(feature.kind).setup))?.labelKey ?? 'furn_setup_top').replace('ui.', '')),
+            String(feature.count ?? 1),
+            <button key={feature.id} style={button} onClick={() => { setFeatures(features.filter((_, position) => position !== index)); setProgram(null) }}>✕</button>,
+          ])}
+        />
+      </div>
+      <div style={card}>
+        <Table
+          head={[tx('furn_setup'), tx('furn_tool'), tx('man_holes'), tx('man_depth')]}
+          rows={setups.flatMap((group) => group.ops.slice(0, 6).map((op) => [
+            tx((SETUP_NOTES.find((note) => note.setup === group.setup)?.labelKey ?? 'furn_setup_top').replace('ui.', '')),
+            `T${toolById(op.toolId).number} ${toolKindLabel(toolById(op.toolId).kind, toolById(op.toolId).diameter, tx)}`,
+            `${op.diameter} mm`,
+            `${op.depth} mm`,
+          ]))}
+        />
+        <p style={{ fontSize: 11.5, color: 'var(--text-dim, #94a3b8)', margin: '6px 0 0' }}>{ops.length} {tx('furn_ops_total')}</p>
+      </div>
+      <Row>
+        <Field text={tx('furn_tool_change')}>
+          <select value={machine.toolChange} style={input} onChange={(event) => setMachineField('toolChange', event.target.value as ToolChangeMode)}>
+            <option value="auto">{tx('furn_change_auto')}</option>
+            <option value="manual">{tx('furn_change_manual')}</option>
+            <option value="none">{tx('furn_change_none')}</option>
+          </select>
+        </Field>
+        <Field text={tx('furn_post')}>
+          <select value={machine.post} style={input} onChange={(event) => setMachineField('post', event.target.value as FurnPost)}>
+            {(['grbl', 'linuxcnc', 'mach3', 'fanuc'] as const).map((post) => <option key={post} value={post}>{post}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('furn_safe_z')}>{numberInput(machine.safeZ, (value) => setMachineField('safeZ', value), 1)}</Field>
+        <button
+          style={button}
+          onClick={() => {
+            const result = buildFurnitureProgram(presetId, material, ops, machine)
+            setProgram(result)
+            onToast(result.warnings.length ? result.warnings.join(', ') : tx('man_done'))
+          }}
+        >{tx('furn_build')}</button>
+        {program && (
+          <button
+            style={button}
+            onClick={() => exportFile({ data: program.text, encoding: 'utf8', suggestedName: `${presetId}.nc`, title: tx('man_export_gcode') }, 'file', { name: `${presetId}.nc` })}
+          >{tx('man_export_gcode')}</button>
+        )}
+      </Row>
+      {program && (
+        <div style={card}>
+          <Table
+            head={[tx('furn_tool'), 'T', tx('man_count'), tx('man_time')]}
+            rows={program.tools.map((tool) => {
+              const spec = toolById(tool.toolId)
+              return [toolKindLabel(spec.kind, spec.diameter, tx), `T${tool.number}`, String(tool.ops), `${tool.minutes.toFixed(1)} min`]
+            })}
+          />
+          <p style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--text-dim, #94a3b8)' }}>
+            {program.setups.length} {tx('furn_setups')} · {program.toolChanges} {tx('furn_changes')} · {program.minutes} min
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId }: TabProps) {
+  const material = sheetMaterialById(materialId)
+  const [thickness, setThickness] = useState(material.thicknesses[Math.min(3, material.thicknesses.length - 1)])
+  const [mode, setMode] = useState<LaserMode>('cut')
+  const preset = laserPresetFor(materialId, thickness, mode === 'engrave' ? 'engrave' : 'cut')
+  const [power, setPower] = useState(preset.powerPct)
+  const [speed, setSpeed] = useState(preset.speed)
+  const [passes, setPasses] = useState(preset.passes)
+  const [focus, setFocus] = useState(preset.focus)
+  const [kerf, setKerf] = useState(material.kerf)
+  const [tabs, setTabs] = useState(0)
+  const [tabWidth, setTabWidth] = useState(3)
+  const [leadIn, setLeadIn] = useState(2)
+  const [hatchSpacing, setHatchSpacing] = useState(0.9)
+  const [powerScale, setPowerScale] = useState<255 | 1000>(1000)
+  const [post, setPost] = useState<LaserPost>('grbl')
+  const [job, setJob] = useState<ReturnType<typeof planLaser> | null>(null)
+  const [svg, setSvg] = useState('')
+
+  const parts = useMemo(() => meshes.map((mesh) => {
+    const { width, depth } = footprint(mmGeometry(mesh.geometry, unitOf(mesh)))
+    return { id: mesh.id, name: mesh.name, width: Math.ceil(width), depth: Math.ceil(depth), quantity: 1, grain: false }
+  }), [meshes])
+
+  const run = () => {
+    const layout = nestPro(parts, {
+      ...defaultNestConfig(sheetStock(SHEET_SIZES[0], materialId, thickness)),
+      kerf, gap: 8, respectGrain: false,
+    })
+    const shapes = layout.placements.map((placement) => ({
+      outer: [
+        [placement.x, placement.y],
+        [placement.x + placement.width, placement.y],
+        [placement.x + placement.width, placement.y + placement.depth],
+        [placement.x, placement.y + placement.depth],
+      ] as Array<[number, number]>,
+      holes: [] as Array<Array<[number, number]>>,
+    }))
+    const planned = planLaser(shapes, {
+      material: materialId, thickness, mode, powerPct: power, speed, passes, focus,
+      kerf, tabs, tabWidth, leadIn, hatchSpacing, powerScale, post,
+    })
+    setJob(planned)
+    setSvg(laserPreviewSvg(planned))
+    if (!shapes.length) onToast(tx('man_need_body'))
+  }
+
+  return (
+    <div>
+      <Note text={tx('laser_note')} />
+      <Row>
+        <Field text={tx('man_material')}>
+          <select value={materialId} style={input} onChange={(event) => { setMaterialId(event.target.value); setKerf(sheetMaterialById(event.target.value).kerf) }}>
+            {SHEET_MATERIALS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('man_thickness')}>
+          <select value={thickness} style={input} onChange={(event) => setThickness(Number(event.target.value))}>
+            {material.thicknesses.map((value) => <option key={value} value={value}>{value} mm</option>)}
+          </select>
+        </Field>
+        <Field text={tx('laser_mode')}>
+          <select value={mode} style={input} onChange={(event) => setMode(event.target.value as LaserMode)}>
+            {(['cut', 'engrave', 'mark'] as LaserMode[]).map((entry) => <option key={entry} value={entry}>{tx(`laser_mode_${entry}`)}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('laser_post')}>
+          <select value={post} style={input} onChange={(event) => setPost(event.target.value as LaserPost)}>
+            {LASER_POSTS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('laser_power_scale')}>
+          <select value={powerScale} style={input} onChange={(event) => setPowerScale(Number(event.target.value) as 255 | 1000)}>
+            <option value={255}>S0–255</option><option value={1000}>S0–1000</option>
+          </select>
+        </Field>
+      </Row>
+      <Row>
+        <Field text={tx('laser_power')}>{numberInput(power, setPower, 1)}</Field>
+        <Field text={tx('laser_speed')}>{numberInput(speed, setSpeed, 10)}</Field>
+        <Field text={tx('laser_passes')}>{numberInput(passes, setPasses, 1)}</Field>
+        <Field text={tx('laser_focus')}>{numberInput(focus, setFocus, 0.1)}</Field>
+        <Field text={tx('man_kerf')}>{numberInput(kerf, setKerf, 0.01)}</Field>
+        <Field text={tx('laser_tabs')}>{numberInput(tabs, setTabs, 1)}</Field>
+        <Field text={tx('laser_tab_width')}>{numberInput(tabWidth, setTabWidth, 0.5)}</Field>
+        <Field text={tx('laser_lead_in')}>{numberInput(leadIn, setLeadIn, 0.5)}</Field>
+        <Field text={tx('laser_hatch')}>{numberInput(hatchSpacing, setHatchSpacing, 0.1)}</Field>
+      </Row>
+      <Row>
+        <button style={button} onClick={() => {
+          const next = laserPresetFor(materialId, thickness, mode === 'engrave' ? 'engrave' : 'cut')
+          setPower(next.powerPct); setSpeed(next.speed); setPasses(next.passes); setFocus(next.focus)
+        }}>{tx('laser_load_preset')}</button>
+        <button style={button} onClick={run}>{tx('laser_plan')}</button>
+        {job && (
+          <button style={button} onClick={() => {
+            const gcode = laserGcode(job, meshes[0]?.name ?? 'laser', post)
+            exportFile({ data: gcode.text, encoding: 'utf8', suggestedName: 'laser.nc', title: tx('man_gcode') }, 'file', { name: 'laser.nc' })
+            onToast(tx('man_done'))
+          }}>{tx('man_export_gcode')}</button>
+        )}
+      </Row>
+      {job && (
+        <>
+          <div style={card}>
+            <Table
+              head={[tx('man_parameter'), tx('man_value')]}
+              rows={[
+                [tx('laser_cut_length'), `${job.stats.cutLength} mm`],
+                [tx('laser_engrave_length'), `${job.stats.engraveLength} mm`],
+                [tx('man_time'), `${job.stats.minutes} min`],
+                [tx('laser_pierces'), String(job.stats.pierces)],
+                [tx('laser_power'), `${job.stats.powerPct} %`],
+                [tx('laser_speed'), `${job.stats.speed} mm/min`],
+              ]}
+            />
+          </div>
+          <div style={{ background: '#0b1220', borderRadius: 7, padding: 6 }} dangerouslySetInnerHTML={{ __html: svg }} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function SettingsTab({ tx, machine, setMachine, materialId }: TabProps) {
+  const material = sheetMaterialById(materialId)
+  const setMachineField = <K extends keyof MachineSettings>(key: K, value: MachineSettings[K]) => setMachine({ ...machine, [key]: value })
+  return (
+    <div>
+      <Note text={tx('settings_note')} />
+      <Row>
+        <Field text={tx('furn_post')}>
+          <select value={machine.post} style={input} onChange={(event) => setMachineField('post', event.target.value as FurnPost)}>
+            {(['grbl', 'linuxcnc', 'mach3', 'fanuc'] as const).map((post) => <option key={post} value={post}>{post}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('furn_tool_change')}>
+          <select value={machine.toolChange} style={input} onChange={(event) => setMachineField('toolChange', event.target.value as ToolChangeMode)}>
+            <option value="auto">{tx('furn_change_auto')}</option>
+            <option value="manual">{tx('furn_change_manual')}</option>
+            <option value="none">{tx('furn_change_none')}</option>
+          </select>
+        </Field>
+        <Field text={tx('furn_safe_z')}>{numberInput(machine.safeZ, (value) => setMachineField('safeZ', value), 1)}</Field>
+        <Field text={tx('settings_warmup')}>{numberInput(machine.warmup, (value) => setMachineField('warmup', value), 1)}</Field>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" checked={machine.workOffset} onChange={(event) => setMachineField('workOffset', event.target.checked)} />G54
+        </label>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" checked={machine.returnHome} onChange={(event) => setMachineField('returnHome', event.target.checked)} />{tx('settings_return_home')}
+        </label>
+      </Row>
+      <div style={card}>
+        <Table
+          head={['T', tx('furn_tool'), 'Ø', tx('man_rpm'), tx('man_feed'), tx('settings_max_depth')]}
+          rows={TOOLS.map((tool) => {
+            const suggestion = cuttingSuggestion(material, tool)
+            return [
+              `T${tool.number}`, toolKindLabel(tool.kind, tool.diameter, tx), `${tool.diameter} mm`,
+              tool.kind === 'laser' ? '—' : String(suggestion.rpm),
+              tool.kind === 'laser' ? '—' : `${suggestion.feed} mm/min`,
+              `${tool.maxDepth} mm`,
+            ]
+          })}
+        />
+      </div>
+    </div>
+  )
+}
+
 function ImportTab({ tx, addGeometry, onToast }: TabProps) {
   const [text, setText] = useState('')
   const [thickness, setThickness] = useState(2)
@@ -427,72 +759,145 @@ function ImportTab({ tx, addGeometry, onToast }: TabProps) {
   )
 }
 
-function NestingTab({ meshes, tx, exportFile, onToast }: TabProps) {
-  const [options, setOptions] = useState<NestOptions>(DEFAULT_NEST)
+function NestingTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId }: TabProps) {
+  const [sizeId, setSizeId] = useState(SHEET_SIZES[0].id)
+  const [custom, setCustom] = useState({ width: 2440, depth: 1220 })
+  const [thickness, setThickness] = useState(18)
+  const [options, setOptions] = useState<NestConfig>(() => defaultNestConfig(sheetStock(SHEET_SIZES[0])))
   const [quantities, setQuantities] = useState<Record<string, number>>({})
-  const parts = useMemo(() => meshes.map((mesh) => {
+  const [grainIds, setGrainIds] = useState<string[]>([])
+
+  const sheet: SheetStock = sizeId === 'custom'
+    ? customSheet(custom.width, custom.depth, materialId, thickness)
+    : sheetStock(SHEET_SIZES.find((entry) => entry.id === sizeId) ?? SHEET_SIZES[0], materialId, thickness)
+  const config = useMemo(() => ({ ...options, sheet }), [options, sheet])
+  const bodies = useMemo(() => meshes.map((mesh) => {
     const { width, depth } = footprint(mmGeometry(mesh.geometry, unitOf(mesh)))
-    return { id: mesh.id, name: mesh.name, width: Math.ceil(width * 10) / 10, depth: Math.ceil(depth * 10) / 10, quantity: quantities[mesh.id] ?? 1, allowRotate: true }
-  }), [meshes, quantities])
-  const result = useMemo(() => nestParts(parts, options), [parts, options])
+    return { id: mesh.id, name: mesh.name, width: Math.ceil(width * 10) / 10, depth: Math.ceil(depth * 10) / 10 }
+  }), [meshes])
+  const parts = useMemo(() => partsFromFootprints(bodies, quantities, grainIds), [bodies, quantities, grainIds])
+  const plan = useMemo(() => nestPro(parts, config), [parts, config])
+  const set = (patch: Partial<NestConfig>) => setOptions({ ...options, ...patch })
 
   if (!meshes.length) return <Note text={tx('man_need_body')} />
 
   return (
     <div>
-      <Note text={tx('man_nest_note')} />
+      <Note text={tx('nest_note')} />
       <Row>
-        <Field text={tx('man_sheet_width')}>{numberInput(options.sheetWidth, (value) => setOptions({ ...options, sheetWidth: value }), 10)}</Field>
-        <Field text={tx('man_sheet_depth')}>{numberInput(options.sheetDepth, (value) => setOptions({ ...options, sheetDepth: value }), 10)}</Field>
-        <Field text={tx('man_margin')}>{numberInput(options.margin, (value) => setOptions({ ...options, margin: value }), 1)}</Field>
-        <Field text={tx('man_gap')}>{numberInput(options.gap, (value) => setOptions({ ...options, gap: value }), 1)}</Field>
-        <Field text={tx('man_kerf')}>{numberInput(options.kerf, (value) => setOptions({ ...options, kerf: value }), 0.05)}</Field>
+        <Field text={tx('nest_sheet_size')}>
+          <select value={sizeId} style={input} onChange={(event) => setSizeId(event.target.value)}>
+            {SHEET_SIZES.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+            <option value="custom">{tx('nest_custom')}</option>
+          </select>
+        </Field>
+        {sizeId === 'custom' ? (
+          <>
+            <Field text={tx('man_sheet_width')}>{numberInput(custom.width, (value) => setCustom({ ...custom, width: value }), 10)}</Field>
+            <Field text={tx('man_sheet_depth')}>{numberInput(custom.depth, (value) => setCustom({ ...custom, depth: value }), 10)}</Field>
+          </>
+        ) : (
+          <span style={{ fontSize: 12, color: 'var(--text-dim, #94a3b8)' }}>{sheet.width} × {sheet.depth} mm</span>
+        )}
+        <Field text={tx('man_material')}>
+          <select value={materialId} style={input} onChange={(event) => { setMaterialId(event.target.value); setThickness(sheetMaterialById(event.target.value).thicknesses[2] ?? 18) }}>
+            {SHEET_MATERIALS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('man_thickness')}>
+          <select value={thickness} style={input} onChange={(event) => setThickness(Number(event.target.value))}>
+            {sheetMaterialById(materialId).thicknesses.map((value) => <option key={value} value={value}>{value} mm</option>)}
+          </select>
+        </Field>
+      </Row>
+      <Row>
+        <Field text={tx('man_kerf')}>{numberInput(options.kerf, (value) => set({ kerf: value }), 0.05)}</Field>
+        <Field text={tx('man_gap')}>{numberInput(options.gap, (value) => set({ gap: value }), 1)}</Field>
+        <Field text={tx('man_margin')}>{numberInput(options.margin, (value) => set({ margin: value }), 1)}</Field>
+        <Field text={tx('nest_trim')}>{numberInput(options.trim, (value) => set({ trim: value }), 1)}</Field>
+        <Field text={tx('nest_min_offcut')}>{numberInput(options.minOffcut, (value) => set({ minOffcut: value }), 10)}</Field>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" checked={options.rotate} onChange={(event) => set({ rotate: event.target.checked })} />{tx('nest_rotate')}
+        </label>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" checked={options.respectGrain} onChange={(event) => set({ respectGrain: event.target.checked })} />{tx('nest_grain')}
+        </label>
       </Row>
       <div style={card}>
         <Table
-          head={[tx('man_name'), tx('man_size'), tx('man_qty')]}
-          rows={parts.map((part) => [
-            part.name,
-            `${part.width} × ${part.depth}`,
+          head={[tx('man_name'), tx('man_size'), tx('man_qty'), tx('nest_grain')]}
+          rows={bodies.map((body) => [
+            body.name,
+            `${body.width} × ${body.depth}`,
             <input
-              key={part.id}
+              key={body.id}
               type="number"
               min={1}
-              value={part.quantity}
+              value={quantities[body.id] ?? 1}
               style={{ ...input, width: 70 }}
-              onChange={(event) => setQuantities({ ...quantities, [part.id]: Math.max(1, Number(event.target.value)) })}
+              onChange={(event) => setQuantities({ ...quantities, [body.id]: Math.max(1, Number(event.target.value)) })}
+            />,
+            <input
+              key={`${body.id}-grain`}
+              type="checkbox"
+              checked={grainIds.includes(body.id)}
+              onChange={(event) => setGrainIds(event.target.checked ? [...grainIds, body.id] : grainIds.filter((id) => id !== body.id))}
             />,
           ])}
         />
       </div>
       <div style={card}>
         <Table
-          head={[tx('man_sheet'), tx('man_name'), 'X', 'Y', tx('man_rotated')]}
-          rows={result.placements.map((placement) => [
-            String(placement.sheet + 1), placement.name, placement.x.toFixed(1), placement.y.toFixed(1), placement.rotated ? '90°' : '—',
+          head={[tx('man_sheet'), tx('nest_parts'), tx('man_nest_util'), tx('nest_offcuts'), tx('man_price')]}
+          rows={plan.sheets.map((entry) => [
+            `#${entry.index + 1}`,
+            String(entry.placements.length),
+            `${(entry.utilisation * 100).toFixed(1)} %`,
+            String(entry.offcuts.length),
+            `${entry.price.toFixed(2)} €`,
           ])}
         />
+        <p style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--text-dim, #94a3b8)' }}>
+          {tx('man_nest_sheets')}: {plan.sheets.length} · {tx('man_nest_util')}: {(plan.utilisation * 100).toFixed(1)} % · {plan.mass.toFixed(1)} kg · {plan.price.toFixed(2)} €
+        </p>
+        {plan.unplaced.length > 0 && <p style={{ fontSize: 12, color: '#f87171', margin: '4px 0 0' }}>{tx('man_nest_unplaced')}: {plan.unplaced.join(', ')}</p>}
       </div>
+      {plan.placements.length > 0 && (
+        <div style={card}>
+          <Table
+            head={[tx('man_sheet'), tx('man_name'), 'X', 'Y', tx('man_rotated'), tx('nest_banding')]}
+            rows={plan.placements.map((placement) => [
+              String(placement.sheet + 1), placement.name,
+              placement.x.toFixed(1), placement.y.toFixed(1),
+              placement.rotated ? '90°' : '—', placement.banding || '—',
+            ])}
+          />
+        </div>
+      )}
+      {plan.sheets.some((entry) => entry.offcuts.length) && (
+        <div style={card}>
+          <Table
+            head={[tx('man_sheet'), tx('nest_offcuts'), tx('man_size')]}
+            rows={plan.sheets.flatMap((entry) => entry.offcuts.map((offcut) => [
+              `#${entry.index + 1}`, `${offcut.x} / ${offcut.y}`, `${offcut.width} × ${offcut.depth}`,
+            ]))}
+          />
+        </div>
+      )}
       <Row>
-        <span style={{ fontSize: 12 }}>{tx('man_nest_sheets')}: {result.sheets.length} · {tx('man_nest_util')}: {(result.utilisation * 100).toFixed(1)} %</span>
-        {result.unplaced.length > 0 && <span style={{ fontSize: 12, color: '#f87171' }}>{tx('man_nest_unplaced')}: {result.unplaced.join(', ')}</span>}
+        <button style={button} onClick={() => {
+          exportFile({ data: nestProDxf(plan, config), encoding: 'utf8', suggestedName: 'nesting.dxf', title: 'DXF' }, 'file', { name: 'nesting.dxf' })
+          onToast(tx('man_done'))
+        }}>{tx('man_export_dxf')}</button>
+        <button style={button} onClick={() => {
+          exportFile({ data: nestProSvg(plan, config), encoding: 'utf8', suggestedName: 'nesting.svg', title: 'SVG' }, 'file', { name: 'nesting.svg' })
+        }}>{tx('man_export_svg')}</button>
+        <button style={button} onClick={() => {
+          exportFile({ data: cutListCsv(plan, config), encoding: 'utf8', suggestedName: 'cut-list.csv', title: tx('nest_cut_list') }, 'file', { name: 'cut-list.csv' })
+          onToast(tx('man_done'))
+        }}>{tx('nest_cut_list')}</button>
       </Row>
-      <Row>
-        <button
-          style={button}
-          onClick={() => {
-            exportFile({ data: nestToDxf(result, options), encoding: 'utf8', suggestedName: 'nesting.dxf', title: 'DXF' }, 'file', { name: 'nesting.dxf' })
-            onToast(tx('man_done'))
-          }}
-        >{tx('man_export_dxf')}</button>
-        <button
-          style={button}
-          onClick={() => {
-            exportFile({ data: nestToSvg(result, options), encoding: 'utf8', suggestedName: 'nesting.svg', title: 'SVG' }, 'file', { name: 'nesting.svg' })
-          }}
-        >{tx('man_export_svg')}</button>
-      </Row>
-      <div style={{ background: '#0b1220', borderRadius: 7, padding: 6 }} dangerouslySetInnerHTML={{ __html: nestToSvg(result, options) }} />
+      <div style={{ background: '#0b1220', borderRadius: 7, padding: 6 }} dangerouslySetInnerHTML={{ __html: nestProSvg(plan, config) }} />
     </div>
   )
 }
