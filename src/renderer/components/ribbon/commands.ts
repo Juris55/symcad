@@ -236,6 +236,25 @@ export const TAB_GROUPS: Record<RibbonTab, RibbonGroupDef[]> = {
         e('pickPlane', 'pickPlane', 'Sketch plane', Hand, 'view'),
       ],
     },
+    {
+      caption: 'advancedGroup',
+      entries: [
+        w('step', 'exportStep', 'STEP export', Upload, 'file'),
+        w('iges', 'exportIges', 'IGES export', Import, 'file'),
+        w('drawing', 'technicalDrawing', 'Technical drawing', LayoutGrid, 'file'),
+        w('fea', 'feaAnalysis', 'FEA analysis', Compass, 'inspect'),
+        w('fastener', 'standardParts', 'Standard parts', Cuboid, 'assembly'),
+        w('fits', 'fitsTolerances', 'Fits and tolerances', Ruler, 'inspect'),
+        w('script', 'scripting', 'Scripting', QrCode, 'file'),
+        w('advanced', 'advancedTools', 'Advanced tools', Box, 'file'),
+      ],
+    },
+    {
+      caption: 'manufacturingGroup',
+      entries: [
+        w('advanced', 'manufacturing', 'Manufacturing', Box, 'file'),
+      ],
+    },
   ],
   inspect: [
     {

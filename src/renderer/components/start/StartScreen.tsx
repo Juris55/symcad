@@ -197,7 +197,7 @@ export default function StartScreen(props: StartScreenActions) {
           <button type="button" className="start-card" data-action="card-import" onClick={props.onImport}>
             <span className="start-card-icon"><Box size={22} /></span>
             <strong>{t('start.import', { defaultValue: 'Importēt STL un citus failus' })}</strong>
-            <span className="start-card-note">STL · OBJ · PLY · GLB · 3MF</span>
+            <span className="start-card-note">STL · OBJ · PLY · GLB · 3MF · STEP · IGES</span>
           </button>
         </div>
 

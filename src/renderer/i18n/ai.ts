@@ -355,4 +355,90 @@ const kk: AiDict = {
   failedToast: "ҚИ сұранысы {{seconds}} с кейін сәтсіз аяқталды: {{error}}",
 }
 
-export const aiResources: Record<SupportedLanguage, AiDict> = { lv, ru, en, de, uk, lt, et, kk }
+const baseAiResources: Record<SupportedLanguage, AiDict> = { lv, ru, en, de, uk, lt, et, kk }
+
+/**
+ * Keys used by the AI dialog result and by the geometry warnings. They live
+ * here so the large language blocks above stay readable; every language is
+ * required, exactly like the blocks.
+ */
+const aiExtras: Record<SupportedLanguage, AiDict> = {
+  lv: {
+    result: 'AI rezultāts', feature: 'Funkcija', notes: 'Piezīmes',
+    warnHoleFit: 'Caurums bija pārāk liels detaļai un tika samazināts.',
+    warnHoleDropped: 'Daži caurumi neietilpa un tika izlaisti.',
+    warnKeptDepth: 'Izmērs “dziļums” netika atrasts; saglabāta iepriekšējā vērtība.',
+    warnKeptHeight: 'Izmērs “augstums” netika atrasts; saglabāta iepriekšējā vērtība.',
+    warnKeptHoleDiameter: 'Izmērs “cauruma diametrs” netika atrasts; saglabāta iepriekšējā vērtība.',
+    warnKeptHoleSpacing: 'Izmērs “caurumu attālums” netika atrasts; saglabāta iepriekšējā vērtība.',
+  },
+  ru: {
+    result: 'Результат ИИ', feature: 'Элемент', notes: 'Заметки',
+    warnHoleFit: 'Отверстие было слишком большим для детали и было уменьшено.',
+    warnHoleDropped: 'Часть отверстий не поместилась и была пропущена.',
+    warnKeptDepth: 'Размер «глубина» не найден; сохранено прежнее значение.',
+    warnKeptHeight: 'Размер «высота» не найден; сохранено прежнее значение.',
+    warnKeptHoleDiameter: 'Размер «диаметр отверстия» не найден; сохранено прежнее значение.',
+    warnKeptHoleSpacing: 'Размер «расстояние между отверстиями» не найден; сохранено прежнее значение.',
+  },
+  en: {
+    result: 'AI result', feature: 'Feature', notes: 'Notes',
+    warnHoleFit: 'The hole was too large for the part and was reduced.',
+    warnHoleDropped: 'Some holes did not fit and were dropped.',
+    warnKeptDepth: 'Dimension “depth” was not found; the previous value was kept.',
+    warnKeptHeight: 'Dimension “height” was not found; the previous value was kept.',
+    warnKeptHoleDiameter: 'Dimension “hole diameter” was not found; the previous value was kept.',
+    warnKeptHoleSpacing: 'Dimension “hole spacing” was not found; the previous value was kept.',
+  },
+  de: {
+    result: 'KI-Ergebnis', feature: 'Merkmal', notes: 'Notizen',
+    warnHoleFit: 'Die Bohrung war zu groß für das Teil und wurde verkleinert.',
+    warnHoleDropped: 'Einige Bohrungen passten nicht und wurden verworfen.',
+    warnKeptDepth: 'Maß „Tiefe“ nicht gefunden; vorheriger Wert bleibt.',
+    warnKeptHeight: 'Maß „Höhe“ nicht gefunden; vorheriger Wert bleibt.',
+    warnKeptHoleDiameter: 'Maß „Lochdurchmesser“ nicht gefunden; vorheriger Wert bleibt.',
+    warnKeptHoleSpacing: 'Maß „Lochabstand“ nicht gefunden; vorheriger Wert bleibt.',
+  },
+  uk: {
+    result: 'Результат ШІ', feature: 'Елемент', notes: 'Нотатки',
+    warnHoleFit: 'Отвір був завеликий для деталі та був зменшений.',
+    warnHoleDropped: 'Деякі отвори не вмістилися й були пропущені.',
+    warnKeptDepth: 'Розмір «глибина» не знайдено; збережено попереднє значення.',
+    warnKeptHeight: 'Розмір «висота» не знайдено; збережено попереднє значення.',
+    warnKeptHoleDiameter: 'Розмір «діаметр отвору» не знайдено; збережено попереднє значення.',
+    warnKeptHoleSpacing: 'Розмір «відстань між отворами» не знайдено; збережено попереднє значення.',
+  },
+  lt: {
+    result: 'DI rezultatas', feature: 'Elementas', notes: 'Pastabos',
+    warnHoleFit: 'Skylė buvo per didelė detalei ir buvo sumažinta.',
+    warnHoleDropped: 'Kai kurios skylės netilpo ir buvo praleistos.',
+    warnKeptDepth: 'Matmuo „gylis“ nerastas; palikta ankstesnė reikšmė.',
+    warnKeptHeight: 'Matmuo „aukštis“ nerastas; palikta ankstesnė reikšmė.',
+    warnKeptHoleDiameter: 'Matmuo „skylės skersmuo“ nerastas; palikta ankstesnė reikšmė.',
+    warnKeptHoleSpacing: 'Matmuo „atstumas tarp skylių“ nerastas; palikta ankstesnė reikšmė.',
+  },
+  et: {
+    result: 'AI tulemus', feature: 'Funktsioon', notes: 'Märkmed',
+    warnHoleFit: 'Ava oli detaili jaoks liiga suur ja seda vähendati.',
+    warnHoleDropped: 'Osa avasid ei mahtunud ja jäeti välja.',
+    warnKeptDepth: 'Mõõt „sügavus“ ei leitud; jäi eelmine väärtus.',
+    warnKeptHeight: 'Mõõt „kõrgus“ ei leitud; jäi eelmine väärtus.',
+    warnKeptHoleDiameter: 'Mõõt „ava läbimõõt“ ei leitud; jäi eelmine väärtus.',
+    warnKeptHoleSpacing: 'Mõõt „avade vahe“ ei leitud; jäi eelmine väärtus.',
+  },
+  kk: {
+    result: 'AI нәтижесі', feature: 'Элемент', notes: 'Ескертпелер',
+    warnHoleFit: 'Тесік бөлшек үшін тым үлкен болды және кішірейтілді.',
+    warnHoleDropped: 'Кейбір тесіктер сыймады және өткізіліп жіберілді.',
+    warnKeptDepth: '«Тереңдігі» өлшемі табылмады; алдыңғы мән қалды.',
+    warnKeptHeight: '«Биіктігі» өлшемі табылмады; алдыңғы мән қалды.',
+    warnKeptHoleDiameter: '«Тесік диаметрі» өлшемі табылмады; алдыңғы мән қалды.',
+    warnKeptHoleSpacing: '«Тесіктер аралығы» өлшемі табылмады; алдыңғы мән қалды.',
+  },
+}
+
+export const aiResources: Record<SupportedLanguage, AiDict> = (Object.keys(baseAiResources) as SupportedLanguage[])
+  .reduce((catalog, language) => {
+    catalog[language] = { ...baseAiResources[language], ...aiExtras[language] }
+    return catalog
+  }, {} as Record<SupportedLanguage, AiDict>)

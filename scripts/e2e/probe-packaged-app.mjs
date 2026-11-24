@@ -16,7 +16,7 @@ try {
   const version = await client.evaluate("window.symcad.getAppVersion()")
   const title = await client.evaluate("document.title")
   log('packaged app', JSON.stringify({ ready, version, title }))
-  if (version !== '0.13.72') throw new Error(`unexpected version ${version}`)
+  if (version !== '0.13.73') throw new Error(`unexpected version ${version}`)
   if (Number(ready) < 200) throw new Error('renderer did not paint')
   child.kill()
   process.exit(0)

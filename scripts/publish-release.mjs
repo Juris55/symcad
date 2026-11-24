@@ -1,5 +1,5 @@
 ﻿/**
- * Publishes SymCad 0.13.72 to https://github.com/Juris55/symcad-downloads/releases
+ * Publishes SymCad 0.13.73 to https://github.com/Juris55/symcad-downloads/releases
  *
  *   node scripts/publish-release.mjs
  *
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REPO = 'Juris55/symcad-downloads'
-const VERSION = '0.13.72'
+const VERSION = '0.13.73'
 const TAG = `v${VERSION}`
 
 const token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || readTokenFile()).trim()

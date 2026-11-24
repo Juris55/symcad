@@ -57,6 +57,7 @@ const ICON_COMMAND_LIST = [
   'interference', 'ai', 'recognise', 'sheet',
   'viewFront', 'viewBack', 'viewLeft', 'viewRight', 'viewTop', 'viewBottom',
   'viewIso', 'viewCube', 'dxf', 'light', 'dark', 'language', 'pan',
+  'step', 'iges', 'drawing', 'fea', 'fastener', 'fits', 'script', 'advanced',
 ] as const
 
 /** All icon command ids in one place for runtime scanning and pack validation. */

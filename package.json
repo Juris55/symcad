@@ -1,6 +1,6 @@
 {
   "name": "symcad",
-  "version": "0.13.72",
+  "version": "0.13.73",
   "private": true,
   "description": "A local, extensible CAD workspace with AI-assisted design tools.",
   "homepage": "https://symcad.id.lv",
@@ -15,6 +15,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "npm run build && node scripts/e2e/run.mjs",
+    "test:manufacturing": "npm run build && node scripts/e2e/manufacturing-check.mjs",
+    "test:export-dialog": "npm run build && node scripts/e2e/export-dialog-check.mjs",
     "test:e2e:fast": "node scripts/e2e/run.mjs",
     "test:stability": "node scripts/e2e/run-stability.mjs",
     "test:soak": "node scripts/e2e/probe-soak-30min.mjs 9960 30",

@@ -1,10 +1,10 @@
 /**
  * End-to-end proof that an automatic update survives a restart.
  *
- * A copy of the built 0.13.72 app is installed into .tmp/update-persist/install.
+ * A copy of the built 0.13.73 app is installed into .tmp/update-persist/install.
  * A local feed offers "0.13.73" as a ZIP that contains the same app plus a
  * marker file. The app downloads it, installs it, the helper replaces the
- * install folder, and a fresh start must still be 0.13.72 with the marker on
+ * install folder, and a fresh start must still be 0.13.73 with the marker on
  * disk. If the old temporary-relaunch bug came back, the marker would be
  * missing and the folder would still be the old copy.
  *
@@ -112,7 +112,7 @@ try {
   const client = await connect(debugPort)
   const version = await client.evaluate('window.symcad.getAppVersion()')
   log('before update version', version)
-  if (version !== '0.13.72') throw new Error(`unexpected starting version ${version}`)
+  if (version !== '0.13.73') throw new Error(`unexpected starting version ${version}`)
 
   const deadline = Date.now() + 4 * 60 * 1000
   let state = null
@@ -166,7 +166,7 @@ try {
   await sleep(500)
   killInstallProcesses()
 
-  const ok = after === '0.13.72' && markerText.includes('install folder')
+  const ok = after === '0.13.73' && markerText.includes('install folder')
   console.log('')
   console.log(ok ? 'PASS: the new version and its files stayed on disk after restart' : 'FAIL: the update did not persist')
   console.log(JSON.stringify({ before: version, after, markerText, asar }, null, 1))
