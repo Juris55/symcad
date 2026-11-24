@@ -33,7 +33,8 @@
     "build:win:installer": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --win nsis --publish never && node scripts/fix-windows-integrity.mjs",
     "build:linux": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --linux --publish never",
     "build:mac": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac --publish never",
-    "build:mac:both": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac dmg zip --x64 --arm64 --publish never"
+    "build:mac:both": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac dmg zip --x64 --arm64 --publish never",
+    "test:manufacturing-pro": "node scripts/e2e/manufacturing-pro-check.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",
@@ -146,4 +147,3 @@
     ]
   }
 }
-

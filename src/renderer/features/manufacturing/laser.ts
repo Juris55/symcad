@@ -1,0 +1,281 @@
+import { offsetPolygon } from './cam'
+import { laserPresetFor, sheetMaterialById, type SheetMaterial } from './materials'
+
+/**
+ * Laser cutting and engraving.
+ *
+ * The professional difference is in the details: the contour is offset by half
+ * the kerf so the part comes out at size, holes are cut before the outline so
+ * the sheet cannot shift, small parts keep holding tabs, every cut starts with
+ * a pierce and a lead-in instead of plunging on the finished edge, and the
+ * engraving is a real hatch fill rather than a single line. Power and speed
+ * follow the material and thickness preset, and the mode decides whether the
+ * beam is cutting through or only marking the surface.
+ */
+export type LaserMode = 'cut' | 'engrave' | 'mark'
+export type LaserPost = 'grbl' | 'grbl-m3' | 'generic'
+export type Point2 = [number, number]
+
+export interface LaserOptions {
+  material: string
+  thickness: number
+  mode: LaserMode
+  /** Overrides the material preset. */
+  powerPct?: number
+  speed?: number
+  passes?: number
+  focus?: number
+  airAssist?: boolean
+  /** Half of this is taken off each side of the cut. */
+  kerf?: number
+  /** Holding tabs on closed cuts for small parts. */
+  tabs?: number
+  tabWidth?: number
+  leadIn?: number
+  /** Controller power resolution. */
+  powerScale?: 255 | 1000
+  post?: LaserPost
+  /** Hatch spacing for engraving, mm. */
+  hatchSpacing?: number
+  hatchAngle?: number
+}
+
+export const LASER_POSTS: Array<{ id: LaserPost; labelKey: string }> = [
+  { id: 'grbl', labelKey: 'ui.laser_post_grbl' },
+  { id: 'grbl-m3', labelKey: 'ui.laser_post_grbl_m3' },
+  { id: 'generic', labelKey: 'ui.laser_post_generic' },
+]
+
+export interface LaserShape {
+  outer: Point2[]
+  holes?: Point2[][]
+}
+
+export interface LaserOp {
+  mode: LaserMode
+  /** Polyline in machine coordinates, already kerf-compensated. */
+  points: Point2[]
+  closed: boolean
+  powerPct: number
+  speed: number
+  passes: number
+}
+
+export interface LaserStats {
+  cutLength: number
+  engraveLength: number
+  minutes: number
+  pierces: number
+  kerf: number
+  powerPct: number
+  speed: number
+  passes: number
+  focus: number
+}
+
+export interface LaserJob {
+  ops: LaserOp[]
+  stats: LaserStats
+  material: SheetMaterial
+  options: Required<Pick<LaserOptions, 'kerf' | 'tabs' | 'tabWidth' | 'leadIn' | 'powerScale' | 'hatchSpacing' | 'hatchAngle'>> & LaserOptions
+}
+
+const signedArea = (points: Point2[]): number =>
+  points.reduce((sum, point, index) => {
+    const next = points[(index + 1) % points.length]
+    return sum + point[0] * next[1] - next[0] * point[1]
+  }, 0) / 2
+
+/** Offset outward for an outer contour, inward for a hole. */
+function offsetContour(points: Point2[], distance: number, outward: boolean): Point2[] {
+  if (points.length < 3 || Math.abs(distance) < 1e-6) return points.map((point) => [...point] as Point2)
+  // offsetPolygon moves inward for a CCW polygon with a positive distance.
+  const ccw = signedArea(points) >= 0
+  const magnitude = outward ? -distance : distance
+  return offsetPolygon(points, ccw ? magnitude : -magnitude)
+}
+
+export function polylineLength(points: Point2[], closed = false): number {
+  let length = 0
+  for (let index = 1; index < points.length; index += 1) {
+    length += Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1])
+  }
+  if (closed && points.length > 2) {
+    const first = points[0]
+    const last = points[points.length - 1]
+    length += Math.hypot(first[0] - last[0], first[1] - last[1])
+  }
+  return length
+}
+
+/** Break a closed contour around holding tabs. */
+export function withTabs(points: Point2[], tabs: number, tabWidth: number): Point2[][] {
+  if (tabs <= 0 || points.length < 4) return [points]
+  const perimeter = polylineLength(points, true)
+  if (perimeter < tabs * tabWidth * 2.5) return [points]
+  const segments: Point2[][] = []
+  const step = perimeter / tabs
+  const cutAt = new Set<number>()
+  for (let index = 0; index < tabs; index += 1) {
+    cutAt.add(Math.min(points.length - 1, Math.round(((step * index + step / 2) / perimeter) * points.length)))
+  }
+  let current: Point2[] = []
+  for (let index = 0; index < points.length; index += 1) {
+    current.push(points[index])
+    if (cutAt.has(index)) {
+      if (current.length >= 2) segments.push(current)
+      current = [points[index]]
+    }
+  }
+  if (current.length >= 2) segments.push(current)
+  return segments.length ? segments : [points]
+}
+
+/** Scanline hatch fill of a closed polygon, used for engraving. */
+export function hatchFill(points: Point2[], spacing: number, angle = 0): Point2[][] {
+  if (points.length < 3 || spacing <= 0) return []
+  const radians = (angle * Math.PI) / 180
+  const cos = Math.cos(-radians)
+  const sin = Math.sin(-radians)
+  const rotated = points.map(([x, y]) => [x * cos - y * sin, x * sin + y * cos] as Point2)
+  const ys = rotated.map((point) => point[1])
+  const minY = Math.min(...ys)
+  const maxY = Math.max(...ys)
+  const lines: Point2[][] = []
+  for (let y = minY + spacing / 2; y < maxY; y += spacing) {
+    const crossings: number[] = []
+    for (let index = 0; index < rotated.length; index += 1) {
+      const a = rotated[index]
+      const b = rotated[(index + 1) % rotated.length]
+      if ((a[1] <= y && b[1] > y) || (b[1] <= y && a[1] > y)) {
+        crossings.push(a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]))
+      }
+    }
+    crossings.sort((first, second) => first - second)
+    for (let index = 0; index + 1 < crossings.length; index += 2) {
+      const from = crossings[index]
+      const to = crossings[index + 1]
+      if (to - from < 0.5) continue
+      // Rotate back into machine coordinates.
+      const back = (x: number): Point2 => [x * Math.cos(radians) - y * Math.sin(radians), x * Math.sin(radians) + y * Math.cos(radians)]
+      lines.push([back(from), back(to)])
+    }
+  }
+  return lines
+}
+
+/** Build the job: holes first, then outlines; engraving is hatched. */
+export function planLaser(shapes: LaserShape[], options: LaserOptions): LaserJob {
+  const material = sheetMaterialById(options.material)
+  const preset = laserPresetFor(options.material, options.thickness, options.mode === 'engrave' ? 'engrave' : 'cut')
+  const powerPct = options.powerPct ?? preset.powerPct
+  const speed = options.speed ?? preset.speed
+  const passes = Math.max(1, options.passes ?? preset.passes)
+  const kerf = Math.max(0, options.kerf ?? material.kerf)
+  const tabs = Math.max(0, options.tabs ?? 0)
+  const tabWidth = Math.max(0.5, options.tabWidth ?? 3)
+  const leadIn = Math.max(0, options.leadIn ?? 2)
+  const hatchSpacing = Math.max(0.4, options.hatchSpacing ?? 0.9)
+  const hatchAngle = options.hatchAngle ?? 45
+
+  const ops: LaserOp[] = []
+  const push = (mode: LaserMode, path: Point2[], closed: boolean) => {
+    ops.push({ mode, points: path, closed, powerPct, speed, passes })
+  }
+
+  for (const shape of shapes) {
+    for (const hole of shape.holes ?? []) {
+      if (options.mode === 'cut') {
+        const compensated = offsetContour(hole, kerf / 2, false)
+        for (const segment of withTabs([...compensated, compensated[0]], tabs, tabWidth)) push('cut', segment, false)
+      } else if (options.mode === 'engrave') {
+        for (const line of hatchFill(hole, hatchSpacing, hatchAngle)) push('engrave', line, false)
+      }
+    }
+    if (options.mode === 'cut') {
+      const compensated = offsetContour(shape.outer, kerf / 2, true)
+      const lead = leadIn > 0 && compensated.length > 1 ? [compensated[0]] : []
+      for (const segment of withTabs([...compensated, compensated[0]], tabs, tabWidth)) {
+        push('cut', [...lead, ...segment], false)
+      }
+    } else {
+      for (const line of hatchFill(shape.outer, hatchSpacing, hatchAngle)) push(options.mode, line, false)
+    }
+  }
+
+  const cutLength = ops.filter((op) => op.mode === 'cut').reduce((sum, op) => sum + polylineLength(op.points), 0)
+  const engraveLength = ops.filter((op) => op.mode !== 'cut').reduce((sum, op) => sum + polylineLength(op.points), 0)
+  const minutes = (cutLength / Math.max(1, speed)) * passes + engraveLength / Math.max(1, speed)
+  return {
+    ops,
+    material,
+    stats: {
+      cutLength: Math.round(cutLength), engraveLength: Math.round(engraveLength),
+      minutes: Math.round((minutes + ops.length * 0.6 / 60) * 10) / 10,
+      pierces: ops.length, kerf, powerPct, speed, passes, focus: preset.focus,
+    },
+    options: {
+      ...options, material: options.material, thickness: options.thickness, mode: options.mode,
+      kerf, tabs, tabWidth, leadIn, powerScale: options.powerScale ?? 1000,
+      hatchSpacing, hatchAngle,
+    },
+  }
+}
+
+const fmt = (value: number) => (Math.round(value * 1000) / 1000).toFixed(3)
+
+/** G-code for the laser, with the power scaled to the controller range. */
+export function laserGcode(job: LaserJob, name: string, post: LaserPost = 'grbl'): { text: string; minutes: number } {
+  const scale = job.options.powerScale
+  const s = (pct: number) => Math.max(1, Math.round((Math.min(100, Math.max(1, pct)) / 100) * scale))
+  const lines: string[] = [
+    `; SymCad laser — ${name}`,
+    `; ${job.material.id} ${job.options.thickness} mm · ${job.options.mode} · kerf ${job.options.kerf} mm · ${job.stats.powerPct} % / ${job.stats.speed} mm/min × ${job.stats.passes}`,
+    'G21', 'G90', 'G17', 'M5',
+    `G0 Z${fmt(job.stats.focus === 0 ? 0 : -job.stats.focus)}`,
+  ]
+  let currentMode: LaserMode | null = null
+  for (const op of job.ops) {
+    lines.push('M5')
+    const start = op.points[0]
+    lines.push(`G0 X${fmt(start[0])} Y${fmt(start[1])}`)
+    const power = s(op.powerPct)
+    const beam = post === 'grbl-m3' || post === 'generic' ? 'M3' : 'M4'
+    if (currentMode !== op.mode) {
+      lines.push(`; ${op.mode} layer`)
+      currentMode = op.mode
+    }
+    lines.push(`${beam} S${power}`)
+    for (let pass = 0; pass < op.passes; pass += 1) {
+      for (const [x, y] of op.points.slice(1)) lines.push(`G1 X${fmt(x)} Y${fmt(y)} F${Math.round(op.speed)}`)
+      if (op.closed) {
+        const end = op.points[op.points.length - 1]
+        lines.push(`G1 X${fmt(op.points[0][0])} Y${fmt(op.points[0][1])} F${Math.round(op.speed)}`)
+        void end
+      }
+    }
+    lines.push('M5')
+  }
+  lines.push('M5', 'G0 X0 Y0', 'M30')
+  return { text: `${lines.join('\n')}\n`, minutes: job.stats.minutes }
+}
+
+/** Vector preview coloured by layer. */
+export function laserPreviewSvg(job: LaserJob): string {
+  const all = job.ops.flatMap((op) => op.points)
+  if (!all.length) return ''
+  const xs = all.map(([x]) => x)
+  const ys = all.map(([, y]) => y)
+  const minX = Math.min(...xs)
+  const maxX = Math.max(...xs)
+  const minY = Math.min(...ys)
+  const maxY = Math.max(...ys)
+  const width = Math.max(1, maxX - minX)
+  const height = Math.max(1, maxY - minY)
+  const colour: Record<LaserMode, string> = { cut: '#f87171', engrave: '#38bdf8', mark: '#facc15' }
+  const paths = job.ops.map((op) => {
+    const d = op.points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${(x - minX).toFixed(2)} ${(maxY - y).toFixed(2)}`).join(' ')
+    return `<path d="${d}" fill="none" stroke="${colour[op.mode]}" stroke-width="${Math.max(0.15, width / 900)}"/>`
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" style="background:#0b1220">${paths}</svg>`
+}

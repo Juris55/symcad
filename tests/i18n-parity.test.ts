@@ -7,6 +7,7 @@ import * as advancedTools from '../src/renderer/i18n/advancedTools'
 import * as commands from '../src/renderer/i18n/commands'
 import * as library from '../src/renderer/i18n/library'
 import * as manufacturing from '../src/renderer/i18n/manufacturing'
+import * as manufacturing2 from '../src/renderer/i18n/manufacturing2'
 import * as materials from '../src/renderer/i18n/materials'
 import * as params from '../src/renderer/i18n/params'
 import * as parts from '../src/renderer/i18n/parts'
@@ -31,7 +32,7 @@ const BASE = 'lv'
 
 const modules: Record<string, Record<string, unknown>> = {
   advancedCommands, advancedCore, advancedEngineering, advancedTools,
-  ai, commands, library, manufacturing, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
+  ai, commands, library, manufacturing, manufacturing2, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
 }
 
 type Dict = Record<string, string>

@@ -23,6 +23,7 @@ import { advancedCoreResources } from './advancedCore'
 import { advancedEngineeringResources } from './advancedEngineering'
 import { advancedToolsResources } from './advancedTools'
 import { manufacturingResources } from './manufacturing'
+import { manufacturing2Resources } from './manufacturing2'
 import { advancedCommandResources } from './advancedCommands'
 
 const supported = Object.keys(resources) as SupportedLanguage[]
@@ -63,6 +64,7 @@ for (const language of supported) {
         ...(advancedEngineeringResources[language] ?? advancedEngineeringResources.en),
         ...(advancedToolsResources[language] ?? advancedToolsResources.en),
         ...(manufacturingResources[language] ?? manufacturingResources.en),
+        ...(manufacturing2Resources[language] ?? manufacturing2Resources.en),
       },
       start: startResources[language] ?? startResources.en,
       ai: aiResources[language] ?? aiResources.en,
