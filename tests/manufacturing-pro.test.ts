@@ -59,7 +59,7 @@ describe('tool library and tool changes', () => {
 })
 
 describe('furniture joinery', () => {
-  const part = { width: 700, depth: 400, thickness: 18, material: 'mdf' }
+  const part = { width: 700, height: 400, thickness: 18, material: 'mdf' }
 
   it('expands a hinge cup into the cup and its two screws', () => {
     const ops = allFeatureOps([{ id: 'cup', kind: 'hingeCup', x: 22, y: 100 }], part)

@@ -216,6 +216,14 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       actions.openManufacturing('brep')
       return
     }
+    if (entry.key === 'manufacturingProject') {
+      actions.openManufacturing('project')
+      return
+    }
+    if (entry.key === 'manufacturingLabels') {
+      actions.openManufacturing('labels')
+      return
+    }
     switch (entry.key) {
       case 'dimLinear': actions.startMeasure('distance'); break
       case 'dimAngle': actions.startMeasure('angle'); break

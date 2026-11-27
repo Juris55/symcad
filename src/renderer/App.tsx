@@ -1,4 +1,4 @@
-﻿import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LANGUAGES } from './i18n/languages'
 import {
@@ -3931,10 +3931,23 @@ export default function App() {
     setManufacturingOpen(true)
   }
 
-  const addGeometryToScene = (name: string, geometry: BufferGeometry) => {
-    const mesh = createImportedMesh(name, geometry)
+  const addGeometryToScene = (
+    name: string,
+    geometry: BufferGeometry,
+    appearance?: { color?: string; material?: string },
+    placement?: { keepPlacement?: boolean },
+  ): string => {
+    const mesh = createImportedMesh(name, geometry, placement)
+    if (appearance) {
+      if (appearance.color) mesh.color = appearance.color
+      if (appearance.material) mesh.material = appearance.material
+    }
     addMesh(mesh)
     setSelection({ kind: 'mesh', id: mesh.id })
+    // Frame the new body: a machined panel or an imported exchange body must be
+    // visible immediately, not hidden behind the previous camera.
+    requestView('fit')
+    return mesh.id
   }
 
   const applyFeatureOperations = (meshId: string, ops: FeatureOp[]) => {
@@ -4073,6 +4086,8 @@ export default function App() {
     { id: 'advanced-tools', label: t('app.advancedTools'), group: t('ui.palette_group_tools'), keywords: `${translatedAliases('app.advancedTools')} step iges fea fits drawing kinematics surfacing script history`, run: () => openAdvanced() },
     { id: 'manufacturing', label: t('ui.man_title'), group: t('ui.palette_group_tools'), keywords: `manufacturing cam nesting dxf laser flat mates bom cost brep repair gcode`, run: () => openManufacturing() },
     { id: 'manufacturing-cam', label: t('ui.man_tab_cam'), group: t('ui.palette_group_tools'), keywords: `cam gcode toolpath frēzēšana milling contour`, run: () => openManufacturing('cam') },
+    { id: 'manufacturing-project', label: t('ui.man_tab_project'), group: t('ui.palette_group_tools'), keywords: `furniture cabinet table wardrobe chest kitchen shelf project mēbeles skapis galds kumode virtuve plaukts`, run: () => openManufacturing('project') },
+    { id: 'manufacturing-labels', label: t('ui.man_tab_labels'), group: t('ui.palette_group_tools'), keywords: `label sticker qr abs edge banding uzlīme etiķete maliņa`, run: () => openManufacturing('labels') },
     { id: 'manufacturing-nesting', label: t('ui.man_tab_nesting'), group: t('ui.palette_group_tools'), keywords: `nesting laser cut dxf loksne sheet layout`, run: () => openManufacturing('nesting') },
     { id: 'manufacturing-flat', label: t('ui.man_tab_sheet'), group: t('ui.palette_group_tools'), keywords: `sheet metal flat pattern k-factor bend allowance išklotne`, run: () => openManufacturing('sheet') },
     { id: 'manufacturing-tolerance', label: t('ui.man_tab_tolerance'), group: t('ui.palette_group_tools'), keywords: `tolerance stack up worst case rss pielaides`, run: () => openManufacturing('tolerance') },
@@ -5160,6 +5175,7 @@ export default function App() {
           initialTab={manufacturingTab ?? undefined}
           onClose={() => setManufacturingOpen(false)}
           onAddGeometry={addGeometryToScene}
+          onRemoveGeometry={(id) => removeMesh(id)}
           onPose={applyMotionPoses}
           onExport={(request) => void window.symcad.exportFile(request)}
           onToast={setToast}

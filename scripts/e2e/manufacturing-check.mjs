@@ -175,10 +175,10 @@ const main = async () => {
     // 4. Flat pattern + DXF.
     await openTab(client, 'sheet')
     const flat = await dialogText(client)
-    record('Išklotne: garums un liekumi', /Išklotnes garums\s+[\d.]+ mm/.test(flat) && /Liekumi\s+2/.test(flat), (flat.match(/Išklotnes garums\s+[\d.]+ mm/) || [''])[0])
+    record('Izvērsums: garums un liekumi', /Izvērsuma garums\s+[\d.]+ mm/.test(flat) && /Liekumi\s+2/.test(flat), (flat.match(/Izvērsuma garums\s+[\d.]+ mm/) || [''])[0])
     await clickText(client, '[role="dialog"] button', 'Eksportēt DXF')
     const flatDxf = await waitExport('.dxf', 'flat-pattern')
-    record('Išklotne: DXF ar BEND slāni', flatDxf.contents.includes('BEND') && flatDxf.contents.includes('CUT'), flatDxf.file.split(/[\\/]/).at(-1))
+    record('Izvērsums: DXF ar BEND slāni', flatDxf.contents.includes('BEND') && flatDxf.contents.includes('CUT'), flatDxf.file.split(/[\\/]/).at(-1))
 
     // 5. Mates solver.
     await openTab(client, 'mates')

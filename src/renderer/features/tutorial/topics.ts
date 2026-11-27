@@ -1,10 +1,13 @@
 /** The in-app manual: every ribbon area and workflow, illustrated with screenshots. */
-export type TutorialGroup = 'start' | 'design' | 'solid' | 'sheet' | 'patterns' | 'library' | 'files' | 'inspect' | 'settings'
+export type TutorialGroup = 'start' | 'design' | 'solid' | 'sheet' | 'patterns' | 'library' | 'files' | 'inspect' | 'manufacturing' | 'settings'
 export type TutorialKind =
   | 'start' | 'create' | 'sketch' | 'feature' | 'pattern' | 'boolean' | 'thread'
   | 'gear' | 'pulley' | 'drawing' | 'tree' | 'import' | 'export' | 'library'
   | 'settings' | 'view' | 'ai' | 'shortcut' | 'sheet' | 'sheetFlat' | 'sheetApps' | 'assembly'
   | 'measure' | 'inspect' | 'search' | 'first' | 'hinge' | 'holeMark' | 'holeRemove' | 'holeShapes'
+  | 'mfgOverview' | 'mfgFlow' | 'mfgParts' | 'mfgSides' | 'mfgDoors' | 'mfgShelves' | 'mfgHeight'
+  | 'mfgJoinery' | 'mfgSim' | 'mfgGate' | 'mfgLaser' | 'mfgNesting' | 'mfgSettings' | 'mfgExtended'
+  | 'mfgProjects' | 'mfgSplit' | 'mfgLabels' | 'mfgQr' | 'mfgEdit' | 'mfgHardware'
 
 export interface TutorialTopic {
   id: string
@@ -18,7 +21,7 @@ export interface TutorialTopic {
   detailKey?: string
 }
 
-export const TUTORIAL_GROUPS: TutorialGroup[] = ['start', 'design', 'solid', 'sheet', 'patterns', 'library', 'files', 'inspect', 'settings']
+export const TUTORIAL_GROUPS: TutorialGroup[] = ['start', 'design', 'solid', 'sheet', 'patterns', 'library', 'files', 'inspect', 'manufacturing', 'settings']
 
 export const TUTORIAL_TOPICS: TutorialTopic[] = [
   { id: 'first-steps', group: 'start', titleKey: 'start.tutorial', kind: 'first', image: 'start.png' },
@@ -99,6 +102,28 @@ export const TUTORIAL_TOPICS: TutorialTopic[] = [
   { id: 'explode', group: 'inspect', titleKey: 'app.explodeView', kind: 'inspect', tab: 'app.inspect', commandKey: 'app.explodeView', image: 'assembly-bolt-nut.png' },
   { id: 'search', group: 'inspect', titleKey: 'ui.palette_title', kind: 'search', image: 'search.png' },
 
+  // Production: furniture parts, CNC simulation and the extended tools.
+  { id: 'mfg-overview', group: 'manufacturing', titleKey: 'tutorial.t_mfg_overview', kind: 'mfgOverview', image: 'mfg-overview.png', detailKey: 'detail_mfg_overview' },
+  { id: 'mfg-flow', group: 'manufacturing', titleKey: 'tutorial.t_mfg_flow', kind: 'mfgFlow', image: 'mfg-flow.png', detailKey: 'detail_mfg_flow' },
+  { id: 'mfg-parts', group: 'manufacturing', titleKey: 'tutorial.t_mfg_parts', kind: 'mfgParts', image: 'mfg-parts.png', detailKey: 'detail_mfg_parts' },
+  { id: 'mfg-sides', group: 'manufacturing', titleKey: 'tutorial.t_mfg_sides', kind: 'mfgSides', image: 'mfg-sides.png', detailKey: 'detail_mfg_sides' },
+  { id: 'mfg-doors', group: 'manufacturing', titleKey: 'tutorial.t_mfg_doors', kind: 'mfgDoors', image: 'mfg-doors.png', detailKey: 'detail_mfg_doors' },
+  { id: 'mfg-shelves', group: 'manufacturing', titleKey: 'tutorial.t_mfg_shelves', kind: 'mfgShelves', image: 'mfg-shelves.png', detailKey: 'detail_mfg_shelves' },
+  { id: 'mfg-height', group: 'manufacturing', titleKey: 'tutorial.t_mfg_height', kind: 'mfgHeight', image: 'mfg-height.png', detailKey: 'detail_mfg_height' },
+  { id: 'mfg-joinery', group: 'manufacturing', titleKey: 'tutorial.t_mfg_joinery', kind: 'mfgJoinery', image: 'mfg-joinery.png', detailKey: 'detail_mfg_joinery' },
+  { id: 'mfg-sim', group: 'manufacturing', titleKey: 'tutorial.t_mfg_sim', kind: 'mfgSim', image: 'mfg-sim.png', detailKey: 'detail_mfg_sim' },
+  { id: 'mfg-gate', group: 'manufacturing', titleKey: 'tutorial.t_mfg_gate', kind: 'mfgGate', image: 'mfg-gate.png', detailKey: 'detail_mfg_gate' },
+  { id: 'mfg-laser', group: 'manufacturing', titleKey: 'tutorial.t_mfg_laser', kind: 'mfgLaser', image: 'mfg-laser.png', detailKey: 'detail_mfg_laser' },
+  { id: 'mfg-nesting', group: 'manufacturing', titleKey: 'tutorial.t_mfg_nesting', kind: 'mfgNesting', image: 'mfg-nesting.png', detailKey: 'detail_mfg_nesting' },
+  { id: 'mfg-settings', group: 'manufacturing', titleKey: 'tutorial.t_mfg_settings', kind: 'mfgSettings', image: 'mfg-settings.png', detailKey: 'detail_mfg_settings' },
+  { id: 'mfg-extended', group: 'manufacturing', titleKey: 'tutorial.t_mfg_extended', kind: 'mfgExtended', image: 'mfg-extended.png', detailKey: 'detail_mfg_extended' },
+  { id: 'mfg-projects', group: 'manufacturing', titleKey: 'tutorial.t_mfg_projects', kind: 'mfgProjects', image: 'mfg-projects.png', detailKey: 'detail_mfg_projects' },
+  { id: 'mfg-split', group: 'manufacturing', titleKey: 'tutorial.t_mfg_split', kind: 'mfgSplit', image: 'mfg-split.png', detailKey: 'detail_mfg_split' },
+  { id: 'mfg-labels', group: 'manufacturing', titleKey: 'tutorial.t_mfg_labels', kind: 'mfgLabels', image: 'mfg-labels.png', detailKey: 'detail_mfg_labels' },
+  { id: 'mfg-qr', group: 'manufacturing', titleKey: 'tutorial.t_mfg_qr', kind: 'mfgQr', image: 'mfg-qr.png', detailKey: 'detail_mfg_qr' },
+  { id: 'mfg-edit', group: 'manufacturing', titleKey: 'tutorial.t_mfg_edit', kind: 'mfgEdit', image: 'mfg-edit.png', detailKey: 'detail_mfg_edit' },
+  { id: 'mfg-hardware', group: 'manufacturing', titleKey: 'tutorial.t_mfg_hardware', kind: 'mfgHardware', image: 'mfg-hardware.png', detailKey: 'detail_mfg_hardware' },
+
   { id: 'settings', group: 'settings', titleKey: 'app.settings', kind: 'settings', image: 'settings.png' },
   { id: 'shortcuts', group: 'settings', titleKey: 'ui.shortcuts_title', kind: 'shortcut', image: 'shortcuts.png' },
   { id: 'ai', group: 'settings', titleKey: 'app.textToCad', kind: 'ai', image: 'ai.png' },
@@ -130,6 +155,29 @@ export const TUTORIAL_IMAGES: Record<string, string> = {
   'hinge.png': new URL('../../../../assets/tutorial/hinge.png', import.meta.url).href,
   'hole-thread-mark.png': new URL('../../../../assets/tutorial/hole-thread-mark.png', import.meta.url).href,
   'hole-remove.png': new URL('../../../../assets/tutorial/hole-remove.png', import.meta.url).href,
+  'mfg-overview.png': new URL('../../../../assets/tutorial/mfg-overview.png', import.meta.url).href,
+  'mfg-flow.png': new URL('../../../../assets/tutorial/mfg-flow.png', import.meta.url).href,
+  'mfg-parts.png': new URL('../../../../assets/tutorial/mfg-parts.png', import.meta.url).href,
+  'mfg-sides.png': new URL('../../../../assets/tutorial/mfg-sides.png', import.meta.url).href,
+  'mfg-doors.png': new URL('../../../../assets/tutorial/mfg-doors.png', import.meta.url).href,
+  'mfg-shelves.png': new URL('../../../../assets/tutorial/mfg-shelves.png', import.meta.url).href,
+  'mfg-height.png': new URL('../../../../assets/tutorial/mfg-height.png', import.meta.url).href,
+  'mfg-joinery.png': new URL('../../../../assets/tutorial/mfg-joinery.png', import.meta.url).href,
+  'mfg-sim.png': new URL('../../../../assets/tutorial/mfg-sim.png', import.meta.url).href,
+  'mfg-gate.png': new URL('../../../../assets/tutorial/mfg-gate.png', import.meta.url).href,
+  'mfg-laser.png': new URL('../../../../assets/tutorial/mfg-laser.png', import.meta.url).href,
+  'mfg-nesting.png': new URL('../../../../assets/tutorial/mfg-nesting.png', import.meta.url).href,
+  'mfg-settings.png': new URL('../../../../assets/tutorial/mfg-settings.png', import.meta.url).href,
+  'mfg-extended.png': new URL('../../../../assets/tutorial/mfg-extended.png', import.meta.url).href,
+  'mfg-part3d.png': new URL('../../../../assets/tutorial/mfg-part3d.png', import.meta.url).href,
+  'mfg-projects.png': new URL('../../../../assets/tutorial/mfg-projects.png', import.meta.url).href,
+  'mfg-split.png': new URL('../../../../assets/tutorial/mfg-split.png', import.meta.url).href,
+  'mfg-labels.png': new URL('../../../../assets/tutorial/mfg-labels.png', import.meta.url).href,
+  'mfg-qr.png': new URL('../../../../assets/tutorial/mfg-qr.png', import.meta.url).href,
+  'mfg-furniture3d.png': new URL('../../../../assets/tutorial/mfg-furniture3d.png', import.meta.url).href,
+  'mfg-split3d.png': new URL('../../../../assets/tutorial/mfg-split3d.png', import.meta.url).href,
+  'mfg-edit.png': new URL('../../../../assets/tutorial/mfg-edit.png', import.meta.url).href,
+  'mfg-hardware.png': new URL('../../../../assets/tutorial/mfg-hardware.png', import.meta.url).href,
 }
 
 /** Which localized screen each topic shows. */
@@ -171,6 +219,15 @@ export const TUTORIAL_IMAGE_KEYS: Record<string, string> = {
   'hole-remove.png': 'hole-remove',
   'hole-shapes.png': 'hole-shapes', 'hole-heads.png': 'hole-heads', 'hole-angle.png': 'hole-angle',
   'hole-tilt.png': 'hole-tilt',
+  // Production chapters.
+  'mfg-overview.png': 'mfg-overview', 'mfg-flow.png': 'mfg-flow', 'mfg-parts.png': 'mfg-parts',
+  'mfg-sides.png': 'mfg-sides', 'mfg-doors.png': 'mfg-doors', 'mfg-shelves.png': 'mfg-shelves',
+  'mfg-height.png': 'mfg-height', 'mfg-joinery.png': 'mfg-joinery', 'mfg-sim.png': 'mfg-sim',
+  'mfg-gate.png': 'mfg-gate', 'mfg-laser.png': 'mfg-laser', 'mfg-nesting.png': 'mfg-nesting',
+  'mfg-settings.png': 'mfg-settings', 'mfg-extended.png': 'mfg-extended', 'mfg-part3d.png': 'mfg-part3d',
+  'mfg-projects.png': 'mfg-projects', 'mfg-split.png': 'mfg-split', 'mfg-labels.png': 'mfg-labels', 'mfg-qr.png': 'mfg-qr',
+  'mfg-furniture3d.png': 'mfg-furniture3d', 'mfg-split3d.png': 'mfg-split3d', 'mfg-edit.png': 'mfg-edit',
+  'mfg-hardware.png': 'mfg-hardware',
 }
 
 /**
@@ -253,6 +310,26 @@ export const TUTORIAL_GALLERY: Record<string, string[]> = {
   settings: ['settings.png', 'shortcuts.png'],
   shortcuts: ['shortcuts.png'],
   ai: ['ai.png', 'primitive-family.png'],
+  'mfg-overview': ['mfg-overview.png', 'mfg-parts.png', 'mfg-sim.png'],
+  'mfg-flow': ['mfg-flow.png', 'mfg-parts.png', 'mfg-height.png'],
+  'mfg-parts': ['mfg-parts.png', 'mfg-part3d.png', 'mfg-sides.png'],
+  'mfg-sides': ['mfg-sides.png', 'mfg-joinery.png', 'mfg-height.png'],
+  'mfg-doors': ['mfg-doors.png', 'mfg-joinery.png', 'mfg-sides.png'],
+  'mfg-shelves': ['mfg-shelves.png', 'mfg-parts.png', 'mfg-height.png'],
+  'mfg-height': ['mfg-height.png', 'mfg-parts.png', 'mfg-flow.png'],
+  'mfg-joinery': ['mfg-joinery.png', 'mfg-sides.png', 'mfg-doors.png'],
+  'mfg-sim': ['mfg-sim.png', 'mfg-gate.png', 'mfg-joinery.png'],
+  'mfg-gate': ['mfg-gate.png', 'mfg-sim.png', 'mfg-settings.png'],
+  'mfg-laser': ['mfg-laser.png', 'mfg-sim.png', 'mfg-nesting.png'],
+  'mfg-nesting': ['mfg-nesting.png', 'mfg-laser.png', 'mfg-parts.png'],
+  'mfg-settings': ['mfg-settings.png', 'mfg-gate.png', 'mfg-sim.png'],
+  'mfg-extended': ['mfg-extended.png', 'mfg-overview.png', 'mfg-settings.png'],
+  'mfg-projects': ['mfg-projects.png', 'mfg-furniture3d.png', 'mfg-part3d.png'],
+  'mfg-split': ['mfg-split3d.png', 'mfg-split.png', 'mfg-parts.png'],
+  'mfg-labels': ['mfg-labels.png', 'mfg-qr.png', 'mfg-parts.png'],
+  'mfg-qr': ['mfg-qr.png', 'mfg-labels.png', 'mfg-split.png'],
+  'mfg-edit': ['mfg-edit.png', 'mfg-projects.png', 'mfg-split.png'],
+  'mfg-hardware': ['mfg-hardware.png', 'mfg-edit.png', 'mfg-labels.png'],
 }
 
 const LOCALIZED = import.meta.glob('../../../../assets/tutorial/loc-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>

@@ -131,8 +131,8 @@ export default function AdvancedToolsDialog(props: AdvancedToolsDialogProps) {
       onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}
     >
       <div style={{
-        width: 'min(1000px, 94vw)', height: 'min(720px, 88vh)', display: 'flex', flexDirection: 'column',
-        borderRadius: 10, background: 'var(--panel, #101827)', border: '1px solid rgba(148,163,184,0.28)',
+        width: '100%', height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
+        borderRadius: 0, background: 'var(--panel, #101827)', border: '1px solid rgba(148,163,184,0.28)',
         boxShadow: '0 24px 60px rgba(0,0,0,0.5)', color: 'inherit',
       }}>
         <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid rgba(148,163,184,0.22)' }}>
@@ -143,6 +143,7 @@ export default function AdvancedToolsDialog(props: AdvancedToolsDialogProps) {
           {TABS.map((entry) => (
             <button
               key={entry}
+              data-tab-key={entry}
               onClick={() => setTab(entry)}
               style={{
                 ...button,
@@ -152,7 +153,7 @@ export default function AdvancedToolsDialog(props: AdvancedToolsDialogProps) {
             >{tx(`adv_tab_${entry}`)}</button>
           ))}
         </nav>
-        <div style={{ flex: 1, overflow: 'auto', padding: 14 }}>
+        <div data-adv-pane={tab} style={{ flex: 1, overflow: 'auto', padding: 14 }}>
           {tab === 'exchange' && <ExchangeTab {...props} />}
           {tab === 'drawings' && <DrawingsTab {...props} />}
           {tab === 'kinematics' && <KinematicsTab {...props} />}

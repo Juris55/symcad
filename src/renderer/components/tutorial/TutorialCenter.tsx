@@ -45,6 +45,26 @@ const STEP_KEYS: Record<TutorialKind, string[]> = {
   holeMark: ['st_mark_1', 'st_mark_2', 'st_mark_3', 'st_mark_4', 'st_mark_5'],
   holeRemove: ['st_remove_1', 'st_remove_2', 'st_remove_3', 'st_remove_4'],
   holeShapes: ['st_shape_1', 'st_shape_2', 'st_shape_3', 'st_shape_4', 'st_shape_5'],
+  mfgOverview: ['st_mfg_1', 'st_mfg_2', 'st_mfg_3', 'st_mfg_5', 'st_mfg_6'],
+  mfgFlow: ['st_mfg_1', 'st_mfg_2', 'st_mfg_3', 'st_mfg_4', 'st_mfg_5', 'st_mfg_6', 'st_mfg_7', 'st_mfg_8'],
+  mfgParts: ['st_mfg_1', 'st_mfg_2', 'st_mfg_3', 'st_mfg_4'],
+  mfgSides: ['st_mfg_2', 'st_mfg_3', 'st_mfg_4', 'st_mfg_5'],
+  mfgDoors: ['st_mfg_2', 'st_mfg_3', 'st_mfg_4', 'st_mfg_5'],
+  mfgShelves: ['st_mfg_2', 'st_mfg_3', 'st_mfg_4', 'st_mfg_5'],
+  mfgHeight: ['st_mfg_1', 'st_mfg_2', 'st_mfg_3', 'st_mfg_5'],
+  mfgJoinery: ['st_mfg_2', 'st_mfg_4', 'st_mfg_5', 'st_mfg_9'],
+  mfgSim: ['st_mfg_5', 'st_mfg_6', 'st_mfg_9', 'st_mfg_10'],
+  mfgGate: ['st_mfg_9', 'st_mfg_10', 'st_mfg_11', 'st_mfg_7'],
+  mfgLaser: ['st_mfg_2', 'st_mfg_4', 'st_mfg_6', 'st_mfg_9'],
+  mfgNesting: ['st_mfg_2', 'st_mfg_4', 'st_mfg_5'],
+  mfgSettings: ['st_mfg_1', 'st_mfg_2', 'st_mfg_9', 'st_mfg_11'],
+  mfgExtended: ['st_mfg_1', 'st_mfg_2', 'st_mfg_3', 'st_mfg_5'],
+  mfgProjects: ['st_mfg_12', 'st_mfg_13', 'st_mfg_14', 'st_mfg_15'],
+  mfgSplit: ['st_mfg_12', 'st_mfg_14', 'st_mfg_15', 'st_mfg_7'],
+  mfgLabels: ['st_mfg_16', 'st_mfg_9', 'st_mfg_11', 'st_mfg_8'],
+  mfgQr: ['st_mfg_16', 'st_mfg_17', 'st_mfg_8'],
+  mfgEdit: ['st_mfg_18', 'st_mfg_19', 'st_mfg_7'],
+  mfgHardware: ['st_mfg_20', 'st_mfg_21', 'st_mfg_18'],
 }
 
 const SUMMARY_KEY: Record<TutorialKind, string> = {
@@ -56,6 +76,14 @@ const SUMMARY_KEY: Record<TutorialKind, string> = {
   measure: 's_measure', inspect: 's_inspect', search: 's_search',
   first: 's_first', hinge: 's_hinges', holeMark: 's_hole_thread_mark', holeRemove: 's_hole_remove',
   holeShapes: 's_hole_shapes',
+  mfgOverview: 's_manufacturing', mfgFlow: 's_mfgFlow', mfgParts: 's_furniturePreset',
+  mfgSides: 's_furniturePreset', mfgDoors: 's_furniturePreset', mfgShelves: 's_furniturePreset',
+  mfgHeight: 's_furnitureSize', mfgJoinery: 's_joinery', mfgSim: 's_cncSim',
+  mfgGate: 's_mfgGate', mfgLaser: 's_laserCut', mfgNesting: 's_nestingPro',
+  mfgSettings: 's_machineSettings', mfgExtended: 's_toolsPro',
+  mfgProjects: 's_mfgProjects', mfgSplit: 's_mfgSplit', mfgLabels: 's_mfgLabels', mfgQr: 's_mfgQr',
+  mfgEdit: 's_mfgEdit',
+  mfgHardware: 's_mfgHardware',
 }
 
 /**
