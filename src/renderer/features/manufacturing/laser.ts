@@ -272,10 +272,33 @@ export function laserPreviewSvg(job: LaserJob): string {
   const maxY = Math.max(...ys)
   const width = Math.max(1, maxX - minX)
   const height = Math.max(1, maxY - minY)
+  // A margin keeps the outer contour off the edge; without it the cut outline
+  // sat exactly on the SVG border and read as an empty dark panel.
+  const pad = Math.max(8, Math.max(width, height) * 0.05)
+  const frame = 1.2
   const colour: Record<LaserMode, string> = { cut: '#f87171', engrave: '#38bdf8', mark: '#facc15' }
   const paths = job.ops.map((op) => {
-    const d = op.points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${(x - minX).toFixed(2)} ${(maxY - y).toFixed(2)}`).join(' ')
-    return `<path d="${d}" fill="none" stroke="${colour[op.mode]}" stroke-width="${Math.max(0.15, width / 900)}"/>`
+    const d = op.points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${(x - minX + pad).toFixed(2)} ${(maxY - y + pad).toFixed(2)}`).join(' ')
+    const strokeWidth = Math.max(1.6, width / 160)
+    return `<path d="${d}" fill="none" stroke="${colour[op.mode]}" stroke-width="${(strokeWidth * 3).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round" opacity="0.18"/>`
+      + `<path d="${d}" fill="none" stroke="${colour[op.mode]}" stroke-width="${strokeWidth.toFixed(2)}" stroke-linejoin="round" stroke-linecap="round"/>`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" style="background:#0b1220">${paths}</svg>`
+  const grid = Array.from({ length: 9 }, (_, index) => {
+    const fx = pad + (width * (index + 1)) / 10
+    const fy = pad + (height * (index + 1)) / 10
+    return `<line x1="${fx.toFixed(2)}" y1="${pad}" x2="${fx.toFixed(2)}" y2="${(pad + height).toFixed(2)}" stroke="#1e3a5f" stroke-width="0.4"/>`
+      + `<line x1="${pad}" y1="${fy.toFixed(2)}" x2="${(pad + width).toFixed(2)}" y2="${fy.toFixed(2)}" stroke="#1e3a5f" stroke-width="0.4"/>`
+  }).join('')
+  const legend = [
+    { colour: colour.cut, label: 'cut' },
+    { colour: colour.engrave, label: 'engrave' },
+    { colour: colour.mark, label: 'mark' },
+  ].map((item, index) => `<line x1="${(pad + index * 90).toFixed(2)}" y1="${(pad + height + 22).toFixed(2)}" x2="${(pad + index * 90 + 18).toFixed(2)}" y2="${(pad + height + 22).toFixed(2)}" stroke="${item.colour}" stroke-width="3" stroke-linecap="round"/>`
+    + `<text x="${(pad + index * 90 + 24).toFixed(2)}" y="${(pad + height + 26).toFixed(2)}" fill="#94a3b8" font-size="${Math.max(7, width / 70)}" font-family="Segoe UI, Arial">${item.label}</text>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(width + pad * 2).toFixed(2)} ${(height + pad * 2 + 34).toFixed(2)}" width="100%" style="width:100%;height:auto;max-height:320px;display:block;background:#0b1220;border-radius:6px">
+    <rect x="${pad.toFixed(2)}" y="${pad.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="#16273f" stroke="#334155" stroke-width="${frame}"/>
+    ${grid}
+    ${paths}
+    ${legend}
+  </svg>`
 }

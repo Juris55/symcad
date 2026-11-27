@@ -20,8 +20,10 @@ export type FurnitureKind =
 export type FurnitureOpKind = 'drill' | 'pocket' | 'groove' | 'profile' | 'engrave' | 'contour'
 
 export interface FurniturePart {
+  /** Length of the panel along X, mm. */
   width: number
-  depth: number
+  /** Height of the panel along Y, mm. */
+  height: number
   thickness: number
   material: string
 }
@@ -45,6 +47,10 @@ export interface FurnitureFeature {
   angle?: number
   /** Edge distance of a cup or plate, mm. */
   edgeOffset?: number
+  /** Genifix cam only: the mating panel receives no Ø5 pin hole. */
+  pin?: boolean
+  /** Which connector a hole or pocket belongs to, for the hardware list. */
+  tag?: 'genifix' | 'genifix-pocket' | 'cabineo' | 'cabineo-pilot'
   toolId?: string
 }
 
@@ -129,10 +135,10 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
     setup,
     kind: 'drill',
     toolId: (opTool ?? tool).id,
-    x: clamp(x, 0, horizontal ? Math.max(part.depth, part.width) : part.width),
-    y: clamp(y, 0, horizontal ? part.thickness : part.depth),
+    x: clamp(x, 0, horizontal ? Math.max(part.height, part.width) : part.width),
+    y: clamp(y, 0, horizontal ? part.thickness : part.height),
     diameter: boreDiameter,
-    depth: Math.min(boreDepth, horizontal ? Math.max(8, part.depth) : part.thickness * 3),
+    depth: Math.min(boreDepth, horizontal ? Math.max(8, part.height) : part.thickness * 3),
     labelKey,
     orientation: horizontal ? 'horizontal' : 'vertical',
   })
@@ -158,11 +164,12 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
       break
     }
     case 'hingeCup': {
-      // The cup plus the two plate screw holes of the hinge, in one feature.
+      // The cup plus the two plate screw holes (Blum 45/9.5 pattern along Y).
       ops.push(bore(feature.x, feature.y, depth, diameter, spec.labelKey, toolById('t12-hinge35')))
       const screwDepth = Math.min(10, part.thickness)
-      for (const offset of [-22, 22]) {
-        ops.push(bore(feature.x + offset, feature.y + 9.5, screwDepth, 3, 'ui.furn_hinge_screw', toolById('t18-hinge3')))
+      const insetX = feature.x < part.width / 2 ? 9.5 : -9.5
+      for (const offsetY of [-22.5, 22.5]) {
+        ops.push(bore(feature.x + insetX, feature.y + offsetY, screwDepth, 3, 'ui.furn_hinge_screw', toolById('t18-hinge3')))
       }
       break
     }
@@ -182,7 +189,7 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
     }
     case 'minifix': {
       ops.push(bore(feature.x, feature.y, depth, diameter, spec.labelKey, toolById('t14-cam15')))
-      ops.push(bore(feature.x + 34, feature.y, Math.min(12, part.thickness), 5, 'ui.furn_minifix_pin', toolById('t10-shelf5')))
+      if (feature.pin !== false) ops.push(bore(feature.x + 34, feature.y, Math.min(12, part.thickness), 5, 'ui.furn_minifix_pin', toolById('t10-shelf5')))
       break
     }
     case 'groove':
@@ -208,14 +215,14 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
     case 'doorProfile': {
       ops.push({
         setup: 'top', kind: 'profile', toolId: tool.id, x: 0, y: 0, diameter, depth,
-        labelKey: spec.labelKey, length: part.width, width: part.depth,
+        labelKey: spec.labelKey, length: part.width, width: part.height,
         angle: Math.min(Math.max(1, feature.angle ?? 90), 179),
         orientation: 'vertical',
       })
       break
     }
     case 'flutePattern': {
-      const span = feature.length ?? part.depth * 0.7
+      const span = feature.length ?? part.height * 0.7
       const count = Math.max(3, feature.count ?? Math.floor(part.width / 40))
       const pitch = (feature.spacing ?? part.width) / count
       const startX = feature.x + pitch / 2
@@ -230,7 +237,7 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
     }
     case 'wavePattern': {
       const count = Math.max(3, feature.count ?? 5)
-      const pitch = (feature.spacing ?? part.depth) / count
+      const pitch = (feature.spacing ?? part.height) / count
       for (let index = 0; index < count; index += 1) {
         ops.push({
           setup: 'top', kind: 'engrave', toolId: tool.id,
@@ -252,7 +259,7 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
         ops.push({
           setup: 'top', kind: 'engrave', toolId: tool.id, x: feature.x + step * index, y: feature.y,
           diameter, depth, labelKey: spec.labelKey,
-          length: Math.min(part.width, part.depth), width: 0,
+          length: Math.min(part.width, part.height), width: 0,
           angle, orientation: 'vertical',
         })
       }

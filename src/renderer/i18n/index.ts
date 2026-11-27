@@ -24,6 +24,14 @@ import { advancedEngineeringResources } from './advancedEngineering'
 import { advancedToolsResources } from './advancedTools'
 import { manufacturingResources } from './manufacturing'
 import { manufacturing2Resources } from './manufacturing2'
+import { manufacturing3Resources } from './manufacturing3'
+import { manufacturing4Resources } from './manufacturing4'
+import { manufacturing5Resources } from './manufacturing5'
+import { manufacturing6Resources } from './manufacturing6'
+import { manufacturing7Resources } from './manufacturing7'
+import { manufacturing8Resources } from './manufacturing8'
+import { manufacturing9Resources } from './manufacturing9'
+import { manufacturing10Resources } from './manufacturing10'
 import { advancedCommandResources } from './advancedCommands'
 
 const supported = Object.keys(resources) as SupportedLanguage[]
@@ -65,6 +73,14 @@ for (const language of supported) {
         ...(advancedToolsResources[language] ?? advancedToolsResources.en),
         ...(manufacturingResources[language] ?? manufacturingResources.en),
         ...(manufacturing2Resources[language] ?? manufacturing2Resources.en),
+        ...(manufacturing3Resources[language] ?? manufacturing3Resources.en),
+        ...(manufacturing4Resources[language] ?? manufacturing4Resources.en),
+        ...(manufacturing5Resources[language] ?? manufacturing5Resources.en),
+        ...(manufacturing6Resources[language] ?? manufacturing6Resources.en),
+        ...(manufacturing7Resources[language] ?? manufacturing7Resources.en),
+        ...(manufacturing8Resources[language] ?? manufacturing8Resources.en),
+        ...(manufacturing9Resources[language] ?? manufacturing9Resources.en),
+        ...(manufacturing10Resources[language] ?? manufacturing10Resources.en),
       },
       start: startResources[language] ?? startResources.en,
       ai: aiResources[language] ?? aiResources.en,
