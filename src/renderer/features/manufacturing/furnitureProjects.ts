@@ -46,6 +46,7 @@ export type PartRole =
   | 'upperBack' | 'upperShelf' | 'upperDoorLeft' | 'upperDoorRight'
   | 'headboard' | 'footboard' | 'bedRail' | 'slat' | 'bedPost'
   | 'seat' | 'backrest' | 'lid' | 'divider' | 'boxFront' | 'boxBack'
+  | 'topRail' | 'topRailBack'
 
 export type HandleType = 'bar' | 'recessed' | 'profile' | 'knob' | 'none'
 /** Shelves either rest on pins (lifted out by hand) or are screwed down. */
@@ -55,6 +56,11 @@ export type ShelfSupport = 'pins' | 'fixed'
 export type MountType = 'floor' | 'wall'
 /** Hinged fronts, or two sliding leaves on separate tracks. */
 export type DoorStyle = 'hinged' | 'sliding'
+/** A full top panel, or the two narrow rails a base cabinet is built with. */
+export type CarcassTop = 'panel' | 'rails'
+/** A rail lying flat on the sides, or standing on edge under the worktop. */
+export type RailState = 'flat' | 'upright'
+
 /** Appliance openings cut out of an otherwise continuous door run. */
 export type NicheType = 'none' | 'oven' | 'ovenMicrowave' | 'fridge' | 'washer'
 
@@ -214,6 +220,14 @@ export interface ProjectOptions {
   doorProfile: boolean
   /** Slatted baby crib guard rails around all four sides. */
   crib: boolean
+  /** Top of the carcass: a full panel, or two narrow rails under the worktop. */
+  carcassTop: CarcassTop
+  /** Rail width, mm; 70–100 mm is the shop standard for a base unit. */
+  railWidth: number
+  /** Rails lying flat on the sides, or standing on edge for more height. */
+  railState: RailState
+  /** The back panel is screwed to the rear rail, not only nailed on. */
+  railBackScrews: boolean
 }
 
 export interface FurnitureProject {
@@ -291,6 +305,10 @@ const PROJECT_COMMON = {
   topShape: 'rect' as const,
   worktop: false,
   worktopThickness: 38,
+  carcassTop: 'panel' as CarcassTop,
+  railWidth: 80,
+  railState: 'flat' as RailState,
+  railBackScrews: true,
 }
 
 type ProjectBaseOptions = Omit<ProjectOptions, keyof typeof PROJECT_COMMON>
@@ -636,7 +654,31 @@ export function buildFurnitureProject(kind: FurnitureProjectKind, input: Partial
   push({ nameKey: 'ui.part_side_left', role: 'sideLeft', width: D, height: bodyH, thickness: t, material, quantity: 1, features: sideFeatures(D, bodyH, 'left', options.connectorSystem, options.drawerCount > 0, options.shelfSupport, nested, options.backMount, hingePlateHoles), edgeBanding: panelEdge(edge, 0.6), assembly: { position: [0, lift, 0], size: [t, bodyH, D] } })
   push({ nameKey: 'ui.part_side_right', role: 'sideRight', width: D, height: bodyH, thickness: t, material, quantity: 1, features: sideFeatures(D, bodyH, 'right', options.connectorSystem, options.drawerCount > 0, options.shelfSupport, nested, options.backMount, hingePlateHoles), edgeBanding: panelEdge(edge, 0.6), assembly: { position: [W - t, lift, 0], size: [t, bodyH, D] } })
 
-  push({ nameKey: 'ui.part_top', role: 'top', width: W - t * 2, height: D, thickness: t, material, quantity: 1, features: panelTopFeatures(W - t * 2, options.connectorSystem, nested, options.backMount), edgeBanding: panelEdge(edge, 0.6), assembly: { position: [t, lift + bodyH - t, 0], size: [W - t * 2, t, D] } })
+  const railWidth = clamp(Math.round(options.railWidth), 40, Math.max(40, Math.floor(D * 0.6)))
+  const railUpright = options.railState === 'upright'
+  if (options.carcassTop === 'rails' && !wall && !isWasher) {
+    // A base unit is closed with two narrow rails instead of a full top: the
+    // worktop screws down into them, and the back panel screws into the rear
+    // rail. A rail lying flat is joined on its face, an upright rail on edge.
+    const railLength = Math.max(80, W - t * 2)
+    const railFeatures = (rear: boolean): FurnitureFeature[] => [
+      feature('dowel', 40, Math.max(20, railWidth / 2), { count: Math.max(2, Math.floor((railLength - 80) / 150) + 1), spacing: 150, diameter: 4, depth: Math.min(t, 12) }),
+      ...connectorFeature(options.connectorSystem, 120, 0, 'side-front', 'mating', nested),
+      ...connectorFeature(options.connectorSystem, railLength - 120, 0, 'side-front', 'mating', nested),
+      ...(rear && options.railBackScrews && bt > 0
+        ? [feature('dowel', 50, Math.max(12, railWidth - 20), { count: Math.max(2, Math.floor((railLength - 100) / 200) + 1), spacing: 200, diameter: 3, depth: Math.min(10, t) })]
+        : []),
+    ]
+    const railName = (rear: boolean) => railUpright
+      ? (rear ? 'ui.part_rail_back_upright' : 'ui.part_rail_front_upright')
+      : (rear ? 'ui.part_rail_back' : 'ui.part_rail_front')
+    const railY = lift + bodyH - (railUpright ? railWidth : t)
+    const railSize: [number, number, number] = railUpright ? [railLength, railWidth, t] : [railLength, t, railWidth]
+    push({ nameKey: railName(false), role: 'topRail', width: railLength, height: railWidth, thickness: t, material, quantity: 1, features: railFeatures(false), edgeBanding: panelEdge(edge, 0.6), assembly: { position: [t, railY, 0], size: railSize } })
+    push({ nameKey: railName(true), role: 'topRailBack', width: railLength, height: railWidth, thickness: t, material, quantity: 1, features: railFeatures(true), edgeBanding: panelEdge(edge, 0.6), assembly: { position: [t, railY, railUpright ? D - t : D - railWidth], size: railSize } })
+  } else {
+    push({ nameKey: 'ui.part_top', role: 'top', width: W - t * 2, height: D, thickness: t, material, quantity: 1, features: panelTopFeatures(W - t * 2, options.connectorSystem, nested, options.backMount), edgeBanding: panelEdge(edge, 0.6), assembly: { position: [t, lift + bodyH - t, 0], size: [W - t * 2, t, D] } })
+  }
 
   if (!isWasher) {
     push({ nameKey: 'ui.part_bottom', role: 'bottom', width: W - t * 2, height: D, thickness: t, material, quantity: 1, features: panelTopFeatures(W - t * 2, options.connectorSystem, nested, options.backMount), edgeBanding: panelEdge(edge, 0.6), assembly: { position: [t, lift, 0], size: [W - t * 2, t, D] } })

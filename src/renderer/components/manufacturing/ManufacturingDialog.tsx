@@ -53,6 +53,7 @@ import {
   removeAttachedFitting, removeFittingModel, saveFittingModel, type CustomFittingModel,
 } from '../../features/manufacturing/customFittings'
 import { filterTimeline, simulateFurniture, simulateLaser, simulationSvg, stepKindKey, type SimProcessFilter } from '../../features/manufacturing/simulation'
+import { sheetSimulation, sheetSimulationSvg, type SheetSimPlan } from '../../features/manufacturing/sheetSimulation'
 import {
   SHEET_SIZES, customSheet, cutListCsv, defaultNestConfig, nestPro, nestProDxf, nestProSvg, partsFromFootprints, sheetStock,
   type NestConfig, type SheetStock,
@@ -684,6 +685,12 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
   const [library, setLibrary] = useState<FurnitureLibraryEntry[]>(() => seedFurnitureLibrary())
   const [layoutOptions, setLayoutOptions] = useState<CutLayoutOptions>(DEFAULT_CUT_LAYOUT)
   const [layoutSheet, setLayoutSheet] = useState(0)
+  const [sheetSimSize, setSheetSimSize] = useState('s2800x2070')
+  const [sheetSimGap, setSheetSimGap] = useState(10)
+  const [sheetSimPlan, setSheetSimPlan] = useState<SheetSimPlan | null>(null)
+  const [sheetSimSheet, setSheetSimSheet] = useState(0)
+  const [sheetSimStep, setSheetSimStep] = useState(0)
+  const [sheetSimPlaying, setSheetSimPlaying] = useState(false)
   const [saveName, setSaveName] = useState('')
   const [libraryId, setLibraryId] = useState('')
   const [fittings, setFittings] = useState<CustomFitting[]>(() => loadHardwareLibrary())
@@ -777,6 +784,9 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
   // the user never gets a panel that no longer matches the carcass.
   const update = (patch: Partial<ProjectOptions>) => {
     setOptions((previous) => ({ ...previous, ...patch }))
+    // Any edit rebuilds the bill of parts, so the sheet walk is out of date.
+    setSheetSimPlan(null)
+    setSheetSimPlaying(false)
     setProject(null)
     setEditCode('')
     setLastRun(null)
@@ -812,9 +822,50 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
     onToast(tx('project_split_done'))
   }
 
+  // The whole job on the sheet: nested on a 2800 × 2070 sheet (or any other
+  // size the shop buys), so the operator sees the tool cross the sheet before
+  // the program goes to the machine.
+  const buildSheetSim = () => {
+    const piece = project ?? build()
+    const size = SHEET_SIZES.find((entry) => entry.id === sheetSimSize) ?? SHEET_SIZES[2]
+    const config = {
+      ...defaultNestConfig(sheetStock(size, piece.options.material, piece.options.thickness)),
+      gap: Math.max(0, sheetSimGap),
+    }
+    const plan = sheetSimulation(piece, machine, config)
+    setSheetSimPlan(plan)
+    setSheetSimSheet(0)
+    setSheetSimStep(0)
+    setSheetSimPlaying(false)
+    onToast(`${tx('sheetsim_run')}: ${plan.sheets.length} · ${plan.steps.length} ${tx('sheetsim_steps')}`)
+    return plan
+  }
+  // The step list runs across all sheets, so the playhead moves from one sheet
+  // to the next on its own.
+  useEffect(() => {
+    if (!sheetSimPlaying || !sheetSimPlan) return undefined
+    const timer = window.setInterval(() => {
+      setSheetSimStep((step) => {
+        const next = step + 1
+        if (next >= sheetSimPlan.steps.length) {
+          setSheetSimPlaying(false)
+          return Math.max(0, sheetSimPlan.steps.length - 1)
+        }
+        const entry = sheetSimPlan.steps[next]
+        if (entry) setSheetSimSheet(entry.sheetIndex)
+        return next
+      })
+    }, 90)
+    return () => window.clearInterval(timer)
+  }, [sheetSimPlaying, sheetSimPlan])
   const generateGcode = () => {
     const next = project ?? build()
     setProject(next)
+    // A program leaves the office only after the sheet walk has been looked at.
+    if (!sheetSimPlan) {
+      buildSheetSim()
+      onToast(tx('sheetsim_need'))
+    }
     const run = combinedProjectGcode(next, machine)
     setLastRun(run)
     exportFile({ data: run.text, encoding: 'utf8', suggestedName: 'furniture-run.nc', title: tx('project_gcode') }, 'file', { name: 'furniture-run.nc' })
@@ -1247,6 +1298,30 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
           {tx('project_long_lower')}
         </label>
       </Row>
+      <div data-project-top-type><Row>
+        <Field text={tx('project_carcass_top')}>
+          <select data-project-carcass-top value={options.carcassTop} style={input} onChange={(event) => update({ carcassTop: event.currentTarget.value as ProjectOptions['carcassTop'] })}>
+            <option value="panel">{tx('project_carcass_top_panel')}</option>
+            <option value="rails">{tx('project_carcass_top_rails')}</option>
+          </select>
+        </Field>
+        {options.carcassTop === 'rails' && (
+          <>
+            <Field text={tx('project_rail_width')}>{numberInput(options.railWidth, (value) => update({ railWidth: Math.round(Math.max(40, Math.min(150, value))) }), 5)}</Field>
+            <Field text={tx('project_rail_state')}>
+              <select data-project-rail-state value={options.railState} style={input} onChange={(event) => update({ railState: event.currentTarget.value as ProjectOptions['railState'] })}>
+                <option value="flat">{tx('project_rail_flat')}</option>
+                <option value="upright">{tx('project_rail_upright')}</option>
+              </select>
+            </Field>
+            <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+              <input data-project-rail-back type="checkbox" checked={options.railBackScrews} onChange={(event) => update({ railBackScrews: event.target.checked })} />
+              {tx('project_rail_back_screws')}
+            </label>
+          </>
+        )}
+      </Row></div>
+      {options.carcassTop === 'rails' && <Note text={tx('project_rail_note')} />}
       <div data-project-construction><Row>
         <Field text={tx('project_mount')}>
           <select data-project-mount value={options.mount} style={input} onChange={(event) => update({ mount: event.currentTarget.value as ProjectOptions['mount'] })}>
@@ -1496,6 +1571,70 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
           </div>
         </div>
       )}
+      <div style={card} data-sheet-sim>
+        <p style={{ fontSize: 12.5, fontWeight: 600, margin: '0 0 4px' }}>{tx('sheetsim_title')}</p>
+        <Note text={tx('sheetsim_note')} />
+        <Row>
+          <Field text={tx('sheetsim_sheet_size')}>
+            <select data-sheet-sim-size value={sheetSimSize} style={input} onChange={(event) => { setSheetSimSize(event.currentTarget.value); setSheetSimPlan(null); setSheetSimPlaying(false) }}>
+              {SHEET_SIZES.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+            </select>
+          </Field>
+          <Field text={tx('sheetsim_gap')}>
+            <span data-sheet-sim-gap>{numberInput(sheetSimGap, (value) => { setSheetSimGap(Math.max(0, value)); setSheetSimPlan(null); setSheetSimPlaying(false) }, 1)}</span>
+          </Field>
+          <button data-sheet-sim-run style={button} onClick={() => { buildSheetSim() }}>{tx('sheetsim_run')}</button>
+          {sheetSimPlan && sheetSimPlan.sheets.length > 1 && (
+            <Field text={tx('sheetsim_sheet')}>
+              <select data-sheet-sim-sheet value={sheetSimSheet} style={input} onChange={(event) => {
+                const index = Number(event.currentTarget.value)
+                setSheetSimSheet(index)
+                const first = sheetSimPlan.steps.find((entry) => entry.sheetIndex === index)
+                setSheetSimStep(first ? first.index : 0)
+                setSheetSimPlaying(false)
+              }}>
+                {sheetSimPlan.sheets.map((entry) => <option key={entry.index} value={entry.index}>{tx('sheetsim_sheet')} {entry.index + 1}</option>)}
+              </select>
+            </Field>
+          )}
+          {sheetSimPlan && sheetSimPlan.steps.length > 0 && (
+            <button data-sheet-sim-play style={button} onClick={() => setSheetSimPlaying(!sheetSimPlaying)}>{sheetSimPlaying ? tx('sheetsim_pause') : tx('sheetsim_play')}</button>
+          )}
+        </Row>
+        {sheetSimPlan && sheetSimPlan.steps.length > 0 ? (
+          <>
+            <input
+              data-sheet-sim-step
+              type="range"
+              min={0}
+              max={Math.max(0, sheetSimPlan.steps.length - 1)}
+              value={Math.min(sheetSimStep, Math.max(0, sheetSimPlan.steps.length - 1))}
+              onChange={(event) => {
+                const index = Number(event.currentTarget.value)
+                setSheetSimStep(index)
+                const entry = sheetSimPlan.steps[index]
+                if (entry) setSheetSimSheet(entry.sheetIndex)
+                setSheetSimPlaying(false)
+              }}
+              style={{ width: '100%', marginTop: 8 }}
+            />
+            <div data-sheet-sim-summary style={{ fontSize: 12, opacity: 0.85, marginTop: 6 }}>
+              {tx('sheetsim_summary')}: {sheetSimPlan.sheets.length} · {sheetSimPlan.steps.length} {tx('sheetsim_steps')} · {sheetSimPlan.minutes} min · {Math.round(sheetSimPlan.nest.utilisation * 100)}% {tx('sheetsim_utilisation')}
+            </div>
+            <div
+              data-sheet-sim-view
+              style={{ background: '#e2e8f0', borderRadius: 8, padding: 8, marginTop: 8, overflow: 'auto' }}
+              dangerouslySetInnerHTML={{ __html: sheetSimulationSvg(sheetSimPlan, sheetSimSheet, sheetSimStep, tx) }}
+            />
+            {sheetSimPlan.unplaced.length > 0 && (
+              <p style={{ fontSize: 12, color: '#b91c1c', margin: '6px 0 0' }}>
+                {tx('sheetsim_unplaced')}: {sheetSimPlan.unplaced.join(', ')}
+              </p>
+            )}
+            <Note text={tx('sheetsim_edge_note')} />
+          </>
+        ) : <p data-sheet-sim-empty style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--text-dim, #94a3b8)' }}>{sheetSimPlan ? tx('sheetsim_empty') : tx('sheetsim_hint')}</p>}
+      </div>
       <Row>
         <button data-project-create style={button} onClick={createFurniture}>{tx('project_create')}</button>
         <button data-project-split style={button} onClick={splitFurniture}>{tx('project_split')}</button>

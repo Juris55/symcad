@@ -118,6 +118,32 @@ export const FURNITURE_PRESETS: FurniturePreset[] = [
     ],
   },
   {
+    id: 'topRailFlat',
+    labelKey: 'ui.furn_preset_rail_flat',
+    group: 'carcass',
+    material: 'melamine', width: 800, height: 80, thickness: 18,
+    features: [
+      // Worktop screws every 160 mm into the rail face.
+      feature('screw-top', 'dowel', 40, 40, { count: 5, spacing: 160, diameter: 4, depth: 12 }),
+      feature('cf-left', 'confirmat', 100, 0, { setup: 'side-front' }),
+      feature('cf-right', 'confirmat', 700, 0, { setup: 'side-front' }),
+      // The back panel screws into the rear rail.
+      feature('back-screws', 'dowel', 60, 62, { count: 4, spacing: 200, diameter: 3, depth: 10 }),
+    ],
+  },
+  {
+    id: 'topRailUpright',
+    labelKey: 'ui.furn_preset_rail_upright',
+    group: 'carcass',
+    material: 'melamine', width: 800, height: 100, thickness: 18,
+    features: [
+      feature('screw-top', 'dowel', 40, 50, { count: 5, spacing: 160, diameter: 4, depth: 12 }),
+      feature('cf-left', 'confirmat', 100, 0, { setup: 'side-front' }),
+      feature('cf-right', 'confirmat', 700, 0, { setup: 'side-front' }),
+      feature('back-screws', 'dowel', 60, 80, { count: 4, spacing: 200, diameter: 3, depth: 10 }),
+    ],
+  },
+  {
     id: 'shelf',
     labelKey: 'ui.furn_preset_shelf',
     group: 'shelves',
