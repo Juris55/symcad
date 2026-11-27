@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, waitFor, log, outDir, exitChild, killApp } from './lib.mjs'
 
@@ -513,6 +513,85 @@ const main = async () => {
     record('Another maker is added with its model and sizes',
       ownTyped && ownStored.rows >= 1 && ownStored.brand === 'Hettich' && ownStored.model === 'Sensys 8645i' && ownStored.size === 'Ø35 × 12.5',
       `${ownStored.brand} · ${ownStored.model} · ${ownStored.size}`)
+
+    // A real image file is chosen through the model's file input and stored
+    // with the model, so the catalogue shows the maker's own picture.
+    const fittingImage = join(outDir, 'own-fitting.png')
+    writeFileSync(fittingImage, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAWklEQVR42u3OMQEAAAgDoC251a3gLwSgOXLVkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkiRJkqSXBqgBAQGvV2wAAAAASUVORK5CYII=', 'base64'))
+    const dom = await client.send('DOM.getDocument', {})
+    const fileInput = await client.send('DOM.querySelector', { nodeId: dom.root.nodeId, selector: '[data-own-image]' })
+    if (fileInput?.nodeId) await client.send('DOM.setFileInputFiles', { files: [fittingImage], nodeId: fileInput.nodeId })
+    await sleep(900)
+    await client.evaluate(`(() => {
+      const set = (selector, value) => {
+        const input = document.querySelector(selector)
+        if (!input) return false
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        setter.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        return true
+      }
+      return set('[data-own-brand]', 'Blum') && set('[data-own-model]', 'CLIP top ar attēlu') && set('[data-own-size]', 'Ø35 × 13')
+    })()`)
+    await sleep(300)
+    await client.evaluate(`document.querySelector('[data-own-add]')?.click()`)
+    await sleep(900)
+    const ownPicture = await client.evaluate(`(() => {
+      const stored = JSON.parse(localStorage.getItem('symcad.fittingModels.v1') || '[]')
+      const model = stored.find((entry) => entry.model === 'CLIP top ar attēlu')
+      return {
+        files: document.querySelector('[data-own-image]')?.files?.length || 0,
+        image: model && model.image ? String(model.image).slice(0, 22) : '',
+        preview: Boolean(model && document.querySelector('[data-own-preview="' + model.id + '"]')),
+      }
+    })()`)
+    record('A real image file is stored with the fitting model',
+      ownPicture.files === 1 && ownPicture.image.startsWith('data:image/') && ownPicture.preview,
+      `${ownPicture.files} file · ${ownPicture.image}`)
+
+    // A base unit can be closed with two narrow rails instead of a full top.
+    const railPick = await client.evaluate(`(() => {
+      const select = document.querySelector('[data-project-carcass-top]')
+      if (!select) return false
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+      setter.call(select, 'rails')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    await sleep(1000)
+    const railsSeen = await client.evaluate(`(() => ({
+      state: Boolean(document.querySelector('[data-project-rail-state]')),
+      text: /Priekšējā šķērsriba|Front cross rail|Передняя поперечина/i.test(document.body.innerText),
+    }))()`)
+    record('A base unit is closed with two cross rails', railPick && railsSeen.state && railsSeen.text, JSON.stringify(railsSeen))
+
+    // The whole job is nested on a sheet and walked before the G-code.
+    await client.evaluate(`document.querySelector('[data-sheet-sim-run]')?.click()`)
+    await sleep(1800)
+    const sheetWalk = await client.evaluate(`(() => {
+      const range = document.querySelector('[data-sheet-sim-step]')
+      return {
+        svg: Boolean(document.querySelector('[data-sheet-sim-view] svg')),
+        pieces: document.querySelectorAll('[data-sheet-sim-view] rect').length,
+        steps: range ? Number(range.max) + 1 : 0,
+        summary: document.querySelector('[data-sheet-sim-summary]')?.innerText || '',
+      }
+    })()`)
+    await client.evaluate(`(() => {
+      const range = document.querySelector('[data-sheet-sim-step]')
+      if (!range) return false
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      setter.call(range, range.max)
+      range.dispatchEvent(new Event('input', { bubbles: true }))
+      range.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    await sleep(800)
+    const sheetHead = await client.evaluate(`document.querySelectorAll('[data-sheet-sim-view] [data-sheetsim-head]').length`)
+    record('The whole job is walked on a 2800 × 2070 sheet',
+      sheetWalk.svg && sheetWalk.pieces > 5 && sheetWalk.steps > 20 && sheetHead >= 1,
+      `${sheetWalk.steps} steps · ${sheetHead} heads · ${sheetWalk.summary}`)
     await client.evaluate(`document.querySelector('[data-own-attach="${ownStored.id}"]')?.click()`)
     await sleep(900)
     const ownOrdered = await client.evaluate(`(() => ({
