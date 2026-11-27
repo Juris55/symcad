@@ -33,6 +33,10 @@ export function fillDialog(title, path, extra = []) {
 }
 
 export async function launch(port, tag) {
+  // A previous run can still hold the debugging port; attaching would then
+  // drive the old renderer (and its old build) instead of this launch.
+  killApp(port)
+  await sleep(400)
   // A harness that itself runs under Electron-as-Node exports
   // ELECTRON_RUN_AS_NODE; the app binary would then run as Node and die on
   // `electron.app`. Strip it (and the harness marker) for the app process.

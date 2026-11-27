@@ -1,0 +1,54 @@
+SymCad — problem report
+Report: 2026-11-21_19-34-50
+
+What happened?
+c ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+What did you want to do?
+cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+How to reproduce it?
+cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+Reply address:
+daimo100@inbox.lv
+
+Attachments
+- Window screenshots: included
+- Last failure: not included
+- Project document: included
+- Assembly and machine information: included
+
+Collected files
+- window.png
+- Jauna detaļa.symcad
+- machine-info.txt
+- symcad-app.log
+- report.txt
+- report.json
+
+Application
+- SymCad 0.13.70
+- Document: Jauna detaļa
+- Interface language: lv
+- Created: 2026-11-21T17:34:50.417Z
+
+---
+SymCad — machine and assembly information
+Generated: 2026-11-21T17:34:50.417Z
+
+SymCad version: 0.13.70
+Packaged build: no
+Operating system: Windows_NT 10.0.26300 (Windows 11 Home)
+Architecture: x64
+Host name: MSI
+CPU: 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H, 12th Gen Intel(R) Core(TM) i5-12450H
+Memory: 16085 MB total, 3840 MB free
+Screen: 1536x864 (scale 1.25)
+GPU: 2d_canvas=enabled, direct_rendering_display_compositor=disabled_off_ok, gpu_compositing=enabled, multiple_raster_threads=enabled_on, opengl=enabled_on, rasterization=enabled, raw_draw=disabled_off_ok, skia_graphite=disabled_off, trees_in_viz=disabled_off, video_decode=enabled, video_encode=enabled, vulkan=disabled_off, webgl=enabled, webgl2=enabled, webgpu=enabled, webnn=disabled_off
+Electron: 38.8.6
+Chromium: 140.0.7339.249
+Node: 22.22.0
+Locale: lv
+Timezone: Europe/Riga
+Profile folder: C:\Users\daimo\AppData\Roaming\symcad

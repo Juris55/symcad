@@ -111,12 +111,23 @@ export async function parseMeshFileAsync(fileName: string, bytes: Uint8Array): P
   return parseMeshFile(fileName, bytes)
 }
 
-/** Wrap a parsed geometry in the session mesh model, resting on the grid. */
-export function createImportedMesh(fileName: string, geometry: BufferGeometry): ImportedMesh {
+/**
+ * Wrap a parsed geometry in the session mesh model, resting on the grid.
+ *
+ * `keepPlacement` is for a group of bodies that already share one assembly
+ * origin (the groups of a furniture project): they must all get the same
+ * offset, otherwise every group is grounded on its own and the worktop ends up
+ * lying on the floor while the carcass stands beside it.
+ */
+export function createImportedMesh(
+  fileName: string,
+  geometry: BufferGeometry,
+  options: { keepPlacement?: boolean } = {},
+): ImportedMesh {
   const scale = 1 / MILLIMETRES_PER_UNIT
   if (!geometry.boundingBox) geometry.computeBoundingBox()
   const minY = (geometry.boundingBox?.min.y ?? 0) * scale
-  const position: Coord3 = [0, GROUND_LEVEL - minY, 0]
+  const position: Coord3 = [0, options.keepPlacement ? GROUND_LEVEL : GROUND_LEVEL - minY, 0]
   const baseName = fileName.replace(/\.[^.]+$/, '')
   return {
     id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `mesh-${Date.now()}`,

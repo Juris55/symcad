@@ -10,9 +10,9 @@ import { partResources } from '../src/renderer/i18n/parts'
 const languages = ['en', 'lv', 'ru', 'de', 'uk', 'lt', 'et', 'kk'] as const
 
 describe('illustrated manual', () => {
-  it('has 73 topics in nine groups, each with a gallery', () => {
-    expect(TUTORIAL_TOPICS).toHaveLength(73)
-    expect(TUTORIAL_GROUPS).toHaveLength(9)
+  it('has 93 topics in ten groups, each with a gallery', () => {
+    expect(TUTORIAL_TOPICS).toHaveLength(93)
+    expect(TUTORIAL_GROUPS).toHaveLength(10)
     for (const topic of TUTORIAL_TOPICS) {
       expect(TUTORIAL_GALLERY[topic.id]?.length, topic.id).toBeGreaterThan(0)
     }
@@ -44,7 +44,7 @@ describe('illustrated manual', () => {
       expect(dictionary.zoom_hint.length, language).toBeGreaterThan(3)
       expect(dictionary.zoom_hint, language).not.toContain('?')
       const details = Object.keys(dictionary).filter((key) => key.startsWith('detail_'))
-      expect(details.length, language).toBe(45)
+      expect(details.length, language).toBe(65)
       for (const key of details) expect(dictionary[key].length, `${language}.${key}`).toBeGreaterThan(60)
     }
   })

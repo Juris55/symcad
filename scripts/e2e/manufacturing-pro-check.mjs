@@ -48,6 +48,27 @@ const openTab = async (client, key) => {
   return opened
 }
 
+/** The pre-G-code gate: watch the simulation and mark it checked. */
+const acknowledgeSimulation = async (client, source = 'furniture') => {
+  await openTab(client, 'simulation')
+  await client.evaluate(`(() => {
+    const select = document.querySelector('[role="dialog"] [data-tab-pane="active"] select')
+    if (!select) return false
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+    setter.call(select, ${JSON.stringify(source)})
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  })()`)
+  await sleep(400)
+  const clicked = await client.evaluate(`(() => {
+    const button = document.querySelector('[data-sim-checked]')
+    button?.click()
+    return Boolean(button)
+  })()`)
+  await sleep(300)
+  return clicked
+}
+
 const setSelect = (client, index, value) => client.evaluate(`(() => {
   const selects = [...document.querySelectorAll('[role="dialog"] [data-tab-pane="active"] select')]
   const element = selects[${index}]
@@ -129,8 +150,8 @@ const main = async () => {
     await sleep(600)
 
     const tabs = await client.evaluate(`[...document.querySelectorAll('[role="dialog"] nav button')].map((b) => b.dataset.tabKey)`)
-    record('Jaunās cilnes ir pieejamas', ['furniture', 'laser', 'settings'].every((key) => tabs.includes(key)), tabs.join(','))
-    record('Cilņu skaits', tabs.length === 16, String(tabs.length))
+    record('Jaunās cilnes ir pieejamas', ['furniture', 'laser', 'settings', 'simulation'].every((key) => tabs.includes(key)), tabs.join(','))
+    record('Cilņu skaits', tabs.length === 19, String(tabs.length))
 
     // 1. Furniture: preset door, complete program with a tool change.
     await openTab(client, 'furniture')
@@ -143,6 +164,8 @@ const main = async () => {
     await sleep(700)
     furniture = await dialogText(client)
     record('Mēbeles: programma aprēķināta', /uzstādījumi/.test(furniture) && /nomaiņas/.test(furniture), built.ok ? '' : JSON.stringify(built.options))
+    record('Simulācija: drošības slēgs pieprasa pārbaudi', await acknowledgeSimulation(client), '')
+    await openTab(client, 'furniture')
     await clickText(client, '[role="dialog"] button', 'Eksportēt G-kodu')
     const doorProgram = await waitExport('.nc', 'door')
     record('Mēbeles: G-kods ar instrumentu nomaiņu',
@@ -153,7 +176,7 @@ const main = async () => {
     const beforePart = await bomPieces(client)
     await openTab(client, 'furniture')
     await clickText(client, '[role="dialog"] button', 'Izveidot detaļu 3D')
-    await sleep(900)
+    await sleep(4000)
     const afterPart = await bomPieces(client)
     record('Mēbeles: detaļa izveidota 3D skatā', afterPart === beforePart + 1, `${beforePart} → ${afterPart} gab.`)
     await openTab(client, 'furniture')
@@ -172,6 +195,8 @@ const main = async () => {
     const cutLength = Number((laser.match(/Griešanas garums\s+(\d+) mm/) || [])[1] ?? 0)
     record('Lāzers: griešanas garums aprēķināts', cutLength > 0, `${cutLength} mm${planned.ok ? '' : ` ${JSON.stringify(planned.options)}`}`)
     record('Lāzers: priekšskatījums uzzīmēts', /<svg/.test(await dialogHtml(client)), '')
+    await acknowledgeSimulation(client, 'laser')
+    await openTab(client, 'laser')
     const laserExport = await clickText(client, '[role="dialog"] button', 'Eksportēt G-kodu')
     const laserFile = await waitExport('.nc', 'laser')
     record('Lāzers: GRBL G-kods saglabāts', laserExport.ok && /M4 S\d+/.test(laserFile.contents) && /F\d+/.test(laserFile.contents), laserFile.file.split(/[\\/]/).at(-1))
@@ -211,6 +236,8 @@ const main = async () => {
     await openTab(client, 'furniture')
     await clickText(client, '[role="dialog"] button', 'Ģenerēt programmu')
     await sleep(500)
+    await acknowledgeSimulation(client)
+    await openTab(client, 'furniture')
     await clickText(client, '[role="dialog"] button', 'Eksportēt G-kodu')
     await sleep(900)
     const manualProgram = readNewest('.nc', 'door')

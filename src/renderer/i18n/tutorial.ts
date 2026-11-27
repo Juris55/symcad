@@ -2,6 +2,7 @@ import type { SupportedLanguage } from '../i18n/resources'
 import { tutorialChapters } from './tutorialChapters'
 import { tutorialExtra } from './tutorialExtra'
 import { tutorialManual } from './tutorialManual'
+import { tutorialMfg } from './tutorialMfg'
 
 /** In-app manual strings. Templates are combined with the already translated ribbon labels. */
 export type TutorialDict = Record<string, string>
@@ -695,12 +696,12 @@ const kk: TutorialDict = {
 }
 
 export const tutorialResources: Record<SupportedLanguage, TutorialDict> = {
-  en: { ...en, ...tutorialExtra.en, ...tutorialManual.en, ...tutorialChapters.en },
-  lv: { ...lv, ...tutorialExtra.lv, ...tutorialManual.lv, ...tutorialChapters.lv },
-  ru: { ...ru, ...tutorialExtra.ru, ...tutorialManual.ru, ...tutorialChapters.ru },
-  de: { ...de, ...tutorialExtra.de, ...tutorialManual.de, ...tutorialChapters.de },
-  uk: { ...uk, ...tutorialExtra.uk, ...tutorialManual.uk, ...tutorialChapters.uk },
-  lt: { ...lt, ...tutorialExtra.lt, ...tutorialManual.lt, ...tutorialChapters.lt },
-  et: { ...et, ...tutorialExtra.et, ...tutorialManual.et, ...tutorialChapters.et },
-  kk: { ...kk, ...tutorialExtra.kk, ...tutorialManual.kk, ...tutorialChapters.kk },
+  en: { ...en, ...tutorialExtra.en, ...tutorialManual.en, ...tutorialChapters.en, ...tutorialMfg.en },
+  lv: { ...lv, ...tutorialExtra.lv, ...tutorialManual.lv, ...tutorialChapters.lv, ...tutorialMfg.lv },
+  ru: { ...ru, ...tutorialExtra.ru, ...tutorialManual.ru, ...tutorialChapters.ru, ...tutorialMfg.ru },
+  de: { ...de, ...tutorialExtra.de, ...tutorialManual.de, ...tutorialChapters.de, ...tutorialMfg.de },
+  uk: { ...uk, ...tutorialExtra.uk, ...tutorialManual.uk, ...tutorialChapters.uk, ...tutorialMfg.uk },
+  lt: { ...lt, ...tutorialExtra.lt, ...tutorialManual.lt, ...tutorialChapters.lt, ...tutorialMfg.lt },
+  et: { ...et, ...tutorialExtra.et, ...tutorialManual.et, ...tutorialChapters.et, ...tutorialMfg.et },
+  kk: { ...kk, ...tutorialExtra.kk, ...tutorialManual.kk, ...tutorialChapters.kk, ...tutorialMfg.kk },
 }
