@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BoxGeometry, type BufferGeometry } from 'three'
+import type { BufferGeometry } from 'three'
 import type { ImportedMesh } from '../../store/useToolStore'
 import type { AdvancedExportRequest, AdvancedPose } from '../advanced/AdvancedToolsDialog'
 import { exportStepBrep, recognizeSurfaces } from '../../features/manufacturing/brep'
@@ -15,12 +15,44 @@ import { diffBodies, fingerprint, repairGeometry, snapshotBodies, type BodySnaps
 import { DEFAULT_CASES, feaReportMarkdown, runLoadCases, type CaseResult, type LoadCase } from '../../features/manufacturing/feaReport'
 import { MacroRecorder, validateMacro } from '../../features/manufacturing/macro'
 import type { FeaOptions } from '../../features/analysis/fea'
-import { SHEET_MATERIALS, cuttingSuggestion, laserPresetFor, sheetMaterialById } from '../../features/manufacturing/materials'
+import { SHEET_MATERIALS, FURNITURE_MATERIALS, cuttingSuggestion, laserPresetFor, sheetMaterialById } from '../../features/manufacturing/materials'
 import { TOOLS, toolById, type ToolChangeMode } from '../../features/manufacturing/toolLibrary'
 import { FEATURE_CATALOG, SETUP_NOTES, allFeatureOps, featureSpec, opsBySetup, type FurnitureFeature, type FurnitureKind } from '../../features/manufacturing/furniture'
-import { FURNITURE_PRESETS, furniturePresetById } from '../../features/manufacturing/furnitureParts'
+import { buildFurnitureGeometry } from '../../features/manufacturing/furnitureGeometry'
+import { FURNITURE_PRESET_GROUPS, FURNITURE_PRESETS, furniturePresetById } from '../../features/manufacturing/furnitureParts'
 import { DEFAULT_MACHINE, buildFurnitureProgram, type MachineSettings, type PostKind as FurnPost } from '../../features/manufacturing/toolpath'
-import { LASER_POSTS, laserGcode, laserPreviewSvg, planLaser, type LaserMode, type LaserPost } from '../../features/manufacturing/laser'
+import { LASER_POSTS, laserGcode, laserPreviewSvg, planLaser, type LaserJob, type LaserMode, type LaserPost } from '../../features/manufacturing/laser'
+import { furnitureLaserHoles, matchesFurniturePart } from '../../features/manufacturing/laserHoles'
+import {
+  EDGE_THICKNESSES, FURNITURE_PROJECTS, buildFurnitureProject, defaultProjectOptions, projectArea, railOf,
+  type FurnitureProject, type FurnitureProjectKind, type PartEdge, type ProjectOptions,
+} from '../../features/manufacturing/furnitureProjects'
+import { libraryThumbnail } from '../../features/manufacturing/furniturePreview'
+import { CATALOG_SECTIONS, FURNITURE_CATALOG, catalogCounts, catalogFinishText, catalogProject, catalogThumbnail, type CatalogEntry, type CatalogSection } from '../../features/manufacturing/furnitureCatalog'
+import { localizeCatalogName, localizeSampleName } from '../../features/manufacturing/catalogNames'
+import FurnitureInspect from './FurnitureInspect'
+import { assembledProjectSceneGroups, combinedProjectGcode, splitProjectGeometry, projectProgramsSummary } from '../../features/manufacturing/furnitureProjectGeometry'
+import { cutServiceClipboard, cutServiceCsv, cutServiceSummary, serviceCutList, type CutListHeaders } from '../../features/manufacturing/cutService'
+import {
+  DEFAULT_CUT_LAYOUT, cutLayout, cutPlanHtml, cutSheetSvg,
+  type CutLayoutOptions, type CutLayoutTexts,
+} from '../../features/manufacturing/cutLayout'
+import { addFurnitureSamples, removeFurnitureFromLibrary, saveFurnitureToLibrary, seedFurnitureLibrary, type FurnitureLibraryEntry } from '../../features/manufacturing/furnitureLibrary'
+import { fittingFeatures, loadHardwareLibrary, removeFitting, saveFitting, type CustomFitting } from '../../features/manufacturing/hardwareLibrary'
+import {
+  DEFAULT_LABEL_OPTIONS, labelPreviewHtml, labelPrintHtml, labelSheetHtml, partMachining,
+  type LabelTexts,
+} from '../../features/manufacturing/partLabels'
+import { CONNECTOR_SYSTEMS, DRAWER_SYSTEMS, HINGE_SYSTEMS, LIFT_SYSTEMS, PROFILE_HANDLES, hardwareLines, hingeById } from '../../features/manufacturing/furnitureHardware'
+import {
+  FITTING_KINDS, defaultHandleModel, fittingById, fittingCaption, fittingFor, fittingKindName, handleModelFor, handleModelsFor,
+  type FittingKind,
+} from '../../features/manufacturing/furnitureFittings'
+import {
+  attachFitting, attachedQuantity, customFittingAsModel, fittingImageData, loadFittingModels,
+  removeAttachedFitting, removeFittingModel, saveFittingModel, type CustomFittingModel,
+} from '../../features/manufacturing/customFittings'
+import { filterTimeline, simulateFurniture, simulateLaser, simulationSvg, stepKindKey, type SimProcessFilter } from '../../features/manufacturing/simulation'
 import {
   SHEET_SIZES, customSheet, cutListCsv, defaultNestConfig, nestPro, nestProDxf, nestProSvg, partsFromFootprints, sheetStock,
   type NestConfig, type SheetStock,
@@ -67,20 +99,36 @@ export interface ManufacturingDialogProps {
   selectedId?: string
   initialTab?: string
   onClose: () => void
-  onAddGeometry: (name: string, geometry: BufferGeometry) => void
+  onAddGeometry: (
+    name: string,
+    geometry: BufferGeometry,
+    appearance?: { color?: string; material?: string },
+    placement?: { keepPlacement?: boolean },
+  ) => string
+  onRemoveGeometry: (id: string) => void
   onExport: (request: AdvancedExportRequest) => void
   onToast: (message: string) => void
   onPose: (poses: AdvancedPose[]) => void
 }
 
 type TabKey =
-  | 'brep' | 'cam' | 'furniture' | 'laser' | 'import' | 'nesting' | 'sheet' | 'mates' | 'bom'
+  | 'brep' | 'cam' | 'furniture' | 'project' | 'labels' | 'laser' | 'simulation' | 'import' | 'nesting' | 'sheet' | 'mates' | 'bom'
   | 'clash' | 'tolerance' | 'cost' | 'audit' | 'analysis' | 'macro' | 'settings'
 
 const TABS: TabKey[] = [
-  'brep', 'cam', 'furniture', 'laser', 'import', 'nesting', 'sheet', 'mates', 'bom',
+  'brep', 'cam', 'furniture', 'project', 'labels', 'laser', 'simulation', 'import', 'nesting', 'sheet', 'mates', 'bom',
   'clash', 'tolerance', 'cost', 'audit', 'analysis', 'macro', 'settings',
 ]
+
+/** Furniture part being edited; shared with the simulation tab. */
+export interface FurnitureJob {
+  presetId: string
+  material: string
+  width: number
+  height: number
+  thickness: number
+  features: FurnitureFeature[]
+}
 
 const label = { fontSize: 12, color: 'var(--text-dim, #94a3b8)', display: 'block', marginBottom: 3 } as const
 const input = {
@@ -112,7 +160,7 @@ function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
       <thead>
-        <tr>{head.map((title) => <th key={title} style={{ textAlign: 'left', padding: '3px 6px', borderBottom: '1px solid rgba(148,163,184,0.35)', fontSize: 11.5 }}>{title}</th>)}</tr>
+        <tr>{head.map((title, column) => <th key={column} style={{ textAlign: 'left', padding: '3px 6px', borderBottom: '1px solid rgba(148,163,184,0.35)', fontSize: 11.5 }}>{title}</th>)}</tr>
       </thead>
       <tbody>
         {rows.map((cells, index) => (
@@ -125,6 +173,22 @@ function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
 
 function numberInput(value: number, onChange: (value: number) => void, step = 1) {
   return <input type="number" step={step} value={value} style={input} onChange={(event) => onChange(Number(event.target.value))} />
+}
+
+/** Print an HTML document through the system dialog, so the shop can pick a
+ * label printer or an ordinary printer instead of saving a file first. */
+function printDocument(html: string) {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('aria-hidden', 'true')
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+  frame.srcdoc = html
+  frame.addEventListener('load', () => {
+    const view = frame.contentWindow
+    if (!view) { frame.remove(); return }
+    view.addEventListener('afterprint', () => frame.remove(), { once: true })
+    window.setTimeout(() => { view.focus(); view.print() }, 200)
+  })
+  document.body.appendChild(frame)
 }
 
 function TabPane({ active, children }: { active: boolean; children: React.ReactNode }) {
@@ -145,19 +209,67 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
   const { t } = useTranslation()
   const tx = (key: string) => t(`ui.${key}`, { defaultValue: key })
   const [tab, setTab] = useState<TabKey>((props.initialTab as TabKey) ?? 'brep')
-  const [machine, setMachine] = useState<MachineSettings>(DEFAULT_MACHINE)
+  const [machine, setMachineState] = useState<MachineSettings>(DEFAULT_MACHINE)
   const [materialId, setMaterialId] = useState('melamine')
+  const [furnitureJob, setFurnitureJobState] = useState<FurnitureJob>(() => {
+    const preset = FURNITURE_PRESETS[0]
+    return {
+      presetId: preset.id, material: preset.material, width: preset.width, height: preset.height,
+      thickness: preset.thickness, features: preset.features,
+    }
+  })
+  const [laserPlan, setLaserPlanState] = useState<LaserJob | null>(null)
+  const [simulationCheckedFor, setSimulationCheckedFor] = useState<'furniture' | 'laser' | null>(null)
+  const [simulationSource, setSimulationSource] = useState<'furniture' | 'laser'>('furniture')
+  const [simulationProcess, setSimulationProcess] = useState<SimProcessFilter>('all')
+  const [project, setProject] = useState<FurnitureProject | null>(null)
+  const [labelOptions, setLabelOptions] = useState(DEFAULT_LABEL_OPTIONS)
   const recorder = useRef(new MacroRecorder())
+
+  // Any change to the part, the laser plan or the machine invalidates the
+  // previous simulation check: the operator has to look at the new program.
+  const setFurnitureJob = (job: FurnitureJob) => {
+    setFurnitureJobState(job)
+    setSimulationCheckedFor(null)
+  }
+  const setLaserPlan = (job: LaserJob | null) => {
+    setLaserPlanState(job)
+    setSimulationCheckedFor(null)
+  }
+  const updateMachine = (settings: MachineSettings) => {
+    setMachineState(settings)
+    setSimulationCheckedFor(null)
+  }
+  // A check belongs to the program it was watched on: checking the router
+  // simulation must not unlock a laser the operator has never seen.
+  const setSimulationChecked = (checked: boolean) => setSimulationCheckedFor(checked ? simulationSource : null)
+  const openSimulation = (source: 'furniture' | 'laser') => {
+    setSimulationSource(source)
+    setTab('simulation')
+  }
 
   const exportFile = (request: AdvancedExportRequest, command: string, args?: Record<string, unknown>) => {
     recorder.current.record(command, args)
     props.onExport(request)
   }
-  const addGeometry = (name: string, geometry: BufferGeometry, command = 'body', args?: Record<string, unknown>) => {
+  const addGeometry = (
+    name: string,
+    geometry: BufferGeometry,
+    command = 'body',
+    args?: Record<string, unknown>,
+    appearance?: { color?: string; material?: string },
+    placement?: { keepPlacement?: boolean },
+  ) => {
     recorder.current.record(command, args)
-    props.onAddGeometry(name, geometry)
+    return props.onAddGeometry(name, geometry, appearance, placement)
   }
-  const shared = { ...props, tx, exportFile, addGeometry, recorder, machine, setMachine, materialId, setMaterialId }
+  const shared = {
+    ...props, tx, exportFile, addGeometry, removeGeometry: props.onRemoveGeometry, recorder, machine, setMachine: updateMachine, materialId, setMaterialId,
+    furnitureJob, setFurnitureJob, laserPlan, setLaserPlan,
+    simulationCheckedFor, setSimulationChecked, simulationSource, setSimulationSource,
+    simulationProcess, setSimulationProcess, openSimulation,
+    project, setProject, labelOptions, setLabelOptions, openLabels: () => setTab('labels'),
+  }
 
   return (
     <div
@@ -170,8 +282,8 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
       onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}
     >
       <div style={{
-        width: 'min(1040px, 95vw)', height: 'min(740px, 90vh)', display: 'flex', flexDirection: 'column',
-        borderRadius: 10, background: 'var(--panel, #101827)', border: '1px solid rgba(148,163,184,0.28)',
+        width: '100%', height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
+        borderRadius: 0, background: 'var(--panel, #101827)', border: '1px solid rgba(148,163,184,0.28)',
         boxShadow: '0 24px 60px rgba(0,0,0,0.5)', color: 'inherit',
       }}>
         <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid rgba(148,163,184,0.22)' }}>
@@ -198,7 +310,10 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
           <TabPane active={tab === 'brep'}><BrepTab {...shared} /></TabPane>
           <TabPane active={tab === 'cam'}><CamTab {...shared} /></TabPane>
           <TabPane active={tab === 'furniture'}><FurnitureTab {...shared} /></TabPane>
+          <TabPane active={tab === 'project'}><ProjectTab {...shared} /></TabPane>
+          <TabPane active={tab === 'labels'}><LabelsTab {...shared} /></TabPane>
           <TabPane active={tab === 'laser'}><LaserTab {...shared} /></TabPane>
+          <TabPane active={tab === 'simulation'}><SimulationTab {...shared} /></TabPane>
           <TabPane active={tab === 'import'}><ImportTab {...shared} /></TabPane>
           <TabPane active={tab === 'nesting'}><NestingTab {...shared} /></TabPane>
           <TabPane active={tab === 'sheet'}><SheetTab {...shared} /></TabPane>
@@ -220,12 +335,36 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
 interface TabProps extends ManufacturingDialogProps {
   tx: (key: string) => string
   exportFile: (request: AdvancedExportRequest, command: string, args?: Record<string, unknown>) => void
-  addGeometry: (name: string, geometry: BufferGeometry, command?: string, args?: Record<string, unknown>) => void
   recorder: React.MutableRefObject<MacroRecorder>
   machine: MachineSettings
   setMachine: (settings: MachineSettings) => void
   materialId: string
   setMaterialId: (id: string) => void
+  furnitureJob: FurnitureJob
+  setFurnitureJob: (job: FurnitureJob) => void
+  laserPlan: LaserJob | null
+  setLaserPlan: (job: LaserJob | null) => void
+  simulationCheckedFor: 'furniture' | 'laser' | null
+  setSimulationChecked: (checked: boolean) => void
+  simulationSource: 'furniture' | 'laser'
+  setSimulationSource: (source: 'furniture' | 'laser') => void
+  simulationProcess: SimProcessFilter
+  setSimulationProcess: (process: SimProcessFilter) => void
+  openSimulation: (source: 'furniture' | 'laser') => void
+  addGeometry: (
+    name: string,
+    geometry: BufferGeometry,
+    command?: string,
+    args?: Record<string, unknown>,
+    appearance?: { color?: string; material?: string },
+    placement?: { keepPlacement?: boolean },
+  ) => string
+  removeGeometry: (id: string) => void
+  project: FurnitureProject | null
+  setProject: (project: FurnitureProject | null) => void
+  labelOptions: typeof DEFAULT_LABEL_OPTIONS
+  setLabelOptions: (options: typeof DEFAULT_LABEL_OPTIONS) => void
+  openLabels: () => void
 }
 
 function BrepTab({ meshes, selectedId, tx, exportFile, onToast }: TabProps) {
@@ -379,27 +518,25 @@ function CamTab({ meshes, selectedId, tx, exportFile, onToast }: TabProps) {
   )
 }
 
-function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToast }: TabProps) {
-  const [presetId, setPresetId] = useState(FURNITURE_PRESETS[0].id)
-  const [features, setFeatures] = useState<FurnitureFeature[]>(FURNITURE_PRESETS[0].features)
-  const [material, setMaterial] = useState(FURNITURE_PRESETS[0].material)
-  const [size, setSize] = useState({
-    width: FURNITURE_PRESETS[0].width, depth: FURNITURE_PRESETS[0].depth, thickness: FURNITURE_PRESETS[0].thickness,
-  })
+function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToast, furnitureJob, setFurnitureJob, simulationCheckedFor, openSimulation }: TabProps) {
+  const simulationChecked = simulationCheckedFor === 'furniture'
+  const { presetId, features, material, width, height, thickness } = furnitureJob
   const [kind, setKind] = useState<FurnitureKind>('shelfPin')
   const [program, setProgram] = useState<ReturnType<typeof buildFurnitureProgram> | null>(null)
   const preset = furniturePresetById(presetId)
+  const size = { width, height, thickness }
   const part = { ...size, material }
   const ops = useMemo(() => allFeatureOps(features, part), [features, size, material])
   const setups = useMemo(() => opsBySetup(ops), [ops])
   const materialEntry = sheetMaterialById(material)
+  const update = (patch: Partial<FurnitureJob>) => { setFurnitureJob({ ...furnitureJob, ...patch }); setProgram(null) }
 
   const loadPreset = (id: string) => {
     const next = furniturePresetById(id)
-    setPresetId(id)
-    setFeatures(next.features)
-    setMaterial(next.material)
-    setSize({ width: next.width, depth: next.depth, thickness: next.thickness })
+    setFurnitureJob({
+      presetId: id, material: next.material, features: next.features,
+      width: next.width, height: next.height, thickness: next.thickness,
+    })
     setProgram(null)
   }
 
@@ -411,18 +548,26 @@ function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToas
       <Row>
         <Field text={tx('furn_preset')}>
           <select value={presetId} style={input} onChange={(event) => loadPreset(event.target.value)}>
-            {FURNITURE_PRESETS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+            {FURNITURE_PRESET_GROUPS.map((group) => {
+              const entries = FURNITURE_PRESETS.filter((entry) => entry.group === group.id)
+              if (!entries.length) return null
+              return (
+                <optgroup key={group.id} label={tx(group.labelKey.replace('ui.', ''))}>
+                  {entries.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+                </optgroup>
+              )
+            })}
           </select>
         </Field>
         <Field text={tx('man_material')}>
-          <select value={material} style={input} onChange={(event) => { setMaterial(event.target.value); setProgram(null) }}>
+          <select value={material} style={input} onChange={(event) => update({ material: event.target.value })}>
             {SHEET_MATERIALS.filter((entry) => entry.group !== 'metal').map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
           </select>
         </Field>
-        <Field text={tx('man_width')}>{numberInput(size.width, (value) => setSize({ ...size, width: value }), 10)}</Field>
-        <Field text={tx('man_depth')}>{numberInput(size.depth, (value) => setSize({ ...size, depth: value }), 10)}</Field>
+        <Field text={tx('man_width')}>{numberInput(width, (value) => update({ width: value }), 10)}</Field>
+        <Field text={tx('man_height')}>{numberInput(height, (value) => update({ height: value }), 10)}</Field>
         <Field text={tx('man_thickness')}>
-          <select value={size.thickness} style={input} onChange={(event) => setSize({ ...size, thickness: Number(event.target.value) })}>
+          <select value={thickness} style={input} onChange={(event) => update({ thickness: Number(event.target.value) })}>
             {materialEntry.thicknesses.map((value) => <option key={value} value={value}>{value} mm</option>)}
           </select>
         </Field>
@@ -436,14 +581,14 @@ function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToas
         <button
           style={button}
           onClick={() => {
-            setFeatures([...features, { id: `f-${Date.now()}`, kind, x: Math.round(size.width / 2), y: Math.round(size.depth / 2), count: 1 }])
-            setProgram(null)
+            update({ features: [...features, { id: `f-${Date.now()}`, kind, x: Math.round(width / 2), y: Math.round(height / 2), count: 1 }] })
           }}
         >+ {tx('furn_add_feature')}</button>
         <button
+          data-furn-part
           style={button}
           onClick={() => {
-            addGeometry(`${tx(preset.labelKey.replace('ui.', ''))} ${size.width}×${size.depth}`, new BoxGeometry(size.width, size.thickness, size.depth), 'body', { name: presetId })
+            addGeometry(`${tx(preset.labelKey.replace('ui.', ''))} ${width}×${height}`, buildFurnitureGeometry(features, part), 'body', { name: presetId })
             onToast(tx('man_done'))
           }}
         >{tx('furn_make_part')}</button>
@@ -455,7 +600,7 @@ function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToas
             tx(featureSpec(feature.kind).labelKey.replace('ui.', '')),
             tx((SETUP_NOTES.find((note) => note.setup === (feature.setup ?? featureSpec(feature.kind).setup))?.labelKey ?? 'furn_setup_top').replace('ui.', '')),
             String(feature.count ?? 1),
-            <button key={feature.id} style={button} onClick={() => { setFeatures(features.filter((_, position) => position !== index)); setProgram(null) }}>✕</button>,
+            <button key={feature.id} style={button} onClick={() => update({ features: features.filter((_, position) => position !== index) })}>✕</button>,
           ])}
         />
       </div>
@@ -486,6 +631,7 @@ function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToas
         </Field>
         <Field text={tx('furn_safe_z')}>{numberInput(machine.safeZ, (value) => setMachineField('safeZ', value), 1)}</Field>
         <button
+          data-furn-build
           style={button}
           onClick={() => {
             const result = buildFurnitureProgram(presetId, material, ops, machine)
@@ -493,11 +639,20 @@ function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToas
             onToast(result.warnings.length ? result.warnings.join(', ') : tx('man_done'))
           }}
         >{tx('furn_build')}</button>
+        <button style={button} onClick={() => openSimulation('furniture')}>{tx('furn_simulate')}</button>
         {program && (
           <button
             style={button}
-            onClick={() => exportFile({ data: program.text, encoding: 'utf8', suggestedName: `${presetId}.nc`, title: tx('man_export_gcode') }, 'file', { name: `${presetId}.nc` })}
-          >{tx('man_export_gcode')}</button>
+            data-sim-gate={simulationChecked ? 'open' : 'blocked'}
+            onClick={() => {
+              if (machine.requireSimulation && !simulationChecked) {
+                onToast(tx('sim_required'))
+                openSimulation('furniture')
+                return
+              }
+              exportFile({ data: program.text, encoding: 'utf8', suggestedName: `${presetId}.nc`, title: tx('man_export_gcode') }, 'file', { name: `${presetId}.nc` })
+            }}
+          >{tx('man_export_gcode')}{machine.requireSimulation && !simulationChecked ? ' 🔒' : ''}</button>
         )}
       </Row>
       {program && (
@@ -518,7 +673,1215 @@ function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToas
   )
 }
 
-function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId }: TabProps) {
+function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, machine, project, setProject, openLabels }: TabProps) {
+  const { i18n } = useTranslation()
+  const [kind, setKind] = useState<FurnitureProjectKind>('cabinet')
+  const [options, setOptions] = useState<ProjectOptions>(() => defaultProjectOptions('cabinet'))
+  const [editCode, setEditCode] = useState('')
+  const [newFeatureKind, setNewFeatureKind] = useState<FurnitureKind>('shelfPin')
+  const assembled = useRef<string[]>([])
+  const [lastRun, setLastRun] = useState<{ text: string; programs: ReturnType<typeof combinedProjectGcode>['programs']; minutes: number } | null>(null)
+  const [library, setLibrary] = useState<FurnitureLibraryEntry[]>(() => seedFurnitureLibrary())
+  const [layoutOptions, setLayoutOptions] = useState<CutLayoutOptions>(DEFAULT_CUT_LAYOUT)
+  const [layoutSheet, setLayoutSheet] = useState(0)
+  const [saveName, setSaveName] = useState('')
+  const [libraryId, setLibraryId] = useState('')
+  const [fittings, setFittings] = useState<CustomFitting[]>(() => loadHardwareLibrary())
+  const [fittingName, setFittingName] = useState('')
+  const [fittingKind, setFittingKind] = useState<FurnitureKind>('drawerSlide')
+  const [fittingDiameter, setFittingDiameter] = useState(() => featureSpec('drawerSlide').diameter)
+  const [fittingDepth, setFittingDepth] = useState(() => featureSpec('drawerSlide').depth)
+  // The shop's own branded models: a maker the app never shipped can be added
+  // here with a photo and its sizes, then ordered with any piece.
+  const [ownModels, setOwnModels] = useState<CustomFittingModel[]>(() => loadFittingModels())
+  const [ownBrand, setOwnBrand] = useState('')
+  const [ownModel, setOwnModel] = useState('')
+  const [ownKind, setOwnKind] = useState<FittingKind>('hinge')
+  const [ownSize, setOwnSize] = useState('')
+  const [ownImage, setOwnImage] = useState('')
+  const [ownBusy, setOwnBusy] = useState(false)
+  const [catalogGroup, setCatalogGroup] = useState<CatalogSection>('kitchen')
+  const [catalogQuery, setCatalogQuery] = useState('')
+  const [catalogId, setCatalogId] = useState(() => FURNITURE_CATALOG.find((entry) => entry.section === 'kitchen')?.id ?? '')
+
+  const catalogCountsBySection = useMemo(() => catalogCounts(), [])
+  // Model names are data, so they are translated from the Latvian source name
+  // rather than through an i18n key per model.
+  const catalogLabel = (entry: CatalogEntry) => localizeCatalogName(entry.name, i18n.language)
+  const libraryLabel = (entry: FurnitureLibraryEntry) =>
+    entry.id.startsWith('sample-') ? localizeSampleName(entry.name, i18n.language) : entry.name
+  const catalogEntries = useMemo(() => {
+    const query = catalogQuery.trim().toLowerCase()
+    return FURNITURE_CATALOG
+      .filter((entry) => entry.section === catalogGroup)
+      .filter((entry) => !query
+        || entry.name.toLowerCase().includes(query)
+        || localizeCatalogName(entry.name, i18n.language).toLowerCase().includes(query)
+        || (entry.finish ?? '').toLowerCase().includes(query))
+  }, [catalogGroup, catalogQuery, i18n.language])
+  const catalogEntry = catalogEntries.find((entry) => entry.id === catalogId) ?? catalogEntries[0]
+  // Only the highlighted model is built into a drawing, so the list stays light.
+  const catalogPreview = useMemo(() => catalogEntry ? catalogProject(catalogEntry) : null, [catalogEntry])
+
+  const build = () => buildFurnitureProject(kind, options)
+  const current = project ?? build()
+  // The catalogue card and the hardware list read one bill, so a model and its
+  // created furniture never show a different set of fittings.
+  const hardwareOf = (piece: typeof current) => hardwareLines({
+    parts: piece.parts,
+    handleType: piece.options.handleType,
+    handleProfile: piece.options.handleProfile,
+    handleModel: piece.options.handleModel,
+    handleSpacing: piece.options.handleSpacing,
+    handleLength: piece.options.handleLength,
+    longLowerHandle: piece.options.longLowerHandle,
+    connectorSystem: piece.options.connectorSystem,
+    liftSystem: piece.options.liftSystem,
+    drawerSystem: piece.options.drawerSystem,
+    hingeSystem: piece.options.hingeSystem,
+    legHeight: piece.options.legHeight,
+    hangingRailLength: railOf(piece)?.length ?? 0,
+    customFittings: piece.options.customFittings,
+  })
+  const hardwareRows = (lines: ReturnType<typeof hardwareLines>, translateType: boolean, piece?: typeof current) => lines.map((line) => {
+    // A shop's own model is already named on the piece, so its row needs no
+    // catalogue lookup and survives the model being deleted later.
+    const attached = piece?.options.customFittings?.find((entry) => entry.id === line.fittingId)
+    const model = attached ? customFittingAsModel(attached) : line.fittingId ? fittingById(line.fittingId) : undefined
+    return [
+      model && (translateType || attached) ? fittingKindName(model.kind, i18n.language) : tx(line.labelKey.replace('ui.', '')),
+      model ? fittingCaption(model) : '—',
+      line.detail || model?.size || '',
+      String(line.quantity),
+    ]
+  })
+  const catalogHardware = catalogPreview ? hardwareOf(catalogPreview) : []
+  // The handle family and the knob family are separate lists; the type picks one.
+  const handleChoices = handleModelsFor(options.handleType)
+  const handleModel = handleModelFor(options.handleType, options.handleModel)
+  const partName = (key: string) => tx(key.replace('ui.', ''))
+  // Panel ids are stable in the model, but the shop reads the material name.
+  const materialName = (id: string) => {
+    const entry = SHEET_MATERIALS.find((material) => material.id === id)
+    return entry ? tx(entry.labelKey.replace('ui.', '')) : id
+  }
+
+  const changeKind = (next: FurnitureProjectKind) => {
+    setKind(next)
+    setOptions(defaultProjectOptions(next))
+    setProject(null)
+    setEditCode('')
+    setLastRun(null)
+  }
+  // A changed size rebuilds the bill of parts; manual part edits are dropped so
+  // the user never gets a panel that no longer matches the carcass.
+  const update = (patch: Partial<ProjectOptions>) => {
+    setOptions((previous) => ({ ...previous, ...patch }))
+    setProject(null)
+    setEditCode('')
+    setLastRun(null)
+  }
+
+  // The scene has a single floor, so every group of one piece must share the
+  // same origin. Adding the groups one by one let the viewport ground each of
+  // them separately, which put the worktop on the floor next to the carcass.
+  const addAssembledToScene = (piece: FurnitureProject, label: string) =>
+    assembledProjectSceneGroups(piece).map((group) => addGeometry(
+      `${label} — ${tx(`project_group_${group.key}`)}`,
+      group.geometry, 'body', { name: `${piece.kind}-${group.key}` },
+      { color: group.color, material: group.material }, { keepPlacement: true },
+    ))
+
+  const createFurniture = () => {
+    const next = build()
+    setProject(next)
+    setEditCode(next.parts[0]?.code ?? '')
+    for (const id of assembled.current) removeGeometry(id)
+    assembled.current = addAssembledToScene(next, partName(next.nameKey))
+    onToast(tx('project_created'))
+  }
+
+  const splitFurniture = () => {
+    const next = project ?? build()
+    setProject(next)
+    for (const id of assembled.current) removeGeometry(id)
+    assembled.current = []
+    for (const entry of splitProjectGeometry(next)) {
+      addGeometry(entry.name, entry.geometry, 'body', { name: entry.part.code }, { color: entry.part.role === 'back' || entry.part.role === 'upperBack' ? '#c9a06a' : '#c99a5b', material: 'wood' })
+    }
+    onToast(tx('project_split_done'))
+  }
+
+  const generateGcode = () => {
+    const next = project ?? build()
+    setProject(next)
+    const run = combinedProjectGcode(next, machine)
+    setLastRun(run)
+    exportFile({ data: run.text, encoding: 'utf8', suggestedName: 'furniture-run.nc', title: tx('project_gcode') }, 'file', { name: 'furniture-run.nc' })
+    onToast(tx('project_gcode_done'))
+  }
+
+  const openLabelTab = () => {
+    setProject(project ?? build())
+    openLabels()
+  }
+
+  // Shops without a CNC send the same bill of parts to a cutting service.
+  const cutHeaders: CutListHeaders = {
+    code: tx('project_col_code'), name: tx('project_col_name'), width: tx('man_width'), height: tx('man_height'),
+    quantity: tx('project_col_qty'), material: tx('project_col_material'), thickness: tx('man_thickness'), edge: tx('project_col_edge'),
+  }
+
+  const prepareCutList = () => {
+    const next = project ?? build()
+    setProject(next)
+    const text = cutServiceCsv(serviceCutList(next), partName, cutHeaders)
+    exportFile({ data: text, encoding: 'utf8', suggestedName: 'cut-list.csv', title: tx('service_csv') }, 'file', { name: 'cut-list.csv' })
+    onToast(tx('service_csv_done'))
+  }
+
+  const copyCutList = async () => {
+    const text = cutServiceClipboard(serviceCutList(project ?? build()), partName, cutHeaders)
+    try {
+      await navigator.clipboard.writeText(text)
+      onToast(tx('service_copied'))
+    } catch {
+      const area = document.createElement('textarea')
+      area.value = text
+      document.body.appendChild(area)
+      area.select()
+      const copied = document.execCommand('copy')
+      area.remove()
+      onToast(tx(copied ? 'service_copied' : 'service_copy_failed'))
+    }
+  }
+
+  const loadSamples = () => setLibrary(addFurnitureSamples())
+  const cutList = serviceCutList(current)
+  const layoutTexts: CutLayoutTexts = {
+    title: tx('cutlayout_title'), sheet: tx('cutlayout_sheet'), material: tx('project_col_material'),
+    thickness: tx('man_thickness'), finished: tx('cutlayout_finished'), cut: tx('cutlayout_cut'),
+    sequence: tx('cutlayout_sequence'), trim: tx('cutlayout_trim'), rip: tx('cutlayout_rip'),
+    crosscut: tx('cutlayout_crosscut'), row: tx('cutlayout_row'), grain: tx('cutlayout_grain'),
+    allowance: tx('cutlayout_allowance'), oversize: tx('cutlayout_oversize'),
+    code: tx('project_col_code'), name: tx('project_col_name'),
+    edge: tx('project_col_edge'),
+    abs: tx('cutlayout_abs'), offcuts: tx('cutlayout_offcuts'), legend: tx('cutlayout_legend'),
+    legendEdge: tx('cutlayout_legend_edge'), legendRotated: tx('cutlayout_legend_rotated'),
+    legendQr: tx('cutlayout_legend_qr'), rotated: tx('cutlayout_rotated'), labelHint: tx('cutlayout_label_hint'),
+    piecesLabel: tx('cutlayout_pieces'), usedLabel: tx('cutlayout_used'),
+  }
+  const layout = cutLayout(cutList.parts, layoutOptions)
+  const layoutIndex = Math.min(layoutSheet, Math.max(0, layout.sheets.length - 1))
+  const layoutPercent = layout.area > 0 ? Math.round((layout.usedArea / layout.area) * 100) : 0
+  const printLayout = () => printDocument(cutPlanHtml(layout, partName, layoutTexts, materialName))
+  const exportLayout = () => exportFile({
+    data: cutPlanHtml(layout, partName, layoutTexts, materialName), encoding: 'utf8',
+    suggestedName: 'cut-layout.html', title: tx('cutlayout_save'),
+  }, 'file', { name: 'cut-layout.html' })
+
+  const saveToLibrary = () => {
+    const next = project ?? build()
+    setProject(next)
+    const updated = saveFurnitureToLibrary(next, saveName.trim() || partName(next.nameKey), undefined, libraryId || undefined)
+    setLibrary(updated)
+    setLibraryId(updated[0]?.id ?? '')
+    setSaveName(updated[0]?.name ?? '')
+    onToast(tx('library_saved'))
+  }
+
+  const openSaved = (entry: FurnitureLibraryEntry) => {
+    setKind(entry.kind)
+    setOptions(entry.options)
+    setProject(entry)
+    setLibraryId(entry.id)
+    setSaveName(libraryLabel(entry))
+    setEditCode(entry.parts[0]?.code ?? '')
+    setLastRun(null)
+    for (const id of assembled.current) removeGeometry(id)
+    assembled.current = addAssembledToScene(entry, libraryLabel(entry))
+    onToast(tx('library_opened'))
+  }
+
+  const openCatalog = (entry: CatalogEntry) => {
+    const next = catalogProject(entry)
+    setKind(entry.kind)
+    setOptions(next.options)
+    setProject(next)
+    setSaveName(catalogLabel(entry))
+    setLibraryId('')
+    setEditCode(next.parts[0]?.code ?? '')
+    setLastRun(null)
+    for (const id of assembled.current) removeGeometry(id)
+    assembled.current = addAssembledToScene(next, catalogLabel(entry))
+    onToast(tx('project_created'))
+  }
+
+  const deleteSaved = (entry: FurnitureLibraryEntry) => {
+    setLibrary(removeFurnitureFromLibrary(entry.id))
+    if (libraryId === entry.id) setLibraryId('')
+  }
+
+  const saveCustomFitting = () => {
+    const spec = featureSpec(fittingKind)
+    const milling = fittingKind === 'groove' || fittingKind === 'edgeRebate' || fittingKind === 'pocket'
+    setFittings(saveFitting({
+      name: fittingName, kind: fittingKind,
+      diameter: fittingDiameter || spec.diameter, depth: fittingDepth || spec.depth,
+      count: 1, spacing: 32, length: milling ? 100 : undefined, width: milling ? Math.max(6, fittingDiameter) : undefined, angle: 0,
+    }))
+    setFittingName('')
+    onToast(tx('hw_lib_saved'))
+  }
+
+  const pickOwnImage = async (file: File | null) => {
+    if (!file) return
+    setOwnBusy(true)
+    try {
+      setOwnImage(await fittingImageData(file))
+    } catch (error) {
+      console.error('SymCad fitting photo failed', error)
+      onToast(tx('man_failed'))
+    } finally {
+      setOwnBusy(false)
+    }
+  }
+
+  const addOwnModel = () => {
+    const brand = ownBrand.trim() || ownModel.trim()
+    if (!brand) return
+    setOwnModels(saveFittingModel({ brand, model: ownModel, kind: ownKind, size: ownSize, image: ownImage || undefined }))
+    setOwnBrand('')
+    setOwnModel('')
+    setOwnSize('')
+    setOwnImage('')
+    onToast(tx('hw_lib_saved'))
+  }
+
+  // Attaching keeps the piece as it is: only the order of fittings changes.
+  const attachOwnModel = (entry: CustomFittingModel) => {
+    const next = project ?? build()
+    const customFittings = attachFitting(next.options.customFittings, entry)
+    setOptions((previous) => ({ ...previous, customFittings }))
+    setProject({ ...next, options: { ...next.options, customFittings } })
+    onToast(tx('fitting_attach'))
+  }
+
+  const detachOwnModel = (id: string) => {
+    const next = project ?? build()
+    const customFittings = removeAttachedFitting(next.options.customFittings, id)
+    setOptions((previous) => ({ ...previous, customFittings }))
+    setProject({ ...next, options: { ...next.options, customFittings } })
+  }
+
+  const addCustomFitting = (fitting: CustomFitting) => {
+    if (!project) { onToast(tx('hw_lib_need')); return }
+    const added = fittingFeatures(fitting, Math.min(60, Math.max(10, edited.width / 2)), Math.min(60, Math.max(10, edited.height / 2)))
+    updatePart(edited.code, (part) => ({ ...part, features: [...part.features, ...added] }))
+    onToast(tx('hw_lib_added'))
+  }
+
+  const updatePart = (code: string, updater: (part: (typeof current.parts)[number]) => (typeof current.parts)[number]) => {
+    if (!project) return
+    setProject({ ...project, parts: project.parts.map((part) => part.code === code ? updater(part) : part) })
+  }
+  const edited = current.parts.find((part) => part.code === editCode) ?? current.parts[0]
+  useEffect(() => {
+    if (!current.parts.some((part) => part.code === editCode)) setEditCode(current.parts[0]?.code ?? '')
+  }, [current.parts, editCode])
+  const hingeFeature = edited?.features.find((feature) => feature.kind === 'hingeCup')
+  const setEdge = (edge: PartEdge, value: number) => {
+    if (!edited) return
+    updatePart(edited.code, (part) => ({ ...part, edgeBanding: { ...part.edgeBanding, [edge]: value > 0 ? value : undefined } }))
+  }
+  const setFeature = (id: string, patch: Partial<FurnitureFeature>) => {
+    if (!edited) return
+    updatePart(edited.code, (part) => ({ ...part, features: part.features.map((feature) => feature.id === id ? { ...feature, ...patch } : feature) }))
+  }
+  const removeFeature = (id: string) => {
+    if (!edited) return
+    updatePart(edited.code, (part) => ({ ...part, features: part.features.filter((feature) => feature.id !== id) }))
+  }
+  const addFeature = () => {
+    if (!edited) return
+    const id = `edit-${Date.now()}`
+    updatePart(edited.code, (part) => ({
+      ...part,
+      features: [...part.features, { id, kind: newFeatureKind, x: Math.min(60, part.width / 2), y: Math.min(60, part.height / 2), count: 1 }],
+    }))
+  }
+  const setHinge = (patch: Partial<FurnitureFeature>) => {
+    if (!edited) return
+    updatePart(edited.code, (part) => ({ ...part, features: part.features.map((feature) => feature.kind === 'hingeCup' ? { ...feature, ...patch } : feature) }))
+  }
+  const rebuildAssembled = () => {
+    if (!project) { onToast(tx('project_need')); return }
+    for (const id of assembled.current) removeGeometry(id)
+    assembled.current = addAssembledToScene(project, partName(project.nameKey))
+    onToast(tx('project_created'))
+  }
+
+  // Which extra construction fields make sense for the chosen model.
+  const frontKinds: FurnitureProjectKind[] = ['cabinet', 'kitchen', 'wardrobe', 'builtIn', 'bookcase', 'chest', 'bedside', 'tvStand', 'hallway', 'shoe']
+  const hasFronts = frontKinds.includes(kind)
+  const hasWorktop = ['kitchen', 'cabinet', 'table', 'desk', 'coffee'].includes(kind)
+
+  const edgeLabel = (part: (typeof current.parts)[number]) => (['front', 'back', 'left', 'right'] as PartEdge[])
+    .map((edge) => `${tx(`label_${edge}`).slice(0, 1).toUpperCase()}${part.edgeBanding[edge] ?? 0}`)
+    .join(' / ')
+
+  return (
+    <div>
+      <Note text={tx('project_note')} />
+      <div style={card} data-furniture-catalog>
+        <p style={{ fontSize: 12.5, fontWeight: 600, margin: '0 0 4px' }}>
+          {tx('catalog_title')} · {FURNITURE_CATALOG.length} {tx('catalog_models')}
+        </p>
+        <Note text={tx('catalog_note')} />
+        <Row>
+          <Field text={tx('catalog_section')}>
+            <select data-catalog-section value={catalogGroup} style={input} onChange={(event) => {
+              const section = event.currentTarget.value as CatalogSection
+              setCatalogGroup(section)
+              setCatalogId(FURNITURE_CATALOG.find((entry) => entry.section === section)?.id ?? '')
+            }}>
+              {CATALOG_SECTIONS.map((section) => (
+                <option key={section} value={section}>{tx(`catalog_section_${section}`)} ({catalogCountsBySection[section]})</option>
+              ))}
+            </select>
+          </Field>
+          <Field text={tx('catalog_search')}>
+            <input data-catalog-search value={catalogQuery} style={input} onChange={(event) => setCatalogQuery(event.currentTarget.value)} />
+          </Field>
+        </Row>
+        {catalogEntry && catalogPreview && (
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '8px 0' }}>
+            <span
+              data-catalog-preview={catalogEntry.id}
+              title={catalogLabel(catalogEntry)}
+              style={{ display: 'block', lineHeight: 0, background: '#f8fafc', borderRadius: 8 }}
+              dangerouslySetInnerHTML={{ __html: catalogThumbnail(catalogEntry, { width: 190, height: 140 }) }}
+            />
+            <div style={{ fontSize: 12 }}>
+              <p style={{ margin: '0 0 2px', fontWeight: 600 }}>{catalogLabel(catalogEntry)}</p>
+              <p style={{ margin: '0 0 2px', color: 'var(--text-dim, #94a3b8)' }}>
+                {catalogPreview.options.width} × {catalogPreview.options.height} × {catalogPreview.options.depth} · {partName(catalogPreview.nameKey)}
+              </p>
+              <p style={{ margin: '0 0 6px', color: 'var(--text-dim, #94a3b8)' }}>
+                {tx('catalog_finish')}: {catalogFinishText(catalogEntry, (key) => tx(key))}
+              </p>
+              <button data-catalog-open={catalogEntry.id} style={button} onClick={() => openCatalog(catalogEntry)}>{tx('catalog_open')}</button>
+            </div>
+          </div>
+        )}
+        {catalogHardware.length > 0 && (
+          <div data-catalog-hardware style={{ margin: '0 0 8px' }}>
+            <p style={{ fontSize: 12, fontWeight: 600, margin: '0 0 4px' }}>
+              {tx('catalog_hardware')} · {catalogHardware.length}
+            </p>
+            <Table
+              head={[tx('project_hardware_list'), tx('fitting_model'), tx('fitting_size'), tx('project_col_qty')]}
+              rows={hardwareRows(catalogHardware, true)}
+            />
+          </div>
+        )}
+        {catalogEntries.length > 0 ? (
+          <div style={{ maxHeight: 320, overflow: 'auto' }} data-catalog-list>
+            <Table
+              head={['', tx('project_col_name'), tx('project_col_size'), '']}
+              rows={catalogEntries.map((entry) => [
+                <span
+                  key={`${entry.id}-preview`}
+                  data-catalog-row-preview={entry.id}
+                  title={catalogLabel(entry)}
+                  style={{ display: 'block', lineHeight: 0 }}
+                  dangerouslySetInnerHTML={{ __html: catalogThumbnail(entry, { width: 46, height: 36 }) }}
+                />,
+                <button
+                  key={`${entry.id}-select`}
+                  data-catalog-select={entry.id}
+                  onClick={() => setCatalogId(entry.id)}
+                  style={{ ...button, border: 'none', background: 'transparent', padding: 0, textAlign: 'left', fontWeight: entry.id === catalogEntry?.id ? 600 : 400 }}
+                >{catalogLabel(entry)}</button>,
+                `${entry.options.width ?? ''} × ${entry.options.height ?? ''} × ${entry.options.depth ?? ''}`,
+                <button key={`${entry.id}-open`} data-catalog-open-row={entry.id} style={button} onClick={() => openCatalog(entry)}>{tx('catalog_open')}</button>,
+              ])}
+            />
+          </div>
+        ) : <p style={{ fontSize: 11.5, margin: 0, color: 'var(--text-dim, #94a3b8)' }}>{tx('catalog_empty')}</p>}
+      </div>
+      <Row>
+        <Field text={tx('project_type')}>
+          <select data-project-kind value={kind} style={input} onChange={(event) => changeKind(event.currentTarget.value as FurnitureProjectKind)}>
+            {FURNITURE_PROJECTS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.nameKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('man_width')}><span data-project-width>{numberInput(options.width, (value) => update({ width: value }), 10)}</span></Field>
+        <Field text={tx('man_height')}><span data-project-height>{numberInput(options.height, (value) => update({ height: value }), 10)}</span></Field>
+        <Field text={tx('project_depth')}><span data-project-depth>{numberInput(options.depth, (value) => update({ depth: value }), 10)}</span></Field>
+        <Field text={tx('man_thickness')}><span data-project-thickness>{numberInput(options.thickness, (value) => update({ thickness: value }), 1)}</span></Field>
+      </Row>
+      <Row>
+        <Field text={tx('project_carcass_material')}>
+          <select data-project-material value={options.material} style={input} onChange={(event) => update({ material: event.currentTarget.value })}>
+            {FURNITURE_MATERIALS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('project_door_material')}>
+          <select data-project-door-material value={options.doorMaterial} style={input} onChange={(event) => update({ doorMaterial: event.currentTarget.value, glassDoors: event.currentTarget.value === 'glass' })}>
+            {FURNITURE_MATERIALS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('project_worktop_material')}>
+          <select data-project-worktop-material value={options.worktopMaterial} style={input} onChange={(event) => update({ worktopMaterial: event.currentTarget.value })}>
+            {FURNITURE_MATERIALS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+          </select>
+        </Field>
+        <span style={{ fontSize: 11.5, opacity: 0.7, maxWidth: 420 }}>{tx('catalog_materials_note')}</span>
+      </Row>
+      <Row>
+        <Field text={tx('project_shelves')}>{numberInput(options.shelfCount, (value) => update({ shelfCount: Math.round(value) }), 1)}</Field>
+        <Field text={tx('project_shelf_support')}>
+          <select data-project-shelf-support value={options.shelfSupport} style={input} onChange={(event) => update({ shelfSupport: event.currentTarget.value as ProjectOptions['shelfSupport'] })}>
+            <option value="pins">{tx('shelf_support_pins')}</option>
+            <option value="fixed">{tx('shelf_support_fixed')}</option>
+          </select>
+        </Field>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+          <input data-project-rail type="checkbox" checked={options.hangingRail} onChange={(event) => update({ hangingRail: event.target.checked })} />
+          {tx('project_hanging_rail')}
+        </label>
+        <Field text={tx('project_doors')}>{numberInput(options.doorCount, (value) => update({ doorCount: Math.round(value) }), 1)}</Field>
+        <Field text={tx('project_drawers')}>{numberInput(options.drawerCount, (value) => update({ drawerCount: Math.round(value) }), 1)}</Field>
+        <Field text={tx('project_plinth')}>{numberInput(options.plinthHeight, (value) => update({ plinthHeight: value }), 10)}</Field>
+        <Field text={tx('project_plinth_setback')}>{numberInput(options.plinthSetback, (value) => update({ plinthSetback: value }), 5)}</Field>
+        <Field text={tx('project_back')}>{numberInput(options.backThickness, (value) => update({ backThickness: value }), 1)}</Field>
+        <Field text={tx('project_door_thickness')}>{numberInput(options.doorThickness, (value) => update({ doorThickness: value }), 1)}</Field>
+        <Field text={tx('project_edge')}>
+          <select value={options.edgeThickness} style={input} onChange={(event) => update({ edgeThickness: Number(event.currentTarget.value) })}>
+            {EDGE_THICKNESSES.map((value) => <option key={value} value={value}>{value} mm</option>)}
+          </select>
+        </Field>
+        <Field text={tx('project_output')}>
+          <select data-project-output value={options.output} style={input} onChange={(event) => update({ output: event.currentTarget.value as ProjectOptions['output'] })}>
+            <option value="cnc">{tx('project_output_cnc')}</option>
+            <option value="cutService">{tx('project_output_service')}</option>
+          </select>
+        </Field>
+      </Row>
+      {kind === 'kitchen' && (
+        <Row>
+          <Field text={tx('project_upper_height')}>{numberInput(options.upperHeight, (value) => update({ upperHeight: value }), 10)}</Field>
+          <Field text={tx('project_upper_depth')}>{numberInput(options.upperDepth, (value) => update({ upperDepth: value }), 10)}</Field>
+          <Field text={tx('project_upper_shelves')}>{numberInput(options.upperShelfCount, (value) => update({ upperShelfCount: Math.round(value) }), 1)}</Field>
+          <Field text={tx('project_upper_doors')}>{numberInput(options.upperDoorCount, (value) => update({ upperDoorCount: Math.round(value) }), 1)}</Field>
+          <Field text={tx('project_upper_gap')}>{numberInput(options.upperGap, (value) => update({ upperGap: value }), 10)}</Field>
+          <Field text={tx('project_overhang')}>
+            <select data-upper-overhang value={options.upperOverhang} style={input} onChange={(event) => update({ upperOverhang: Number(event.currentTarget.value) })}>
+              <option value={0}>{tx('project_overhang_none')}</option>
+              <option value={16}>16 mm</option>
+              <option value={18}>18 mm</option>
+            </select>
+          </Field>
+        </Row>
+      )}
+      {kind === 'kitchen' && options.handleType === 'none' && options.upperOverhang > 0 && <Note text={tx('project_overhang_note')} />}
+      <Row>
+        <Field text={tx('project_handle')}>
+          <select value={options.handleType} style={input} onChange={(event) => {
+            const value = event.currentTarget.value as ProjectOptions['handleType']
+            const picked = value === 'bar' || value === 'knob' ? defaultHandleModel(value === 'knob' ? 'knob' : 'bar') : undefined
+            update({ handleType: value, ...(picked ? { handleModel: picked } : {}), ...(value === 'recessed' || value === 'knob' || value === 'none' ? { longLowerHandle: false } : {}) })
+          }}>
+            <option value="bar">{tx('project_handle_bar')}</option>
+            <option value="recessed">{tx('project_handle_recessed')}</option>
+            <option value="profile">{tx('project_handle_profile')}</option>
+            <option value="knob">{tx('project_handle_knob')}</option>
+            <option value="none">{tx('project_handle_none')}</option>
+          </select>
+        </Field>
+        {handleChoices.length > 0 && (
+          <Field text={tx('project_handle_model')}>
+            <select data-handle-model value={handleModel?.id ?? ''} style={input} onChange={(event) => {
+              const model = fittingById(event.currentTarget.value)
+              const first = model?.lengths?.[0]
+              update({ handleModel: event.currentTarget.value, ...(first ? { handleSpacing: first.spacing } : {}), ...(first?.length ? { handleLength: first.length } : {}) })
+            }}>
+              {handleChoices.map((model) => (
+                <option key={model.id} value={model.id}>{`${model.brand} · ${model.model}${model.size ? ` · ${model.size}` : ''}`}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {options.handleType === 'bar' && (
+          <Field text={tx('project_handle_length')}>
+            <select data-handle-length value={String(Math.round(options.handleSpacing))} style={input} onChange={(event) => {
+              const spacing = Number(event.currentTarget.value)
+              const choice = handleModel?.lengths?.find((entry) => entry.spacing === spacing)
+              update({ handleSpacing: spacing, ...(choice?.length ? { handleLength: choice.length } : {}) })
+            }}>
+              {(() => {
+                const lengths = handleModel?.lengths ?? []
+                const listed = lengths.some((entry) => entry.spacing === Math.round(options.handleSpacing))
+                return (
+                  <>
+                    {listed ? null : <option value={Math.round(options.handleSpacing)}>{`${Math.round(options.handleSpacing)} mm`}</option>}
+                    {lengths.map((entry) => (
+                      <option key={entry.spacing} value={entry.spacing}>
+                        {entry.length ? `${entry.length} mm · C ${entry.spacing}` : `C ${entry.spacing}`}
+                      </option>
+                    ))}
+                  </>
+                )
+              })()}
+            </select>
+          </Field>
+        )}
+        {options.handleType !== 'bar' && options.handleType !== 'knob' && (
+          <Field text={tx('project_handle_length')}>{numberInput(options.handleLength, (value) => update({ handleLength: value }), 10)}</Field>
+        )}
+        <Field text={tx('project_hinge_cup')}>{numberInput(options.hingeCupDiameter, (value) => update({ hingeCupDiameter: value }), 1)}</Field>
+        <Field text={tx('project_hinge_depth')}>{numberInput(options.hingeCupDepth, (value) => update({ hingeCupDepth: value }), 0.5)}</Field>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+          <input type="checkbox" checked={options.longLowerHandle} onChange={(event) => update({ longLowerHandle: event.target.checked })} />
+          {tx('project_long_lower')}
+        </label>
+      </Row>
+      <div data-project-construction><Row>
+        <Field text={tx('project_mount')}>
+          <select data-project-mount value={options.mount} style={input} onChange={(event) => update({ mount: event.currentTarget.value as ProjectOptions['mount'] })}>
+            <option value="floor">{tx('mount_floor')}</option>
+            <option value="wall">{tx('mount_wall')}</option>
+          </select>
+        </Field>
+        {hasFronts && (
+          <Field text={tx('project_door_style')}>
+            <select data-project-door-style value={options.doorStyle} style={input} onChange={(event) => update({ doorStyle: event.currentTarget.value as ProjectOptions['doorStyle'] })}>
+              <option value="hinged">{tx('door_hinged')}</option>
+              <option value="sliding">{tx('door_sliding')}</option>
+            </select>
+          </Field>
+        )}
+        {hasFronts && (
+          <Field text={tx('project_niche')}>
+            <select data-project-niche value={options.niche} style={input} onChange={(event) => update({ niche: event.currentTarget.value as ProjectOptions['niche'] })}>
+              <option value="none">{tx('niche_none')}</option>
+              <option value="oven">{tx('niche_oven')}</option>
+              <option value="ovenMicrowave">{tx('niche_oven_microwave')}</option>
+              <option value="fridge">{tx('niche_fridge')}</option>
+              <option value="washer">{tx('niche_washer')}</option>
+            </select>
+          </Field>
+        )}
+        {hasFronts && (
+          <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+            <input data-project-corner type="checkbox" checked={options.corner} onChange={(event) => update({ corner: event.target.checked })} />
+            {tx('project_corner')}
+          </label>
+        )}
+        {hasFronts && options.drawerCount > 0 && (
+          <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+            <input data-project-mixed type="checkbox" checked={options.mixedFronts} onChange={(event) => update({ mixedFronts: event.target.checked })} />
+            {tx('project_mixed_fronts')}
+          </label>
+        )}
+        {hasFronts && (
+          <Field text={tx('project_top_cabinet')}>{numberInput(options.topCabinetHeight, (value) => update({ topCabinetHeight: value }), 10)}</Field>
+        )}
+        {kind === 'desk' && (
+          <>
+            <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+              <input data-project-hutch type="checkbox" checked={options.hutch} onChange={(event) => update({ hutch: event.target.checked })} />
+              {tx('project_hutch')}
+            </label>
+            <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+              <input data-project-modesty type="checkbox" checked={options.modesty} onChange={(event) => update({ modesty: event.target.checked })} />
+              {tx('project_modesty')}
+            </label>
+          </>
+        )}
+        {kind === 'bench' && (
+          <>
+            <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+              <input data-project-lower-shelf type="checkbox" checked={options.lowerShelf} onChange={(event) => update({ lowerShelf: event.target.checked })} />
+              {tx('project_lower_shelf')}
+            </label>
+            <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+              <input data-project-backrest type="checkbox" checked={options.backrest} onChange={(event) => update({ backrest: event.target.checked })} />
+              {tx('project_backrest')}
+            </label>
+          </>
+        )}
+        {kind === 'shelving' && (
+          <Field text={tx('project_columns')}>{numberInput(options.columns, (value) => update({ columns: Math.round(value) }), 1)}</Field>
+        )}
+        {kind === 'bed' && (
+          <>
+            <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+              <input data-project-bunk type="checkbox" checked={options.bunk} onChange={(event) => update({ bunk: event.target.checked })} />
+              {tx('project_bunk')}
+            </label>
+            <Field text={tx('project_underbed')}>{numberInput(options.underbedDrawers, (value) => update({ underbedDrawers: Math.round(value) }), 1)}</Field>
+          </>
+        )}
+        {kind === 'box' && (
+          <>
+            <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+              <input data-project-lid type="checkbox" checked={options.lid} onChange={(event) => update({ lid: event.target.checked })} />
+              {tx('project_lid')}
+            </label>
+            <Field text={tx('project_entry_hole')}>{numberInput(options.entryHole, (value) => update({ entryHole: value }), 10)}</Field>
+          </>
+        )}
+        {hasWorktop && (
+          <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', marginTop: 16 }}>
+            <input data-project-worktop type="checkbox" checked={options.worktop} onChange={(event) => update({ worktop: event.target.checked })} />
+            {tx('project_worktop')}
+          </label>
+        )}
+        {hasWorktop && (
+          <Field text={tx('project_worktop_thickness')}>{numberInput(options.worktopThickness, (value) => update({ worktopThickness: value }), 1)}</Field>
+        )}
+        {hasWorktop && (
+          <Field text={tx('project_sink_cutout')}>{numberInput(options.sinkCutout, (value) => update({ sinkCutout: value }), 10)}</Field>
+        )}
+        {hasWorktop && (
+          <Field text={tx('project_basin_cutout')}>{numberInput(options.basinCutout, (value) => update({ basinCutout: value }), 10)}</Field>
+        )}
+        {(kind === 'table' || kind === 'coffee' || kind === 'desk') && (
+          <Field text={tx('project_top_shape')}>
+            <select data-project-top-shape value={options.topShape} style={input} onChange={(event) => update({ topShape: event.currentTarget.value as ProjectOptions['topShape'] })}>
+              <option value="rect">{tx('top_rect')}</option>
+              <option value="round">{tx('top_round')}</option>
+            </select>
+          </Field>
+        )}
+      </Row></div>
+      <div data-hardware-options><Row>
+        <Field text={tx('project_hinge_system')}>
+          <select value={options.hingeSystem} style={input} onChange={(event) => {
+            const id = event.currentTarget.value as ProjectOptions['hingeSystem']
+            const spec = hingeById(id)
+            update({ hingeSystem: id, hingeCupDiameter: spec.cupDiameter, hingeCupDepth: spec.cupDepth })
+          }}>
+            {HINGE_SYSTEMS.map((entry) => {
+              const brand = fittingFor('hinge', entry.id)?.brand
+              return <option key={entry.id} value={entry.id}>{brand ? `${brand} · ` : ''}{tx(entry.labelKey.replace('ui.', ''))}</option>
+            })}
+          </select>
+        </Field>
+        <Field text={tx('project_drawer_system')}>
+          <select value={options.drawerSystem} style={input} onChange={(event) => update({ drawerSystem: event.currentTarget.value as ProjectOptions['drawerSystem'] })}>
+            {DRAWER_SYSTEMS.map((entry) => {
+              const brand = fittingFor('drawer', entry.id)?.brand
+              return <option key={entry.id} value={entry.id}>{brand ? `${brand} · ` : ''}{tx(entry.labelKey.replace('ui.', ''))}</option>
+            })}
+          </select>
+        </Field>
+        <Field text={tx('project_lift_system')}>
+          <select value={options.liftSystem} style={input} onChange={(event) => update({ liftSystem: event.currentTarget.value as ProjectOptions['liftSystem'] })}>
+            {LIFT_SYSTEMS.map((entry) => {
+              const brand = fittingFor('lift', entry.id)?.brand
+              return <option key={entry.id} value={entry.id}>{brand ? `${brand} · ` : ''}{tx(entry.labelKey.replace('ui.', ''))}</option>
+            })}
+          </select>
+        </Field>
+        <Field text={tx('project_connector_system')}>
+          <select value={options.connectorSystem} style={input} onChange={(event) => update({ connectorSystem: event.currentTarget.value as ProjectOptions['connectorSystem'] })}>
+            {CONNECTOR_SYSTEMS.map((entry) => {
+              const brand = fittingFor('connector', entry.id)?.brand
+              return <option key={entry.id} value={entry.id}>{brand ? `${brand} · ` : ''}{tx(entry.labelKey.replace('ui.', ''))}</option>
+            })}
+          </select>
+        </Field>
+        <Field text={tx('project_profile_model')}>
+          <select value={options.handleProfile} style={input} onChange={(event) => update({ handleProfile: event.currentTarget.value as ProjectOptions['handleProfile'] })}>
+            {PROFILE_HANDLES.map((entry) => {
+              const brand = fittingFor('profile', entry.id)?.brand
+              return <option key={entry.id} value={entry.id}>{brand ? `${brand} · ` : ''}{tx(entry.labelKey.replace('ui.', ''))}</option>
+            })}
+          </select>
+        </Field>
+        <Field text={tx('project_handle_spacing')}>{numberInput(options.handleSpacing, (value) => update({ handleSpacing: value }), 8)}</Field>
+      </Row></div>
+      {options.connectorSystem === 'genifix' && <Note text={tx('project_genifix_note')} />}
+      {options.connectorSystem === 'cabineo' && <Note text={tx('project_cabineo_note')} />}
+      {(options.connectorSystem === 'genifix' || options.connectorSystem === 'cabineo') && (
+        <div data-connector-sizes style={card}>
+          <p style={{ fontSize: 12, fontWeight: 600, margin: '0 0 4px' }}>{tx('conn_spec_title')}</p>
+          <Note text={tx('conn_spec_note')} />
+          <Row>
+            {options.connectorSystem === 'genifix' ? (<>
+              <Field text={`${tx('conn_spec_pocket')} ${tx('conn_spec_length')}`}>{numberInput(options.genifixPocketLength, (value) => update({ genifixPocketLength: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_pocket')} ${tx('conn_spec_width')}`}>{numberInput(options.genifixPocketWidth, (value) => update({ genifixPocketWidth: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_pocket')} ${tx('conn_spec_depth')}`}>{numberInput(options.genifixPocketDepth, (value) => update({ genifixPocketDepth: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_cam')} Ø`}>{numberInput(options.genifixCamDiameter, (value) => update({ genifixCamDiameter: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_cam')} ${tx('conn_spec_depth')}`}>{numberInput(options.genifixCamDepth, (value) => update({ genifixCamDepth: value }), 0.5)}</Field>
+            </>) : (<>
+              <Field text={`${tx('conn_spec_pocket')} ${tx('conn_spec_length')}`}>{numberInput(options.cabineoPocketLength, (value) => update({ cabineoPocketLength: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_pocket')} ${tx('conn_spec_width')}`}>{numberInput(options.cabineoPocketWidth, (value) => update({ cabineoPocketWidth: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_pocket')} ${tx('conn_spec_depth')}`}>{numberInput(options.cabineoPocketDepth, (value) => update({ cabineoPocketDepth: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_pilot')} Ø`}>{numberInput(options.cabineoPilotDiameter, (value) => update({ cabineoPilotDiameter: value }), 1)}</Field>
+              <Field text={`${tx('conn_spec_pilot')} ${tx('conn_spec_depth')}`}>{numberInput(options.cabineoPilotDepth, (value) => update({ cabineoPilotDepth: value }), 1)}</Field>
+            </>)}
+          </Row>
+        </div>
+      )}
+      {options.output === 'cutService' && (
+        <div data-project-service>
+          <Note text={tx('service_note')} />
+          <Row>
+            <button data-project-cutlist-csv style={button} onClick={prepareCutList}>{tx('service_csv')}</button>
+            <button data-project-cutlist-copy style={button} onClick={() => void copyCutList()}>{tx('service_copy')}</button>
+            <button data-project-service-labels style={button} onClick={openLabelTab}>{tx('service_labels')}</button>
+          </Row>
+          <div data-service-summary style={{ fontSize: 12, opacity: 0.85, marginTop: 6 }}>
+            {tx('service_summary')}: {cutServiceSummary(cutList)}
+          </div>
+          <div data-project-cutlayout style={{ marginTop: 10 }}>
+            <div style={{ fontWeight: 600, fontSize: 12.5, margin: '8px 0 4px' }}>{tx('cutlayout_title')}</div>
+            <Note text={tx('cutlayout_note')} />
+            <Row>
+              <Field text={tx('cutlayout_sheet_size')}>
+                <select data-cutlayout-sheet value={`${layoutOptions.sheetWidth}x${layoutOptions.sheetHeight}`} style={input} onChange={(event) => {
+                  const [width, height] = event.currentTarget.value.split('x').map(Number)
+                  if (width && height) {
+                    setLayoutOptions({ ...layoutOptions, sheetWidth: width, sheetHeight: height })
+                    setLayoutSheet(0)
+                  }
+                }}>
+                  {SHEET_SIZES.map((entry) => <option key={entry.id} value={`${entry.width}x${entry.depth}`}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+                </select>
+              </Field>
+              <Field text={tx('cutlayout_allow_w')}>
+                <span data-cutlayout-allow-w>{numberInput(layoutOptions.allowanceWidth, (value) => setLayoutOptions({ ...layoutOptions, allowanceWidth: Math.max(0, value) }), 1)}</span>
+              </Field>
+              <Field text={tx('cutlayout_allow_h')}>
+                <span data-cutlayout-allow-h>{numberInput(layoutOptions.allowanceHeight, (value) => setLayoutOptions({ ...layoutOptions, allowanceHeight: Math.max(0, value) }), 1)}</span>
+              </Field>
+              <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input data-cutlayout-grain type="checkbox" checked={layoutOptions.grain} onChange={(event) => setLayoutOptions({ ...layoutOptions, grain: event.target.checked })} />
+                {tx('cutlayout_grain')}
+              </label>
+              <button data-cutlayout-print style={button} onClick={printLayout}>{tx('cutlayout_print')}</button>
+              <button data-cutlayout-html style={button} onClick={exportLayout}>{tx('cutlayout_save')}</button>
+            </Row>
+            <div data-cutlayout-summary style={{ fontSize: 12, opacity: 0.85, marginTop: 6 }}>
+              {tx('cutlayout_summary')}: {layout.sheets.length} · {layout.pieceCount} {tx('cutlayout_pieces')} · {layoutPercent}% {tx('cutlayout_used')} · {tx('cutlayout_offcuts')} {layout.sheets[layoutIndex]?.offcuts.length ?? 0} · {tx('cutlayout_allowance')} +{layoutOptions.allowanceWidth}/+{layoutOptions.allowanceHeight} mm
+            </div>
+            {layout.sheets.length > 0 && (
+              <>
+                {layout.sheets.length > 1 && (
+                  <Row>
+                    <Field text={tx('cutlayout_preview')}>
+                      <select value={layoutIndex} style={input} onChange={(event) => setLayoutSheet(Number(event.currentTarget.value))}>
+                        {layout.sheets.map((entry) => <option key={entry.index} value={entry.index - 1}>{tx('cutlayout_sheet')} {entry.index} — {entry.width} × {entry.height}</option>)}
+                      </select>
+                    </Field>
+                  </Row>
+                )}
+                <div
+                  data-cutlayout-preview
+                  style={{ background: '#e2e8f0', borderRadius: 8, padding: 8, marginTop: 8, overflow: 'auto' }}
+                  dangerouslySetInnerHTML={{ __html: cutSheetSvg(layout.sheets[layoutIndex], layout.options, partName, layoutTexts, materialName) }}
+                />
+              </>
+            )}
+            {layout.oversized.length > 0 && (
+              <p style={{ fontSize: 12, color: '#b91c1c', margin: '6px 0 0' }}>
+                {tx('cutlayout_oversize')}: {layout.oversized.map((piece) => `${piece.code} ${piece.cutWidth}×${piece.cutHeight}`).join(', ')}
+              </p>
+            )}
+            <Note text={tx('cutlayout_print_hint')} />
+          </div>
+        </div>
+      )}
+      <Row>
+        <button data-project-create style={button} onClick={createFurniture}>{tx('project_create')}</button>
+        <button data-project-split style={button} onClick={splitFurniture}>{tx('project_split')}</button>
+        <button data-project-gcode style={button} onClick={generateGcode}>{tx('project_gcode')}</button>
+        <button data-project-labels style={button} onClick={openLabelTab}>{tx('project_labels')}</button>
+      </Row>
+      {project && <div style={{ marginTop: 8 }}><FurnitureInspect project={project} tx={tx} /></div>}
+      <div style={card} data-project-library>
+        <p style={{ fontSize: 11.5, margin: '0 0 6px', color: 'var(--text-dim, #94a3b8)' }}>{tx('library_note')}</p>
+        <Row>
+          <input data-library-name value={saveName} placeholder={tx('library_name')} style={{ ...input, width: 200 }} onChange={(event) => setSaveName(event.currentTarget.value)} />
+          <button data-project-save style={button} onClick={saveToLibrary}>{tx('library_save')}</button>
+          <button data-library-samples style={button} onClick={loadSamples}>{tx('library_samples')}</button>
+          {libraryId && <button data-project-save-as style={button} onClick={() => { setLibraryId(''); setSaveName('') }}>{tx('library_new')}</button>}
+        </Row>
+        {library.length > 0 ? (
+          <Table
+            head={['', tx('project_col_name'), tx('library_type'), tx('project_col_size'), '']}
+            rows={library.map((entry) => [
+              // The drawing is built from the entry's own panels, so the row
+              // shows the piece itself, not a guess from its name.
+              <span
+                key={`${entry.id}-preview`}
+                data-library-preview={entry.id}
+                title={libraryLabel(entry)}
+                style={{ display: 'block', lineHeight: 0 }}
+                dangerouslySetInnerHTML={{ __html: libraryThumbnail(entry, { width: 84, height: 64 }) }}
+              />,
+              libraryLabel(entry),
+              partName(entry.nameKey),
+              `${entry.options.width} × ${entry.options.height} × ${entry.options.depth}`,
+              <span key={entry.id}>
+                <button data-library-open={entry.id} style={button} onClick={() => openSaved(entry)}>{tx('library_open')}</button>
+                <button data-library-delete={entry.id} style={button} onClick={() => deleteSaved(entry)}>{tx('project_remove')}</button>
+              </span>,
+            ])}
+          />
+        ) : <p style={{ fontSize: 11.5, margin: 0, color: 'var(--text-dim, #94a3b8)' }}>{tx('library_empty')}</p>}
+      </div>
+      <p data-project-summary style={{ fontSize: 11.5, color: 'var(--text-dim, #94a3b8)', margin: '4px 0 8px' }}>
+        {tx('project_summary')
+          .replace('{{parts}}', String(current.parts.length))
+          .replace('{{area}}', projectArea(current).toFixed(2))
+          .replace('{{doors}}', String(current.parts.filter((part) => /door/i.test(part.role)).reduce((sum, part) => sum + part.quantity, 0)))
+          .replace('{{drawers}}', String(current.parts.filter((part) => part.role === 'drawerFront').reduce((sum, part) => sum + part.quantity, 0)))}
+      </p>
+      <div style={card}>
+        <Table
+          head={[tx('project_col_code'), tx('project_col_name'), tx('project_col_size'), tx('project_col_material'), tx('project_col_qty'), tx('project_col_edge')]}
+          rows={current.parts.map((part) => [
+            part.code,
+            partName(part.nameKey),
+            `${part.width} × ${part.height} × ${part.thickness}`,
+            materialName(part.material),
+            String(part.quantity),
+            edgeLabel(part),
+          ])}
+        />
+      </div>
+      <div style={card} data-hardware-list>
+        <Table
+          head={[tx('project_hardware_list'), tx('fitting_model'), tx('fitting_size'), tx('project_col_qty')]}
+          rows={hardwareRows(hardwareOf(current), false, current)}
+        />
+      </div>
+      <div style={card} data-own-fittings>
+        <p style={{ fontSize: 12.5, fontWeight: 600, margin: '0 0 4px' }}>
+          {tx('fitting_catalog')} · {ownModels.length}
+        </p>
+        <Note text={tx('fitting_catalog_note')} />
+        <Row>
+          <Field text={tx('fitting_brand')}>
+            <input data-own-brand value={ownBrand} style={{ ...input, width: 140 }} onChange={(event) => setOwnBrand(event.currentTarget.value)} />
+          </Field>
+          <Field text={tx('fitting_model')}>
+            <input data-own-model value={ownModel} style={{ ...input, width: 180 }} onChange={(event) => setOwnModel(event.currentTarget.value)} />
+          </Field>
+          <Field text={tx('fitting_type')}>
+            <select data-own-type value={ownKind} style={input} onChange={(event) => setOwnKind(event.currentTarget.value as FittingKind)}>
+              {FITTING_KINDS.map((kind) => <option key={kind} value={kind}>{fittingKindName(kind, i18n.language)}</option>)}
+            </select>
+          </Field>
+          <Field text={tx('fitting_size')}>
+            <input data-own-size value={ownSize} placeholder="Ø35 × 12" style={{ ...input, width: 150 }} onChange={(event) => setOwnSize(event.currentTarget.value)} />
+          </Field>
+          <Field text={tx('fitting_image')}>
+            <input
+              data-own-image
+              type="file"
+              accept="image/*"
+              style={{ ...input, width: 190 }}
+              onChange={(event) => void pickOwnImage(event.currentTarget.files?.[0] ?? null)}
+            />
+          </Field>
+          <button data-own-add style={button} disabled={ownBusy} onClick={addOwnModel}>{tx('fitting_add')}</button>
+          {ownImage && <img src={ownImage} alt="" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 5, border: '1px solid rgba(148,163,184,0.35)' }} />}
+        </Row>
+        {ownModels.length > 0 ? (
+          <Table
+            head={[tx('fitting_image'), tx('fitting_brand'), tx('fitting_model'), tx('fitting_type'), tx('fitting_size'), tx('project_col_qty'), '']}
+            rows={ownModels.map((entry) => {
+              const quantity = attachedQuantity(current.options.customFittings, entry.id)
+              return [
+                entry.image
+                  ? <img key={`${entry.id}-image`} data-own-preview={entry.id} src={entry.image} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 4 }} />
+                  : '—',
+                entry.brand,
+                entry.model,
+                fittingKindName(entry.kind, i18n.language),
+                entry.size || '—',
+                String(quantity),
+                <span key={entry.id}>
+                  <button data-own-attach={entry.id} style={button} onClick={() => attachOwnModel(entry)}>{tx('fitting_attach')}</button>
+                  {quantity > 0 && <button data-own-detach={entry.id} style={button} onClick={() => detachOwnModel(entry.id)}>×</button>}
+                  <button data-own-delete={entry.id} style={button} onClick={() => setOwnModels(removeFittingModel(entry.id))}>{tx('project_remove')}</button>
+                </span>,
+              ]
+            })}
+          />
+        ) : <p style={{ fontSize: 11.5, margin: 0, color: 'var(--text-dim, #94a3b8)' }}>{tx('fitting_empty')}</p>}
+        {(current.options.customFittings?.length ?? 0) > 0 && (
+          <p data-own-attached style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--text-dim, #94a3b8)' }}>
+            {tx('fitting_attached')}: {(current.options.customFittings ?? []).map((line) => `${line.brand} ${line.model} ×${line.quantity}`).join(' · ')}
+          </p>
+        )}
+      </div>
+      {project && edited && (
+        <div style={card} data-part-editor data-feature-list={JSON.stringify(edited.features.map((feature) => ({
+          kind: feature.kind, x: feature.x, y: feature.y,
+          length: feature.length ?? null, width: feature.width ?? null, depth: feature.depth ?? null, angle: feature.angle ?? 0,
+        })))}>
+          <p style={{ fontSize: 11.5, margin: '0 0 6px', color: 'var(--text-dim, #94a3b8)' }}>{tx('project_edit_note')}</p>
+          <Row>
+            <Field text={tx('project_edit_part')}>
+              <select data-part-select value={edited.code} style={input} onChange={(event) => setEditCode(event.currentTarget.value)}>
+                {current.parts.map((part) => <option key={part.code} value={part.code}>{part.code} — {partName(part.nameKey)}</option>)}
+              </select>
+            </Field>
+            <Field text={tx('project_col_material')}>
+              <select data-part-material value={edited.material} style={input} onChange={(event) => updatePart(edited.code, (part) => ({ ...part, material: event.currentTarget.value }))}>
+                {FURNITURE_MATERIALS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+              </select>
+            </Field>
+            {(['front', 'back', 'left', 'right'] as PartEdge[]).map((edge) => (
+              <Field key={edge} text={`${tx(`label_${edge}`)} · ${tx('label_edge_thickness')}`}>
+                <select data-part-edge={edge} value={edited.edgeBanding[edge] ?? 0} style={input} onChange={(event) => setEdge(edge, Number(event.currentTarget.value))}>
+                  <option value={0}>0 mm</option>
+                  {EDGE_THICKNESSES.map((value) => <option key={value} value={value}>{value} mm</option>)}
+                </select>
+              </Field>
+            ))}
+            <button data-part-rebuild style={button} onClick={rebuildAssembled}>{tx('project_edit_rebuild')}</button>
+          </Row>
+          <Row>
+            <Field text={tx('project_hinge_cup')}>
+              <div data-hinge-cup>{numberInput(hingeFeature?.diameter ?? options.hingeCupDiameter, (value) => setHinge({ diameter: value }), 1)}</div>
+            </Field>
+            <Field text={tx('project_hinge_depth')}>
+              <div data-hinge-depth>{numberInput(hingeFeature?.depth ?? options.hingeCupDepth, (value) => setHinge({ depth: value }), 0.5)}</div>
+            </Field>
+            <Field text={tx('project_edit_feature')}>
+              <select data-feature-kind value={newFeatureKind} style={input} onChange={(event) => setNewFeatureKind(event.currentTarget.value as FurnitureKind)}>
+                {FEATURE_CATALOG.map((entry) => <option key={entry.kind} value={entry.kind}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+              </select>
+            </Field>
+            <button data-part-add style={button} onClick={addFeature}>{tx('project_edit_add')}</button>
+          </Row>
+          <Table
+            head={[tx('project_edit_feature'), 'X', 'Y', tx('project_col_qty'), 'Ø', tx('project_depth'), tx('adv_surf_length'), tx('man_width'), tx('man_mate_angle'), '']}
+            rows={edited.features.map((feature) => [
+              tx(featureSpec(feature.kind).labelKey.replace('ui.', '')),
+              numberInput(feature.x, (value) => setFeature(feature.id, { x: value }), 1),
+              numberInput(feature.y, (value) => setFeature(feature.id, { y: value }), 1),
+              numberInput(feature.count ?? 1, (value) => setFeature(feature.id, { count: Math.max(1, Math.round(value)) }), 1),
+              numberInput(feature.diameter ?? featureSpec(feature.kind).diameter, (value) => setFeature(feature.id, { diameter: value }), 0.5),
+              numberInput(feature.depth ?? featureSpec(feature.kind).depth, (value) => setFeature(feature.id, { depth: value }), 0.5),
+              numberInput(feature.length ?? 0, (value) => setFeature(feature.id, { length: value > 0 ? value : undefined }), 5),
+              numberInput(feature.width ?? 0, (value) => setFeature(feature.id, { width: value > 0 ? value : undefined }), 1),
+              numberInput(feature.angle ?? 0, (value) => setFeature(feature.id, { angle: value }), 5),
+              <button key={feature.id} style={button} onClick={() => removeFeature(feature.id)}>{tx('project_remove')}</button>,
+            ])}
+          />
+          <div data-hardware-library style={{ marginTop: 8 }}>
+            <p style={{ fontSize: 11.5, margin: '0 0 6px', color: 'var(--text-dim, #94a3b8)' }}>{tx('hw_lib_note')}</p>
+            <Row>
+              <input data-fitting-name value={fittingName} placeholder={tx('hw_lib_name')} style={{ ...input, width: 160 }} onChange={(event) => setFittingName(event.currentTarget.value)} />
+              <select data-fitting-kind value={fittingKind} style={input} onChange={(event) => {
+                const next = event.currentTarget.value as FurnitureKind
+                setFittingKind(next)
+                setFittingDiameter(featureSpec(next).diameter)
+                setFittingDepth(featureSpec(next).depth)
+              }}>
+                {FEATURE_CATALOG.map((entry) => <option key={entry.kind} value={entry.kind}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+              </select>
+              <input data-fitting-diameter type="number" value={fittingDiameter} style={{ ...input, width: 70 }} onChange={(event) => setFittingDiameter(Number(event.currentTarget.value))} />
+              <input data-fitting-depth type="number" value={fittingDepth} style={{ ...input, width: 70 }} onChange={(event) => setFittingDepth(Number(event.currentTarget.value))} />
+              <button data-fitting-save style={button} onClick={saveCustomFitting}>{tx('hw_lib_save')}</button>
+            </Row>
+            {fittings.length > 0 ? (
+              <Table
+                head={[tx('hw_lib_name'), tx('project_edit_feature'), 'Ø', tx('project_depth'), '']}
+                rows={fittings.map((fitting) => [
+                  fitting.name,
+                  tx(featureSpec(fitting.kind).labelKey.replace('ui.', '')),
+                  String(fitting.diameter),
+                  String(fitting.depth),
+                  <span key={fitting.id}>
+                    <button data-fitting-add={fitting.id} style={button} onClick={() => addCustomFitting(fitting)}>{tx('hw_lib_add')}</button>
+                    <button data-fitting-delete={fitting.id} style={button} onClick={() => setFittings(removeFitting(fitting.id))}>{tx('project_remove')}</button>
+                  </span>,
+                ])}
+              />
+            ) : <p style={{ fontSize: 11.5, margin: 0, color: 'var(--text-dim, #94a3b8)' }}>{tx('hw_lib_empty')}</p>}
+          </div>
+        </div>
+      )}
+      {!project && <Note text={tx('project_edit_note')} />}
+      {lastRun && (
+        <p style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--text-dim, #94a3b8)' }}>
+          {projectProgramsSummary(lastRun.programs)} · {lastRun.minutes} min
+        </p>
+      )}
+      <Note text={tx('project_gcode_note')} />
+    </div>
+  )
+}
+
+function LabelsTab({ tx, exportFile, onToast, project, setProject, labelOptions, setLabelOptions }: TabProps) {
+  const [selectedCode, setSelectedCode] = useState('')
+  const [preview, setPreview] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const selected = project?.parts.find((part) => part.code === selectedCode) ?? project?.parts[0]
+  const projectName = project ? tx(project.nameKey.replace('ui.', '')) : ''
+  const nameOf = (key: string) => tx(key.replace('ui.', ''))
+  const materialName = (id: string) => {
+    const entry = SHEET_MATERIALS.find((material) => material.id === id)
+    return entry ? tx(entry.labelKey.replace('ui.', '')) : id
+  }
+  const labelOptionsWithMaterial = { ...labelOptions, materialName }
+  const texts = (): LabelTexts => ({
+    projectTitle: projectName,
+    part: tx('label_part'), size: tx('label_size'), material: tx('label_material'),
+    edgeBanding: tx('label_edges'), holes: tx('label_holes'), milling: tx('label_milling'),
+    qrHint: tx('label_qr_hint'), quantity: tx('label_quantity'), abs: tx('label_abs'),
+    edges: { front: tx('label_front'), back: tx('label_back'), left: tx('label_left'), right: tx('label_right') },
+  })
+
+  useEffect(() => {
+    if (project && !project.parts.some((part) => part.code === selectedCode)) setSelectedCode(project.parts[0]?.code ?? '')
+  }, [project, selectedCode])
+
+  useEffect(() => {
+    if (!selected) { setPreview(''); return }
+    let alive = true
+    void labelPreviewHtml(selected, nameOf(selected.nameKey), texts(), labelOptionsWithMaterial).then((html) => {
+      if (alive) setPreview(html)
+    })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.code, project, labelOptions, tx])
+
+  if (!project) return <Note text={tx('label_need')} />
+
+  const updateEdge = (edge: PartEdge, value: number) => {
+    const next = {
+      ...project,
+      parts: project.parts.map((part) => part.code === selected?.code
+        ? { ...part, edgeBanding: { ...part.edgeBanding, ...(value > 0 ? { [edge]: value } : { [edge]: undefined }) } }
+        : part),
+    }
+    setProject(next)
+  }
+
+  const applyToAll = () => {
+    if (!selected) return
+    const edges = selected.edgeBanding
+    setProject({ ...project, parts: project.parts.map((part) => ({ ...part, edgeBanding: { ...edges } })) })
+  }
+
+  const printLabel = async () => {
+    if (!selected) return
+    setBusy(true)
+    try {
+      printDocument(await labelPrintHtml(selected, nameOf(selected.nameKey), texts(), labelOptionsWithMaterial))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const printSheet = async () => {
+    setBusy(true)
+    try {
+      const names = Object.fromEntries(project.parts.map((part) => [part.code, nameOf(part.nameKey)]))
+      printDocument(await labelSheetHtml(project, names, texts(), labelOptionsWithMaterial))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportLabels = async () => {
+    if (!project) return
+    setBusy(true)
+    try {
+      const names = Object.fromEntries(project.parts.map((part) => [part.code, nameOf(part.nameKey)]))
+      const html = await labelSheetHtml(project, names, texts(), labelOptionsWithMaterial)
+      exportFile({ data: html, encoding: 'utf8', suggestedName: 'part-labels.html', title: tx('label_export') }, 'file', { name: 'part-labels.html' })
+      onToast(tx('label_exported'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <Note text={tx('label_note')} />
+      <Row>
+        <Field text={tx('label_select_part')}>
+          <select value={selected?.code ?? ''} style={input} onChange={(event) => setSelectedCode(event.currentTarget.value)}>
+            {project.parts.map((part) => <option key={part.code} value={part.code}>{part.code} — {nameOf(part.nameKey)}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('label_width')}>
+          <span data-label-width>{numberInput(labelOptions.width, (value) => {
+            if (Number.isFinite(value) && value >= 20) setLabelOptions({ ...labelOptions, width: value })
+          }, 1)}</span>
+        </Field>
+        <Field text={tx('label_height')}>
+          <span data-label-height>{numberInput(labelOptions.height, (value) => {
+            if (Number.isFinite(value) && value >= 15) setLabelOptions({ ...labelOptions, height: value })
+          }, 1)}</span>
+        </Field>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" checked={labelOptions.showEdges} onChange={(event) => setLabelOptions({ ...labelOptions, showEdges: event.target.checked })} />
+          {tx('label_edges')}
+        </label>
+        <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" checked={labelOptions.showQr} onChange={(event) => setLabelOptions({ ...labelOptions, showQr: event.target.checked })} />
+          QR
+        </label>
+        <button style={button} onClick={applyToAll}>{tx('label_all')}</button>
+        <button data-label-print style={button} onClick={() => void printLabel()} disabled={busy}>{tx('label_print')}</button>
+        <button data-label-print-sheet style={button} onClick={() => void printSheet()} disabled={busy}>{tx('label_print_sheet')}</button>
+        <button data-label-export style={button} onClick={() => void exportLabels()} disabled={busy}>{tx('label_export')}</button>
+      </Row>
+      {selected && (
+        <>
+          <Row>
+            {(['front', 'back', 'left', 'right'] as PartEdge[]).map((edge) => (
+              <Field key={edge} text={`${tx(`label_${edge}`)} · ${tx('label_edge_thickness')}`}>
+                <select value={selected.edgeBanding[edge] ?? 0} style={input} onChange={(event) => updateEdge(edge, Number(event.currentTarget.value))}>
+                  <option value={0}>0 mm</option>
+                  {EDGE_THICKNESSES.map((value) => <option key={value} value={value}>{value} mm</option>)}
+                </select>
+              </Field>
+            ))}
+          </Row>
+          <div style={card}>
+            <Table
+              head={[tx('label_part'), tx('label_size'), tx('label_material'), tx('label_holes'), tx('label_milling')]}
+              rows={[[
+                `${selected.code} — ${nameOf(selected.nameKey)}`,
+                `${selected.width} × ${selected.height} × ${selected.thickness} mm`,
+                materialName(selected.material),
+                String(partMachining(selected).holes),
+                String(partMachining(selected).milling),
+              ]]}
+            />
+          </div>
+          <div
+            data-label-preview
+            style={{ background: '#e2e8f0', borderRadius: 8, padding: 14, marginTop: 10, overflow: 'auto' }}
+            dangerouslySetInnerHTML={{ __html: preview }}
+          />
+          <p style={{ fontSize: 11.5, color: 'var(--text-dim, #94a3b8)', margin: '6px 0 0' }}>
+            {tx('label_qr_note')} {tx('label_edge_options')}
+          </p>
+          <Note text={tx('label_print_hint')} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId, setLaserPlan, simulationCheckedFor, openSimulation, furnitureJob }: TabProps) {
+  const simulationChecked = simulationCheckedFor === 'laser'
   const material = sheetMaterialById(materialId)
   const [thickness, setThickness] = useState(material.thicknesses[Math.min(3, material.thicknesses.length - 1)])
   const [mode, setMode] = useState<LaserMode>('cut')
@@ -547,6 +1910,10 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId }
       ...defaultNestConfig(sheetStock(SHEET_SIZES[0], materialId, thickness)),
       kerf, gap: 8, respectGrain: false,
     })
+    const furniturePart = {
+      width: furnitureJob.width, height: furnitureJob.height,
+      thickness: furnitureJob.thickness, material: furnitureJob.material,
+    }
     const shapes = layout.placements.map((placement) => ({
       outer: [
         [placement.x, placement.y],
@@ -554,13 +1921,16 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId }
         [placement.x + placement.width, placement.y + placement.depth],
         [placement.x, placement.y + placement.depth],
       ] as Array<[number, number]>,
-      holes: [] as Array<Array<[number, number]>>,
+      holes: matchesFurniturePart(placement, furniturePart)
+        ? furnitureLaserHoles(furnitureJob.features, furniturePart, placement)
+        : [] as Array<Array<[number, number]>>,
     }))
     const planned = planLaser(shapes, {
       material: materialId, thickness, mode, powerPct: power, speed, passes, focus,
       kerf, tabs, tabWidth, leadIn, hatchSpacing, powerScale, post,
     })
     setJob(planned)
+    setLaserPlan(planned)
     setSvg(laserPreviewSvg(planned))
     if (!shapes.length) onToast(tx('man_need_body'))
   }
@@ -611,13 +1981,19 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId }
           const next = laserPresetFor(materialId, thickness, mode === 'engrave' ? 'engrave' : 'cut')
           setPower(next.powerPct); setSpeed(next.speed); setPasses(next.passes); setFocus(next.focus)
         }}>{tx('laser_load_preset')}</button>
-        <button style={button} onClick={run}>{tx('laser_plan')}</button>
+        <button data-laser-plan style={button} onClick={run}>{tx('laser_plan')}</button>
+        <button style={button} onClick={() => openSimulation('laser')}>{tx('laser_simulate')}</button>
         {job && (
-          <button style={button} onClick={() => {
+          <button style={button} data-sim-gate={simulationChecked ? 'open' : 'blocked'} onClick={() => {
+            if (!simulationChecked) {
+              onToast(tx('sim_required'))
+              openSimulation('laser')
+              return
+            }
             const gcode = laserGcode(job, meshes[0]?.name ?? 'laser', post)
             exportFile({ data: gcode.text, encoding: 'utf8', suggestedName: 'laser.nc', title: tx('man_gcode') }, 'file', { name: 'laser.nc' })
             onToast(tx('man_done'))
-          }}>{tx('man_export_gcode')}</button>
+          }}>{tx('man_export_gcode')}{simulationChecked ? '' : ' 🔒'}</button>
         )}
       </Row>
       {job && (
@@ -638,6 +2014,182 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId }
           <div style={{ background: '#0b1220', borderRadius: 7, padding: 6 }} dangerouslySetInnerHTML={{ __html: svg }} />
         </>
       )}
+    </div>
+  )
+}
+
+function SimulationTab({ tx, meshes, machine, furnitureJob, laserPlan, simulationCheckedFor, setSimulationChecked, simulationSource: source, setSimulationSource: setSource, simulationProcess, setSimulationProcess }: TabProps) {
+  const simulationChecked = simulationCheckedFor === source
+  const [stepIndex, setStepIndex] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
+
+  const furnitureTimeline = useMemo(() => simulateFurniture(
+    allFeatureOps(furnitureJob.features, {
+      width: furnitureJob.width, height: furnitureJob.height,
+      thickness: furnitureJob.thickness, material: furnitureJob.material,
+    }),
+    machine,
+    {
+      width: furnitureJob.width, height: furnitureJob.height,
+      thickness: furnitureJob.thickness, materialId: furnitureJob.material,
+    },
+  ), [furnitureJob, machine])
+
+  // Until the laser tab has planned a job, simulate a sample from the model.
+  const demoLaser = useMemo(() => {
+    const parts = meshes.map((mesh) => {
+      const { width, depth } = footprint(mmGeometry(mesh.geometry, unitOf(mesh)))
+      return { id: mesh.id, name: mesh.name, width: Math.ceil(width), depth: Math.ceil(depth), quantity: 1 }
+    })
+    const layout = nestPro(parts, { ...defaultNestConfig(sheetStock(SHEET_SIZES[0])), gap: 8 })
+    const shapes = layout.placements.map((placement) => ({
+      outer: [
+        [placement.x, placement.y],
+        [placement.x + placement.width, placement.y],
+        [placement.x + placement.width, placement.y + placement.depth],
+        [placement.x, placement.y + placement.depth],
+      ] as Array<[number, number]>,
+    }))
+    return planLaser(shapes, { material: 'plywood', thickness: 6, mode: 'cut', tabs: 2, kerf: 0.2 })
+  }, [meshes])
+
+  const laserTimeline = useMemo(() => simulateLaser(laserPlan ?? demoLaser), [laserPlan, demoLaser])
+  const fullTimeline = source === 'furniture' ? furnitureTimeline : laserTimeline
+  const timeline = useMemo(() => filterTimeline(fullTimeline, simulationProcess), [fullTimeline, simulationProcess])
+  const total = timeline.steps.length
+
+  useEffect(() => { setStepIndex(0); setPlaying(false) }, [source, simulationProcess])
+  useEffect(() => {
+    if (!playing) return
+    if (stepIndex >= total - 1) { setPlaying(false); return }
+    const delay = Math.max(25, Math.min(900, (timeline.steps[stepIndex]?.duration ?? 200) / speed))
+    const timer = window.setTimeout(() => setStepIndex((index) => Math.min(total - 1, index + 1)), delay)
+    return () => window.clearTimeout(timer)
+  }, [playing, stepIndex, total, timeline, speed])
+
+  const current = timeline.steps[Math.min(stepIndex, Math.max(0, total - 1))]
+  const setupLabel = (setup: string) => setup === 'laser'
+    ? tx('man_tab_laser')
+    : tx((SETUP_NOTES.find((note) => note.setup === setup)?.labelKey ?? 'furn_setup_top').replace('ui.', ''))
+  const toolLabel = (id: string) => {
+    if (id === 'none') return '—'
+    if (id === 'laser') return tx('toolkind_laser')
+    const tool = toolById(id)
+    return `T${tool.number} ${toolKindLabel(tool.kind, tool.diameter, tx)}`
+  }
+  const progress = total ? Math.round(((stepIndex + 1) / total) * 100) : 0
+  const upcoming = timeline.steps.slice(stepIndex, stepIndex + 8)
+
+  return (
+    <div>
+      <Note text={tx('sim_note')} />
+      <Row>
+        <Field text={tx('sim_source')}>
+          <select value={source} style={input} onChange={(event) => setSource(event.currentTarget.value as 'furniture' | 'laser')}>
+            <option value="furniture">{tx('sim_source_furniture')}</option>
+            <option value="laser">{tx('sim_source_laser')}</option>
+          </select>
+        </Field>
+        <Field text={tx('sim_process')}>
+          <select data-sim-process value={simulationProcess} style={input} onChange={(event) => setSimulationProcess(event.currentTarget.value as SimProcessFilter)}>
+            {(['all', 'drill', 'mill', 'laser'] as SimProcessFilter[]).map((entry) => (
+              <option key={entry} value={entry}>{tx(`sim_process_${entry}`)}</option>
+            ))}
+          </select>
+        </Field>
+        <Field text={tx('sim_speed')}>
+          <select value={speed} style={input} onChange={(event) => setSpeed(Number(event.currentTarget.value))}>
+            {[0.5, 1, 2, 4, 8].map((value) => <option key={value} value={value}>{value}×</option>)}
+          </select>
+        </Field>
+        <button data-sim-play style={button} onClick={() => setPlaying(!playing)} disabled={!total}>{playing ? tx('sim_pause') : tx('sim_play')}</button>
+        <button data-sim-back style={button} onClick={() => setStepIndex((index) => Math.max(0, index - 1))}>◀ {tx('sim_back')}</button>
+        <button data-sim-forward style={button} onClick={() => setStepIndex((index) => Math.min(total - 1, index + 1))}>{tx('sim_forward')} ▶</button>
+        <button style={button} onClick={() => { setStepIndex(0); setPlaying(false) }}>{tx('sim_reset')}</button>
+        <button
+          style={{
+            ...button,
+            background: simulationChecked ? 'rgba(34,197,94,0.22)' : 'rgba(56,189,248,0.14)',
+            borderColor: simulationChecked ? 'rgba(34,197,94,0.7)' : 'rgba(148,163,184,0.4)',
+          }}
+          data-sim-checked={simulationChecked ? 'true' : 'false'}
+          onClick={() => setSimulationChecked(!simulationChecked)}
+        >{simulationChecked ? `✓ ${tx('sim_verified')}` : tx('sim_mark_verified')}</button>
+      </Row>
+      <div style={{ ...card, padding: '8px 10px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginBottom: 4 }}>
+          <span>{tx('sim_current')}: {total ? stepIndex + 1 : 0} / {total}</span>
+          <span>{progress} %</span>
+        </div>
+        <div
+          data-sim-progress={progress}
+          style={{ height: 7, borderRadius: 4, background: 'rgba(148,163,184,0.2)', overflow: 'hidden' }}
+        >
+          <div style={{ width: `${progress}%`, height: '100%', background: '#38bdf8', transition: 'width 120ms linear' }} />
+        </div>
+        <p style={{ fontSize: 11.5, color: 'var(--text-dim, #94a3b8)', margin: '6px 0 0' }}>
+          {tx('sim_summary')
+            .replace('{{steps}}', String(total))
+            .replace('{{time}}', String(timeline.minutes))
+            .replace('{{setups}}', String(timeline.setups.length))
+            .replace('{{tools}}', String(timeline.toolChanges))}
+          {' · '}{tx('sim_elapsed')}: {current ? `${current.elapsed.toFixed(1)} s` : '0 s'}
+          {' · '}{tx('sim_remaining')}: {current ? `${Math.max(0, timeline.minutes * 60 - current.elapsed).toFixed(1)} s` : `${(timeline.minutes * 60).toFixed(1)} s`}
+        </p>
+        {machine.requireSimulation && (
+          <p style={{ fontSize: 11.5, color: simulationChecked ? '#4ade80' : '#fbbf24', margin: '4px 0 0' }}>
+            {simulationChecked ? `✓ ${tx('sim_verified')}` : tx('sim_gate_note')}
+          </p>
+        )}
+      </div>
+      {total > 0 && (
+        <div
+          data-sim-step={stepIndex}
+          style={{ border: '1px solid rgba(148,163,184,0.2)', borderRadius: 7, overflow: 'hidden', background: '#0b1220', marginBottom: 10 }}
+          dangerouslySetInnerHTML={{ __html: simulationSvg(timeline, stepIndex, tx) }}
+        />
+      )}
+      {!total && <Note text={tx('sim_empty')} />}
+      {source === 'laser' && !laserPlan && <Note text={tx('sim_no_laser')} />}
+      {current && (
+        <>
+          <div style={card}>
+            <Table
+              head={[tx('sim_col_step'), tx('sim_col_setup'), tx('sim_col_tool'), tx('sim_col_kind'), tx('sim_col_position'), tx('sim_col_feed')]}
+              rows={[[
+                String(current.index + 1), setupLabel(current.setup), toolLabel(current.toolId),
+                tx(stepKindKey(current.kind)),
+                `X ${current.to.x.toFixed(1)} · Y ${current.to.y.toFixed(1)} · Z ${current.to.z.toFixed(1)}`,
+                current.feed ? `${Math.round(current.feed)} mm/min` : '—',
+              ]]}
+            />
+          </div>
+          <div style={card}>
+            <Table
+              head={[tx('sim_col_step'), tx('sim_col_setup'), tx('sim_col_tool'), tx('sim_col_kind'), tx('sim_col_position')]}
+              rows={upcoming.map((step) => [
+                String(step.index + 1), setupLabel(step.setup), toolLabel(step.toolId),
+                tx(stepKindKey(step.kind)),
+                `X ${step.to.x.toFixed(1)} · Y ${step.to.y.toFixed(1)} · Z ${step.to.z.toFixed(1)}`,
+              ])}
+            />
+          </div>
+          <div style={card}>
+            <Table
+              head={[tx('sim_col_setup'), tx('sim_steps'), tx('sim_progress')]}
+              rows={[
+                ...timeline.setups.map((setup) => [
+                  setupLabel(setup.setup), String(setup.steps),
+                  `${setup.rotation}° · ${setup.ops} ${tx('furn_ops_total')}`,
+                ]),
+                [tx('sim_cut_length'), `${timeline.cutLength} mm`, `${tx('sim_rapid_length')}: ${timeline.rapidLength} mm`],
+              ]}
+            />
+          </div>
+        </>
+      )}
+      <Note text={tx('sim_gcode_note')} />
     </div>
   )
 }
@@ -669,7 +2221,16 @@ function SettingsTab({ tx, machine, setMachine, materialId }: TabProps) {
         <label style={{ ...label, display: 'flex', gap: 6, alignItems: 'center' }}>
           <input type="checkbox" checked={machine.returnHome} onChange={(event) => setMachineField('returnHome', event.target.checked)} />{tx('settings_return_home')}
         </label>
+        <label
+          data-setting="require-simulation"
+          style={{ ...label, display: 'flex', gap: 6, alignItems: 'center', flexBasis: '100%', marginTop: 4 }}
+          title={tx('settings_require_sim_note')}
+        >
+          <input type="checkbox" checked={machine.requireSimulation} onChange={(event) => setMachineField('requireSimulation', event.target.checked)} />
+          {tx('settings_require_sim')}
+        </label>
       </Row>
+      <p style={{ fontSize: 11.5, color: 'var(--text-dim, #94a3b8)', margin: '4px 0 0' }}>{tx('settings_require_sim_note')}</p>
       <div style={card}>
         <Table
           head={['T', tx('furn_tool'), 'Ø', tx('man_rpm'), tx('man_feed'), tx('settings_max_depth')]}
@@ -1380,7 +2941,7 @@ function AnalysisTab({ meshes, selectedId, tx, exportFile }: TabProps) {
               style={input}
               onChange={(event) => setCases(cases.map((item, position) => position === index ? { ...item, direction: event.target.value as NonNullable<FeaOptions['direction']> } : item))}
             >
-              {(['down', 'up', 'x', 'z'] as const).map((direction) => <option key={direction} value={direction}>{direction}</option>)}
+              {(['down', 'up', 'x', 'z'] as const).map((direction) => <option key={direction} value={direction}>{tx(`fea_dir_${direction}`)}</option>)}
             </select>,
             <select
               key={`${entry.id}-fix`}
@@ -1388,7 +2949,7 @@ function AnalysisTab({ meshes, selectedId, tx, exportFile }: TabProps) {
               style={input}
               onChange={(event) => setCases(cases.map((item, position) => position === index ? { ...item, fixture: event.target.value as NonNullable<FeaOptions['fixture']> } : item))}
             >
-              {(['bottom', 'left', 'right'] as const).map((fixture) => <option key={fixture} value={fixture}>{fixture}</option>)}
+              {(['bottom', 'left', 'right'] as const).map((fixture) => <option key={fixture} value={fixture}>{tx(`fea_fix_${fixture}`)}</option>)}
             </select>,
             <select
               key={`${entry.id}-mat`}

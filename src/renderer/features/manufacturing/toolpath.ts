@@ -23,10 +23,16 @@ export interface MachineSettings {
   workOffset: boolean
   /** Move to the setup origin before the first cut of each setup. */
   returnHome: boolean
+  /**
+   * Block the G-code export until the operator has watched the machine
+   * simulation. The program itself is identical; it is a shop safety gate.
+   */
+  requireSimulation: boolean
 }
 
 export const DEFAULT_MACHINE: MachineSettings = {
   post: 'grbl', safeZ: 25, toolChange: 'auto', warmup: 6, workOffset: true, returnHome: true,
+  requireSimulation: true,
 }
 
 export interface ToolUsage {

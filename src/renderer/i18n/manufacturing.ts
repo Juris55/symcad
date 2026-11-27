@@ -13,7 +13,7 @@ const define = (code: string, dict: Dict) => { dictionaries[code] = dict }
 
 define('lv', {
   man_title: 'Ražošana', man_tab_brep: 'B-Rep', man_tab_cam: 'CAM', man_tab_import: 'Imports',
-  man_tab_nesting: 'Izklāšana', man_tab_sheet: 'Išklotne', man_tab_mates: 'Savienojumi',
+  man_tab_nesting: 'Izklāšana', man_tab_sheet: 'Izvērsums', man_tab_mates: 'Savienojumi',
   man_tab_bom: 'Specifikācija', man_tab_clash: 'Sadursmes', man_tab_tolerance: 'Pielaides',
   man_tab_cost: 'Izmaksas', man_tab_audit: 'Dokuments', man_tab_analysis: 'Analīze', man_tab_macro: 'Makro',
   man_need_body: 'Vispirms izvēlieties ķermeni.', man_need_two: 'Nepieciešami vismaz divi ķermeņi.',
@@ -41,10 +41,10 @@ define('lv', {
   man_qty: 'Daudzums', man_sheet: 'Loksne', man_rotated: 'Pagriezts', man_nest_sheets: 'Loksnes',
   man_nest_util: 'Izlietojums', man_nest_unplaced: 'Neietilpa', man_export_dxf: 'Eksportēt DXF',
   man_export_svg: 'Eksportēt SVG',
-  man_sheet_note: 'Išklotne ar neitrālās šķiedras pieaugumu: θ·(R + K·t) katram liekumam.',
+  man_sheet_note: 'Izvērsums ar neitrālās šķiedras pieaugumu: θ·(R + K·t) katram liekumam.',
   man_profile: 'Profils', man_width: 'Platums', man_thickness: 'Biezums', man_leg_a: 'Plecs A',
   man_leg_b: 'Plecs B', man_leg_c: 'Plecs C', man_radius: 'Liekuma rādiuss', man_angle: 'Liekuma leņķis',
-  man_flat_len: 'Išklotnes garums', man_allowance: 'Pielaide', man_deduction: 'Atskaitījums',
+  man_flat_len: 'Izvērsuma garums', man_allowance: 'Pielaide', man_deduction: 'Atskaitījums',
   man_k_factor: 'K faktors', man_bends: 'Liekumi',
   man_mates_note: 'Savienojumi tiek atrisināti projekciju solverī; atlikušās brīvības pakāpes tiek parādītas.',
   man_mate_a: 'Ķermenis A', man_mate_b: 'Ķermenis B', man_mate_kind: 'Savienojuma tips',
