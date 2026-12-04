@@ -109,4 +109,4 @@ licencijos išvardytos [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.69** · vietinė CAD aplinka
+**SymCad 0.13.73** · vietinė CAD aplinka
