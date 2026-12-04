@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cutServiceClipboard, cutServiceCsv, cutServiceSummary, edgeMark, serviceCutList, type CutListHeaders,
 } from '../src/renderer/features/manufacturing/cutService'
+import { formatDimension } from '../src/renderer/features/manufacturing/furnitureDimensions'
 import { buildFurnitureProject, defaultProjectOptions } from '../src/renderer/features/manufacturing/furnitureProjects'
 import { profileById } from '../src/renderer/features/manufacturing/furnitureHardware'
 
@@ -34,9 +35,9 @@ describe('cut list for a service without a CNC', () => {
     expect(row.edge.back).toBe(0.6)
     const mark = edgeMark(row.edge)
     expect(mark).toContain('F1')
-    expect(mark).toContain('B0.6')
-    expect(mark).toContain('L0.6')
-    expect(mark).toContain('R0.6')
+    expect(mark).toContain('B0,6')
+    expect(mark).toContain('L0,6')
+    expect(mark).toContain('R0,6')
     // Front and back run along the width, the two sides along the height.
     expect(row.edgeLength).toBeCloseTo(side.width * 2 + side.height * 2, 5)
   })
@@ -56,13 +57,28 @@ describe('cut list for a service without a CNC', () => {
     const csv = cutServiceCsv(list, (key) => key.replace('ui.part_', ''), headers)
     const lines = csv.trim().split('\r\n')
     expect(csv.startsWith('\uFEFF')).toBe(true)
+    // A clean data table: no `sep=` hint row, which LibreOffice would import as data.
     expect(lines[0]).toBe('Nr.;Daļa;Platums;Augstums;Skaits;Materiāls;Biezums;ABS')
+    expect(csv).not.toContain('sep=')
     expect(lines).toHaveLength(list.parts.length + 1)
     const first = list.parts[0]
     expect(lines[1]).toContain(`${first.code};`)
-    expect(lines[1]).toContain(`;${first.width};${first.height};${first.quantity};`)
+    expect(lines[1]).toContain(`;${formatDimension(first.width)};${formatDimension(first.height)};${first.quantity};`)
     expect(lines[1]).toContain(';F1')
     expect(csv).not.toMatch(/smartcut/i)
+  })
+
+  it('writes a decimal comma, so a Latvian Excel reads the size as a number', () => {
+    const list = serviceCutList(kitchen())
+    const csv = cutServiceCsv(list, (key) => key.replace('ui.part_', ''), headers)
+    const rows = csv.trim().split('\r\n').slice(1)
+    const fraction = list.parts.find((part) => !Number.isInteger(part.width))
+    if (fraction) {
+      const row = rows.find((line) => line.startsWith(`${fraction.code};`)) ?? ''
+      expect(row).toContain(`${formatDimension(fraction.width)};`)
+    }
+    // Not a single dimension may carry a dot decimal in the exported table.
+    expect(csv).not.toMatch(/;\d+\.\d+[;\r]/)
   })
 
   it('keeps a paste-ready tab table and a one-line summary', () => {

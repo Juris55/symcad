@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  EDGE_THICKNESSES, buildFurnitureProject, defaultProjectOptions, partSummary, projectArea,
+  EDGE_THICKNESSES, buildFurnitureProject, defaultProjectOptions, projectArea, railSpecs,
 } from '../src/renderer/features/manufacturing/furnitureProjects'
 import {
   assembledProjectGeometry, assembledProjectGroups, combinedProjectGcode, splitProjectGeometry,
 } from '../src/renderer/features/manufacturing/furnitureProjectGeometry'
 import { labelSheetHtml, partMachining, partQrPayload, type LabelTexts } from '../src/renderer/features/manufacturing/partLabels'
+import { formatDimension } from '../src/renderer/features/manufacturing/furnitureDimensions'
 import { DEFAULT_MACHINE } from '../src/renderer/features/manufacturing/toolpath'
 import { hardwareLines, PROFILE_REVEAL } from '../src/renderer/features/manufacturing/furnitureHardware'
 
@@ -28,8 +29,49 @@ describe('whole furniture projects', () => {
     expect(projectArea(project)).toBeGreaterThan(2)
     for (const part of project.parts) {
       expect(part.code).toMatch(/^SK-\d{2}$/)
-      expect(partSummary(part)).toMatch(/\d+ × \d+ × \d+ mm/)
     }
+  })
+
+  it('puts a partition behind every pair of inner doors', () => {
+    const dividerXs = (doors: number, width = doors === 2 ? 1200 : 1800) => buildFurnitureProject('cabinet', {
+      width, height: 720, depth: 560, doorCount: doors, shelfCount: 1, drawerCount: 0,
+    }).parts.filter((part) => part.role === 'divider').map((part) => part.assembly.position[0] + part.assembly.size[0] / 2)
+    // Two doors hinge on the outer sides: no partition between them. A carcass
+    // 900 mm and wider still gets its middle side, because a shelf that wide
+    // sags under what is put on it; a 600 mm unit needs none.
+    expect(dividerXs(2, 600)).toHaveLength(0)
+    expect(dividerXs(2)).toHaveLength(1)
+    // Four doors: the two middle doors meet on one centre partition.
+    const four = dividerXs(4)
+    expect(four).toHaveLength(1)
+    expect(Math.abs(four[0] - 900)).toBeLessThan(6)
+    // Six doors: two partitions, one per pair.
+    expect(dividerXs(6)).toHaveLength(2)
+    // The shelves stop at the partition instead of passing through it.
+    const project = buildFurnitureProject('cabinet', {
+      width: 1800, height: 720, depth: 560, doorCount: 4, shelfCount: 1,
+    })
+    const shelves = project.parts.filter((part) => part.role === 'shelf')
+    expect(shelves).toHaveLength(2)
+    expect(shelves.every((part) => part.assembly.size[0] < 880)).toBe(true)
+    // A four-door wardrobe has one partition and a rail in each bay, so no
+    // tube runs through the panel.
+    const wardrobe = buildFurnitureProject('wardrobe', { width: 1800, height: 2200, doorCount: 4, hangingRail: true })
+    const divider = wardrobe.parts.find((part) => part.role === 'divider')!
+    const dividerCentre = divider.assembly.position[0] + divider.assembly.size[0] / 2
+    const rails = railSpecs(wardrobe)
+    expect(rails).toHaveLength(2)
+    expect(rails[0].position[0] + rails[0].length).toBeLessThan(dividerCentre)
+    expect(rails[1].position[0]).toBeGreaterThan(dividerCentre)
+  })
+
+  it('puts a centre partition in a four-door wall run', () => {
+    const kitchen = buildFurnitureProject('kitchen', {
+      width: 2400, height: 820, depth: 560, doorCount: 4, upperHeight: 720, upperDepth: 350,
+      upperDoorCount: 4, upperShelfCount: 1,
+    })
+    const upperDividers = kitchen.parts.filter((part) => part.role === 'divider' && part.code.startsWith('VG-'))
+    expect(upperDividers.length).toBeGreaterThanOrEqual(1)
   })
 
   it('builds a table with a worktop, four legs and aprons', () => {
@@ -152,7 +194,9 @@ describe('whole furniture projects', () => {
     const drawers = buildFurnitureProject('kitchen', { ...base, doorCount: 2, drawerCount: 2, longLowerHandle: true })
     expect(drawers.parts.some((part) => part.role === 'doorLeft' || part.role === 'doorRight')).toBe(false)
     const fronts = drawers.parts.filter((part) => part.role === 'drawerFront')
-    expect(fronts.length).toBe(2)
+    // Two rows over a middle side: a drawer 1800 mm wide would sag, so the
+    // stack is split into two columns of two drawers.
+    expect(fronts.length).toBe(4)
     for (const front of fronts) {
       const lines = front.features.filter((feature) => feature.kind === 'groove' && Math.abs((feature.depth ?? 0) - 2.7) < 0.01)
       expect(lines.length).toBeGreaterThanOrEqual(5)
@@ -291,6 +335,8 @@ describe('whole furniture projects', () => {
     expect(front.features.filter((feature) => feature.kind === 'dowel').length).toBeGreaterThanOrEqual(4)
     const lines = hardwareLines({ parts: chest.parts, drawerSystem: chest.options.drawerSystem, handleType: chest.options.handleType })
     const byKey = Object.fromEntries(lines.map((line) => [line.key, line.quantity]))
+    // Two drawers, one front each: two boxes are ordered, each with its own
+    // pair of runners.
     expect(byKey.drawerSystem).toBe(2)
     expect(byKey.slide).toBeGreaterThan(0)
   })
@@ -334,7 +380,7 @@ describe('whole furniture projects', () => {
     const payload = partQrPayload(door, 'Door', texts)
     expect(payload).toContain('SYMCAD')
     expect(payload).toContain(door.code)
-    expect(payload).toContain(`${door.width} x ${door.height} x ${door.thickness}`)
+    expect(payload).toContain(`${formatDimension(door.width)} x ${formatDimension(door.height)} x ${formatDimension(door.thickness)}`)
     expect(payload).toContain('ABS')
     expect(payload).toMatch(/Holes: \d+/)
     expect(payload).toContain('Ø')

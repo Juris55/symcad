@@ -4088,6 +4088,7 @@ export default function App() {
     { id: 'manufacturing-cam', label: t('ui.man_tab_cam'), group: t('ui.palette_group_tools'), keywords: `cam gcode toolpath frēzēšana milling contour`, run: () => openManufacturing('cam') },
     { id: 'manufacturing-project', label: t('ui.man_tab_project'), group: t('ui.palette_group_tools'), keywords: `furniture cabinet table wardrobe chest kitchen shelf project mēbeles skapis galds kumode virtuve plaukts`, run: () => openManufacturing('project') },
     { id: 'manufacturing-labels', label: t('ui.man_tab_labels'), group: t('ui.palette_group_tools'), keywords: `label sticker qr abs edge banding uzlīme etiķete maliņa`, run: () => openManufacturing('labels') },
+    { id: 'manufacturing-laser', label: t('ui.man_tab_laser'), group: t('ui.palette_group_tools'), keywords: `laser engrave mark image picture raster gravēšana marķēšana attēls lāzers`, run: () => openManufacturing('laser') },
     { id: 'manufacturing-nesting', label: t('ui.man_tab_nesting'), group: t('ui.palette_group_tools'), keywords: `nesting laser cut dxf loksne sheet layout`, run: () => openManufacturing('nesting') },
     { id: 'manufacturing-flat', label: t('ui.man_tab_sheet'), group: t('ui.palette_group_tools'), keywords: `sheet metal flat pattern k-factor bend allowance išklotne`, run: () => openManufacturing('sheet') },
     { id: 'manufacturing-tolerance', label: t('ui.man_tab_tolerance'), group: t('ui.palette_group_tools'), keywords: `tolerance stack up worst case rss pielaides`, run: () => openManufacturing('tolerance') },

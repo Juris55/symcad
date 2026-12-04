@@ -172,6 +172,7 @@ const TAIL_ROWS: Row[] = [
   ['slēptās vadotnes', 'скрытые направляющие', 'concealed runners', 'verdeckte Führungen', 'приховані напрямні', 'paslėpti bėgiai', 'peidetud siinid', 'жасырын бағыттағыштар'],
   ['stikla durvis', 'стеклянные дверцы', 'glass doors', 'Glastüren', 'скляні дверцята', 'stiklinės durelės', 'klaasuksed', 'шыны есіктер'],
   ['uz kājām, valrieksts', 'на ножках, орех', 'on legs, walnut', 'auf Füßen, Nussbaum', 'на ніжках, горіх', 'ant kojelių, riešutas', 'jalgadel, pähkel', 'аяқтарында, жаңғақ'],
+  ['uz kājām, balts', 'на ножках, белый', 'on legs, white', 'auf Füßen, weiß', 'на ніжках, білий', 'ant kojelių, baltas', 'jalgadel, valge', 'аяқтарында, ақ'],
   ['uzliktnis', 'надставка', 'hutch', 'Aufsatz', 'надставка', 'antstatas', 'pealisehitis', 'үстеме'],
   ['vienas durvis', 'одна дверца', 'single door', 'eine Tür', 'одні дверцята', 'vienos durelės', 'üks uks', 'бір есік'],
   ['2 durvis, balts', '2 дверцы, белый', '2 doors, white', '2 Türen, weiß', '2 дверцята, білий', '2 durelės, baltas', '2 ust, valge', '2 есік, ақ'],

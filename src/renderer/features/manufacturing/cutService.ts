@@ -1,3 +1,5 @@
+import { csvTable } from './csv'
+import { formatDimension } from './furnitureDimensions'
 import type { FurnitureProject, ProjectPart } from './furnitureProjects'
 
 /**
@@ -59,11 +61,6 @@ export interface CutListHeaders {
   edge: string
 }
 
-const clean = (value: number): string => {
-  const rounded = Math.round(value * 10) / 10
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
-}
-
 const partEdges = (part: ProjectPart): CutServiceEdge => ({
   front: part.edgeBanding.front ?? 0,
   back: part.edgeBanding.back ?? 0,
@@ -114,32 +111,42 @@ export function serviceCutList(project: FurnitureProject): CutServiceList {
  */
 export function edgeMark(edge: CutServiceEdge): string {
   const marks: string[] = []
-  if (edge.front > 0) marks.push(`F${clean(edge.front)}`)
-  if (edge.back > 0) marks.push(`B${clean(edge.back)}`)
-  if (edge.left > 0) marks.push(`L${clean(edge.left)}`)
-  if (edge.right > 0) marks.push(`R${clean(edge.right)}`)
+  if (edge.front > 0) marks.push(`F${formatDimension(edge.front)}`)
+  if (edge.back > 0) marks.push(`B${formatDimension(edge.back)}`)
+  if (edge.left > 0) marks.push(`L${formatDimension(edge.left)}`)
+  if (edge.right > 0) marks.push(`R${formatDimension(edge.right)}`)
   return marks.length ? marks.join(' ') : '-'
 }
 
-const csvCell = (value: string): string => (/[;"\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
+/** The part table as rows of cells, shared by the CSV and the paste version. */
+function cutListRows(
+  list: CutServiceList,
+  name: (nameKey: string) => string,
+  headers: CutListHeaders,
+): string[][] {
+  return [
+    [
+      headers.code, headers.name, headers.width, headers.height,
+      headers.quantity, headers.material, headers.thickness, headers.edge,
+    ],
+    ...list.parts.map((part) => [
+      part.code, name(part.nameKey), formatDimension(part.width), formatDimension(part.height),
+      String(part.quantity), part.material, formatDimension(part.thickness), edgeMark(part.edge),
+    ]),
+  ]
+}
 
-/** One line per part row, with a BOM so Excel opens the file in UTF-8. */
+/**
+ * One line per part row in the shared CSV dialect: a `,` in the decimal place
+ * so `814,7` lands as a number and not as text. No `sep=;` hint: Excel
+ * understands it, but LibreOffice and most parsers read it as a first data row.
+ */
 export function cutServiceCsv(
   list: CutServiceList,
   name: (nameKey: string) => string,
   headers: CutListHeaders,
 ): string {
-  const rows: string[][] = [[
-    headers.code, headers.name, headers.width, headers.height,
-    headers.quantity, headers.material, headers.thickness, headers.edge,
-  ]]
-  list.parts.forEach((part) => {
-    rows.push([
-      part.code, name(part.nameKey), clean(part.width), clean(part.height),
-      String(part.quantity), part.material, clean(part.thickness), edgeMark(part.edge),
-    ])
-  })
-  return `\uFEFF${rows.map((row) => row.map(csvCell).join(';')).join('\r\n')}\r\n`
+  return csvTable(cutListRows(list, name, headers))
 }
 
 /** The same table as tab-separated text, ready to paste into a spreadsheet. */
@@ -148,17 +155,7 @@ export function cutServiceClipboard(
   name: (nameKey: string) => string,
   headers: CutListHeaders,
 ): string {
-  const rows = [[
-    headers.code, headers.name, headers.width, headers.height,
-    headers.quantity, headers.material, headers.thickness, headers.edge,
-  ].join('\t')]
-  list.parts.forEach((part) => {
-    rows.push([
-      part.code, name(part.nameKey), clean(part.width), clean(part.height), String(part.quantity),
-      part.material, clean(part.thickness), edgeMark(part.edge),
-    ].join('\t'))
-  })
-  return rows.join('\n')
+  return cutListRows(list, name, headers).map((row) => row.join('\t')).join('\n')
 }
 
 /** One-line summary for the project panel. */

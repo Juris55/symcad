@@ -35,5 +35,10 @@ export default defineConfig({
     },
     resolve: { alias: { '@': resolve(__dirname, 'src/renderer'), '@shared': resolve(__dirname, 'src/shared') } },
     plugins: [react()],
+    define: {
+      // A visible build stamp lets the shop confirm it opened the current build
+      // instead of an older packaged copy.
+      __BUILD_STAMP__: JSON.stringify(new Date().toISOString()),
+    },
   },
 })

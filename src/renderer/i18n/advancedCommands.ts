@@ -7,7 +7,7 @@ const en: CommandDict = {
   feaAnalysis: 'FEA analysis', standardParts: 'Standard parts', fitsTolerances: 'Fits and tolerances',
   scripting: 'Scripting', advancedTools: 'Advanced tools', advancedGroup: 'Advanced',
   manufacturing: 'Manufacturing', manufacturingGroup: 'Manufacturing',
-  manufacturingProject: 'Furniture project', manufacturingLabels: 'Part labels',
+  manufacturingProject: 'Furniture project', manufacturingLabels: 'Part labels', manufacturingLaser: 'Laser',
 }
 
 const lv: CommandDict = {
@@ -15,7 +15,7 @@ const lv: CommandDict = {
   feaAnalysis: 'FEI analīze', standardParts: 'Standarta detaļas', fitsTolerances: 'Pielaides un tolerances',
   scripting: 'Skripti', advancedTools: 'Paplašinātie rīki', advancedGroup: 'Paplašinātie',
   manufacturing: 'Ražošana', manufacturingGroup: 'Ražošana',
-  manufacturingProject: 'Mēbeļu projekts', manufacturingLabels: 'Detaļu uzlīmes',
+  manufacturingProject: 'Mēbeļu projekts', manufacturingLabels: 'Detaļu uzlīmes', manufacturingLaser: 'Lāzers',
 }
 
 const ru: CommandDict = {
@@ -23,7 +23,7 @@ const ru: CommandDict = {
   feaAnalysis: 'Анализ МКЭ', standardParts: 'Стандартные детали', fitsTolerances: 'Посадки и допуски',
   scripting: 'Скрипты', advancedTools: 'Расширенные инструменты', advancedGroup: 'Расширенные',
   manufacturing: 'Производство', manufacturingGroup: 'Производство',
-  manufacturingProject: 'Мебельный проект', manufacturingLabels: 'Этикетки деталей',
+  manufacturingProject: 'Мебельный проект', manufacturingLabels: 'Этикетки деталей', manufacturingLaser: 'Лазер',
 }
 
 const de: CommandDict = {
@@ -31,7 +31,7 @@ const de: CommandDict = {
   feaAnalysis: 'FEA-Analyse', standardParts: 'Normteile', fitsTolerances: 'Passungen und Toleranzen',
   scripting: 'Skripte', advancedTools: 'Erweiterte Werkzeuge', advancedGroup: 'Erweitert',
   manufacturing: 'Fertigung', manufacturingGroup: 'Fertigung',
-  manufacturingProject: 'Möbelprojekt', manufacturingLabels: 'Teileetiketten',
+  manufacturingProject: 'Möbelprojekt', manufacturingLabels: 'Teileetiketten', manufacturingLaser: 'Laser',
 }
 
 const uk: CommandDict = {
@@ -39,7 +39,7 @@ const uk: CommandDict = {
   feaAnalysis: 'Аналіз МСЕ', standardParts: 'Стандартні деталі', fitsTolerances: 'Посадки й допуски',
   scripting: 'Скрипти', advancedTools: 'Розширені інструменти', advancedGroup: 'Розширені',
   manufacturing: 'Виробництво', manufacturingGroup: 'Виробництво',
-  manufacturingProject: 'Меблевий проєкт', manufacturingLabels: 'Етикетки деталей',
+  manufacturingProject: 'Меблевий проєкт', manufacturingLabels: 'Етикетки деталей', manufacturingLaser: 'Лазер',
 }
 
 const lt: CommandDict = {
@@ -47,7 +47,7 @@ const lt: CommandDict = {
   feaAnalysis: 'BAE analizė', standardParts: 'Standartinės dalys', fitsTolerances: 'Sutapimai ir nuokrypiai',
   scripting: 'Skriptai', advancedTools: 'Išplėstiniai įrankiai', advancedGroup: 'Išplėstiniai',
   manufacturing: 'Gamyba', manufacturingGroup: 'Gamyba',
-  manufacturingProject: 'Baldų projektas', manufacturingLabels: 'Detalių etiketės',
+  manufacturingProject: 'Baldų projektas', manufacturingLabels: 'Detalių etiketės', manufacturingLaser: 'Lazeris',
 }
 
 const et: CommandDict = {
@@ -55,7 +55,7 @@ const et: CommandDict = {
   feaAnalysis: 'Lõplike elementide analüüs', standardParts: 'Standardosad', fitsTolerances: 'Istude tolerantsid',
   scripting: 'Skriptid', advancedTools: 'Laiendatud tööriistad', advancedGroup: 'Laiendatud',
   manufacturing: 'Tootmine', manufacturingGroup: 'Tootmine',
-  manufacturingProject: 'Mööbliprojekt', manufacturingLabels: 'Detailisildid',
+  manufacturingProject: 'Mööbliprojekt', manufacturingLabels: 'Detailisildid', manufacturingLaser: 'Laser',
 }
 
 const kk: CommandDict = {
@@ -63,7 +63,7 @@ const kk: CommandDict = {
   feaAnalysis: 'Шекті элементтер талдауы', standardParts: 'Стандартты бөлшектер', fitsTolerances: 'Қондырмалар мен рұқсаттар',
   scripting: 'Скрипттер', advancedTools: 'Кеңейтілген құралдар', advancedGroup: 'Кеңейтілген',
   manufacturing: 'Өндіріс', manufacturingGroup: 'Өндіріс',
-  manufacturingProject: 'Жиһаз жобасы', manufacturingLabels: 'Бөлшек затбелгілері',
+  manufacturingProject: 'Жиһаз жобасы', manufacturingLabels: 'Бөлшек затбелгілері', manufacturingLaser: 'Лазер',
 }
 
 export const advancedCommandResources: Record<SupportedLanguage, CommandDict> = { lv, ru, en, de, uk, lt, et, kk }

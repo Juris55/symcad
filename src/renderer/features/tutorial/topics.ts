@@ -1,10 +1,11 @@
 /** The in-app manual: every ribbon area and workflow, illustrated with screenshots. */
-export type TutorialGroup = 'start' | 'design' | 'solid' | 'sheet' | 'patterns' | 'library' | 'files' | 'inspect' | 'manufacturing' | 'settings'
+export type TutorialGroup = 'start' | 'design' | 'solid' | 'sheet' | 'patterns' | 'library' | 'files' | 'inspect' | 'advanced' | 'manufacturing' | 'settings'
 export type TutorialKind =
   | 'start' | 'create' | 'sketch' | 'feature' | 'pattern' | 'boolean' | 'thread'
   | 'gear' | 'pulley' | 'drawing' | 'tree' | 'import' | 'export' | 'library'
   | 'settings' | 'view' | 'ai' | 'shortcut' | 'sheet' | 'sheetFlat' | 'sheetApps' | 'assembly'
   | 'measure' | 'inspect' | 'search' | 'first' | 'hinge' | 'holeMark' | 'holeRemove' | 'holeShapes'
+  | 'whatsNew' | 'mfgImage' | 'adv'
   | 'mfgOverview' | 'mfgFlow' | 'mfgParts' | 'mfgSides' | 'mfgDoors' | 'mfgShelves' | 'mfgHeight'
   | 'mfgJoinery' | 'mfgSim' | 'mfgGate' | 'mfgLaser' | 'mfgNesting' | 'mfgSettings' | 'mfgExtended'
   | 'mfgProjects' | 'mfgSplit' | 'mfgLabels' | 'mfgQr' | 'mfgEdit' | 'mfgHardware'
@@ -21,10 +22,11 @@ export interface TutorialTopic {
   detailKey?: string
 }
 
-export const TUTORIAL_GROUPS: TutorialGroup[] = ['start', 'design', 'solid', 'sheet', 'patterns', 'library', 'files', 'inspect', 'manufacturing', 'settings']
+export const TUTORIAL_GROUPS: TutorialGroup[] = ['start', 'design', 'solid', 'sheet', 'patterns', 'library', 'files', 'inspect', 'manufacturing', 'advanced', 'settings']
 
 export const TUTORIAL_TOPICS: TutorialTopic[] = [
   { id: 'first-steps', group: 'start', titleKey: 'start.tutorial', kind: 'first', image: 'start.png' },
+  { id: 'whats-new', group: 'start', titleKey: 'tutorial.t_whats_new', kind: 'whatsNew', image: 'mfg-furniture3d.png', detailKey: 'detail_whats_new' },
   { id: 'start-screen', group: 'start', titleKey: 'start.title', kind: 'start', image: 'start.png' },
   { id: 'workspace', group: 'start', titleKey: 'app.workspace', kind: 'view', image: 'workspace.png' },
   { id: 'new-part', group: 'start', titleKey: 'start.new_part', kind: 'create', tab: 'app.design', commandKey: 'app.newDesign', image: 'start.png' },
@@ -102,6 +104,21 @@ export const TUTORIAL_TOPICS: TutorialTopic[] = [
   { id: 'explode', group: 'inspect', titleKey: 'app.explodeView', kind: 'inspect', tab: 'app.inspect', commandKey: 'app.explodeView', image: 'assembly-bolt-nut.png' },
   { id: 'search', group: 'inspect', titleKey: 'ui.palette_title', kind: 'search', image: 'search.png' },
 
+  // Advanced tools: exchange, drawings, analysis and the engineering utilities.
+  { id: 'adv-overview', group: 'advanced', titleKey: 'ui.adv_title', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-overview.png', detailKey: 'detail_adv_overview' },
+  { id: 'adv-exchange', group: 'advanced', titleKey: 'ui.adv_tab_exchange', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-exchange.png', detailKey: 'detail_adv_exchange' },
+  { id: 'adv-drawings', group: 'advanced', titleKey: 'ui.adv_tab_drawings', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-drawings.png', detailKey: 'detail_adv_drawings' },
+  { id: 'adv-kinematics', group: 'advanced', titleKey: 'ui.adv_tab_kinematics', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-kinematics.png', detailKey: 'detail_adv_kinematics' },
+  { id: 'adv-fea', group: 'advanced', titleKey: 'ui.adv_tab_fea', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-fea.png', detailKey: 'detail_adv_fea' },
+  { id: 'adv-standards', group: 'advanced', titleKey: 'ui.adv_tab_standards', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-standards.png', detailKey: 'detail_adv_standards' },
+  { id: 'adv-fits', group: 'advanced', titleKey: 'ui.adv_tab_fits', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-fits.png', detailKey: 'detail_adv_fits' },
+  { id: 'adv-ai', group: 'advanced', titleKey: 'ui.adv_tab_ai', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-ai.png', detailKey: 'detail_adv_ai' },
+  { id: 'adv-config', group: 'advanced', titleKey: 'ui.adv_tab_config', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-config.png', detailKey: 'detail_adv_config' },
+  { id: 'adv-surface', group: 'advanced', titleKey: 'ui.adv_tab_surface', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-surface.png', detailKey: 'detail_adv_surface' },
+  { id: 'adv-script', group: 'advanced', titleKey: 'ui.adv_tab_script', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-script.png', detailKey: 'detail_adv_script' },
+  { id: 'adv-history', group: 'advanced', titleKey: 'ui.adv_tab_history', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-history.png', detailKey: 'detail_adv_history' },
+  { id: 'adv-tnp', group: 'advanced', titleKey: 'ui.adv_tab_tnp', kind: 'adv', tab: 'ui.adv_title', commandKey: 'app.advancedTools', image: 'adv-tnp.png', detailKey: 'detail_adv_tnp' },
+
   // Production: furniture parts, CNC simulation and the extended tools.
   { id: 'mfg-overview', group: 'manufacturing', titleKey: 'tutorial.t_mfg_overview', kind: 'mfgOverview', image: 'mfg-overview.png', detailKey: 'detail_mfg_overview' },
   { id: 'mfg-flow', group: 'manufacturing', titleKey: 'tutorial.t_mfg_flow', kind: 'mfgFlow', image: 'mfg-flow.png', detailKey: 'detail_mfg_flow' },
@@ -123,10 +140,17 @@ export const TUTORIAL_TOPICS: TutorialTopic[] = [
   { id: 'mfg-qr', group: 'manufacturing', titleKey: 'tutorial.t_mfg_qr', kind: 'mfgQr', image: 'mfg-qr.png', detailKey: 'detail_mfg_qr' },
   { id: 'mfg-edit', group: 'manufacturing', titleKey: 'tutorial.t_mfg_edit', kind: 'mfgEdit', image: 'mfg-edit.png', detailKey: 'detail_mfg_edit' },
   { id: 'mfg-hardware', group: 'manufacturing', titleKey: 'tutorial.t_mfg_hardware', kind: 'mfgHardware', image: 'mfg-hardware.png', detailKey: 'detail_mfg_hardware' },
+  { id: 'mfg-image', group: 'manufacturing', titleKey: 'tutorial.t_mfg_image', kind: 'mfgImage', image: 'mfg-furniture3d.png', detailKey: 'detail_mfg_image' },
+  { id: 'mfg-materials', group: 'manufacturing', titleKey: 'ui.project_carcass_material', kind: 'mfgParts', image: 'mfg-materials.png', detailKey: 'detail_mfg_materials' },
+  { id: 'mfg-catalog', group: 'manufacturing', titleKey: 'ui.catalog_title', kind: 'mfgParts', image: 'mfg-catalog.png', detailKey: 'detail_mfg_catalog' },
+  { id: 'mfg-cutlayout', group: 'manufacturing', titleKey: 'ui.cutlayout_title', kind: 'mfgLabels', image: 'mfg-cutlayout.png', detailKey: 'detail_mfg_cutlayout' },
+  { id: 'mfg-part-ops', group: 'manufacturing', titleKey: 'tutorial.t_furniture_parts', kind: 'mfgEdit', image: 'mfg-part-ops.png', detailKey: 'detail_mfg_parts' },
+  { id: 'mfg-fittings', group: 'manufacturing', titleKey: 'tutorial.t_fittings_brand', kind: 'mfgHardware', image: 'mfg-fittings.png', detailKey: 'detail_mfg_fittings' },
 
   { id: 'settings', group: 'settings', titleKey: 'app.settings', kind: 'settings', image: 'settings.png' },
   { id: 'shortcuts', group: 'settings', titleKey: 'ui.shortcuts_title', kind: 'shortcut', image: 'shortcuts.png' },
   { id: 'ai', group: 'settings', titleKey: 'app.textToCad', kind: 'ai', image: 'ai.png' },
+  { id: 'settings-updates', group: 'settings', titleKey: 'ui.nav_updates', kind: 'settings', image: 'settings-updates.png', detailKey: 'detail_settings_updates' },
 ]
 
 /** Static import map so Vite bundles every tutorial screenshot. */
@@ -178,6 +202,26 @@ export const TUTORIAL_IMAGES: Record<string, string> = {
   'mfg-split3d.png': new URL('../../../../assets/tutorial/mfg-split3d.png', import.meta.url).href,
   'mfg-edit.png': new URL('../../../../assets/tutorial/mfg-edit.png', import.meta.url).href,
   'mfg-hardware.png': new URL('../../../../assets/tutorial/mfg-hardware.png', import.meta.url).href,
+  'mfg-materials.png': new URL('../../../../assets/tutorial/mfg-materials.png', import.meta.url).href,
+  'mfg-catalog.png': new URL('../../../../assets/tutorial/mfg-catalog.png', import.meta.url).href,
+  'mfg-cutlayout.png': new URL('../../../../assets/tutorial/mfg-cutlayout.png', import.meta.url).href,
+  'mfg-part-ops.png': new URL('../../../../assets/tutorial/mfg-part-ops.png', import.meta.url).href,
+  'mfg-fittings.png': new URL('../../../../assets/tutorial/mfg-fittings.png', import.meta.url).href,
+  // Advanced tools chapters.
+  'adv-overview.png': new URL('../../../../assets/tutorial/adv-overview.png', import.meta.url).href,
+  'adv-exchange.png': new URL('../../../../assets/tutorial/adv-exchange.png', import.meta.url).href,
+  'adv-drawings.png': new URL('../../../../assets/tutorial/adv-drawings.png', import.meta.url).href,
+  'adv-kinematics.png': new URL('../../../../assets/tutorial/adv-kinematics.png', import.meta.url).href,
+  'adv-fea.png': new URL('../../../../assets/tutorial/adv-fea.png', import.meta.url).href,
+  'adv-standards.png': new URL('../../../../assets/tutorial/adv-standards.png', import.meta.url).href,
+  'adv-fits.png': new URL('../../../../assets/tutorial/adv-fits.png', import.meta.url).href,
+  'adv-ai.png': new URL('../../../../assets/tutorial/adv-ai.png', import.meta.url).href,
+  'adv-config.png': new URL('../../../../assets/tutorial/adv-config.png', import.meta.url).href,
+  'adv-surface.png': new URL('../../../../assets/tutorial/adv-surface.png', import.meta.url).href,
+  'adv-script.png': new URL('../../../../assets/tutorial/adv-script.png', import.meta.url).href,
+  'adv-history.png': new URL('../../../../assets/tutorial/adv-history.png', import.meta.url).href,
+  'adv-tnp.png': new URL('../../../../assets/tutorial/adv-tnp.png', import.meta.url).href,
+  'settings-updates.png': new URL('../../../../assets/tutorial/settings-updates.png', import.meta.url).href,
 }
 
 /** Which localized screen each topic shows. */
@@ -228,6 +272,13 @@ export const TUTORIAL_IMAGE_KEYS: Record<string, string> = {
   'mfg-projects.png': 'mfg-projects', 'mfg-split.png': 'mfg-split', 'mfg-labels.png': 'mfg-labels', 'mfg-qr.png': 'mfg-qr',
   'mfg-furniture3d.png': 'mfg-furniture3d', 'mfg-split3d.png': 'mfg-split3d', 'mfg-edit.png': 'mfg-edit',
   'mfg-hardware.png': 'mfg-hardware',
+  'mfg-materials.png': 'mfg-materials', 'mfg-catalog.png': 'mfg-catalog', 'mfg-cutlayout.png': 'mfg-cutlayout',
+  'mfg-part-ops.png': 'mfg-part-ops', 'mfg-fittings.png': 'mfg-fittings', 'settings-updates.png': 'settings-updates',
+  // Advanced tools chapters.
+  'adv-overview.png': 'adv-overview', 'adv-exchange.png': 'adv-exchange', 'adv-drawings.png': 'adv-drawings',
+  'adv-kinematics.png': 'adv-kinematics', 'adv-fea.png': 'adv-fea', 'adv-standards.png': 'adv-standards',
+  'adv-fits.png': 'adv-fits', 'adv-ai.png': 'adv-ai', 'adv-config.png': 'adv-config', 'adv-surface.png': 'adv-surface',
+  'adv-script.png': 'adv-script', 'adv-history.png': 'adv-history', 'adv-tnp.png': 'adv-tnp',
 }
 
 /**
@@ -238,6 +289,7 @@ export const TUTORIAL_IMAGE_KEYS: Record<string, string> = {
  */
 export const TUTORIAL_GALLERY: Record<string, string[]> = {
   'first-steps': ['start.png', 'box.png', 'hole-threaded4.png', 'hinge.png'],
+  'whats-new': ['mfg-furniture3d.png', 'mfg-projects.png', 'mfg-edit.png'],
   'start-screen': ['start.png'],
   workspace: ['workspace.png'],
   'new-part': ['sketch.png', 'workspace.png'],
@@ -307,6 +359,19 @@ export const TUTORIAL_GALLERY: Record<string, string[]> = {
   interference: ['interference.png', 'assembly-bolt-nut.png'],
   explode: ['assembly-box-screws.png', 'box-lid.png'],
   search: ['search.png', 'workspace.png'],
+  'adv-overview': ['adv-overview.png'],
+  'adv-exchange': ['adv-exchange.png'],
+  'adv-drawings': ['adv-drawings.png'],
+  'adv-kinematics': ['adv-kinematics.png'],
+  'adv-fea': ['adv-fea.png'],
+  'adv-standards': ['adv-standards.png'],
+  'adv-fits': ['adv-fits.png'],
+  'adv-ai': ['adv-ai.png'],
+  'adv-config': ['adv-config.png'],
+  'adv-surface': ['adv-surface.png'],
+  'adv-script': ['adv-script.png'],
+  'adv-history': ['adv-history.png'],
+  'adv-tnp': ['adv-tnp.png'],
   settings: ['settings.png', 'shortcuts.png'],
   shortcuts: ['shortcuts.png'],
   ai: ['ai.png', 'primitive-family.png'],
@@ -330,9 +395,33 @@ export const TUTORIAL_GALLERY: Record<string, string[]> = {
   'mfg-qr': ['mfg-qr.png', 'mfg-labels.png', 'mfg-split.png'],
   'mfg-edit': ['mfg-edit.png', 'mfg-projects.png', 'mfg-split.png'],
   'mfg-hardware': ['mfg-hardware.png', 'mfg-edit.png', 'mfg-labels.png'],
+  'mfg-image': ['mfg-furniture3d.png', 'mfg-part3d.png', 'mfg-projects.png'],
+  'mfg-materials': ['mfg-materials.png'],
+  'mfg-catalog': ['mfg-catalog.png'],
+  'mfg-cutlayout': ['mfg-cutlayout.png'],
+  'mfg-part-ops': ['mfg-part-ops.png'],
+  'mfg-fittings': ['mfg-fittings.png'],
+  'settings-updates': ['settings-updates.png'],
 }
 
-const LOCALIZED = import.meta.glob('../../../../assets/tutorial/loc-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+/**
+ * One glob per language instead of a single `loc-*.png` glob.
+ *
+ * The single glob left a few images (for example `loc-lv-adv-overview.png`)
+ * with an empty URL in the production bundle, so the manual showed a broken
+ * picture after `npm run build`. Splitting the glob keeps each language's
+ * assets in its own map and every file is emitted.
+ */
+const LOCALIZED: Record<string, string> = {
+  ...(import.meta.glob('../../../../assets/tutorial/loc-lv-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+  ...(import.meta.glob('../../../../assets/tutorial/loc-ru-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+  ...(import.meta.glob('../../../../assets/tutorial/loc-en-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+  ...(import.meta.glob('../../../../assets/tutorial/loc-de-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+  ...(import.meta.glob('../../../../assets/tutorial/loc-uk-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+  ...(import.meta.glob('../../../../assets/tutorial/loc-lt-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+  ...(import.meta.glob('../../../../assets/tutorial/loc-et-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+  ...(import.meta.glob('../../../../assets/tutorial/loc-kk-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>),
+}
 
 /** Screenshot in the reader's language, with the Latvian set as a fallback. */
 export function tutorialImage(language: string, key: string): string | undefined {

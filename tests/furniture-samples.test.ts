@@ -20,7 +20,7 @@ describe('furniture library samples', () => {
     const kinds = FURNITURE_SAMPLES.map((sample) => sample.kind)
     expect(new Set(kinds).size).toBe(FURNITURE_PROJECTS.length)
     expect([...new Set(kinds)].sort()).toEqual(FURNITURE_PROJECTS.map((entry) => entry.id).sort())
-    expect(kinds).toHaveLength(FURNITURE_PROJECTS.length + 1)
+    expect(kinds).toHaveLength(FURNITURE_PROJECTS.length + 2)
     expect(new Set(FURNITURE_SAMPLES.map((sample) => sample.id)).size).toBe(FURNITURE_SAMPLES.length)
     expect(new Set(FURNITURE_SAMPLES.map((sample) => sample.name)).size).toBe(FURNITURE_SAMPLES.length)
   })
@@ -36,8 +36,8 @@ describe('furniture library samples', () => {
 
   it('offers the kitchen with bar handles and with the L profile', () => {
     const kitchens = FURNITURE_SAMPLES.filter((sample) => sample.kind === 'kitchen')
-    expect(kitchens).toHaveLength(2)
-    const bar = kitchens.find((sample) => sample.options.handleType === 'bar')!
+    expect(kitchens).toHaveLength(3)
+    const bar = kitchens.find((sample) => sample.options.handleType === 'bar' && sample.options.width === 1800)!
     const profile = kitchens.find((sample) => sample.options.handleType === 'profile')!
     expect(bar).toBeTruthy()
     expect(profile.options.handleProfile).toBe('l49')

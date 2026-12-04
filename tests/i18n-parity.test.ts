@@ -13,6 +13,16 @@ import * as manufacturing4 from '../src/renderer/i18n/manufacturing4'
 import * as manufacturing5 from '../src/renderer/i18n/manufacturing5'
 import * as manufacturing6 from '../src/renderer/i18n/manufacturing6'
 import * as manufacturing7 from '../src/renderer/i18n/manufacturing7'
+import * as manufacturing8 from '../src/renderer/i18n/manufacturing8'
+import * as manufacturing9 from '../src/renderer/i18n/manufacturing9'
+import * as manufacturing10 from '../src/renderer/i18n/manufacturing10'
+import * as manufacturing11 from '../src/renderer/i18n/manufacturing11'
+import * as manufacturing12 from '../src/renderer/i18n/manufacturing12'
+import * as manufacturing13 from '../src/renderer/i18n/manufacturing13'
+import * as manufacturing14 from '../src/renderer/i18n/manufacturing14'
+import * as manufacturing15 from '../src/renderer/i18n/manufacturing15'
+import * as manufacturing16 from '../src/renderer/i18n/manufacturing16'
+import * as manufacturing17 from '../src/renderer/i18n/manufacturing17'
 import * as materials from '../src/renderer/i18n/materials'
 import * as params from '../src/renderer/i18n/params'
 import * as parts from '../src/renderer/i18n/parts'
@@ -37,7 +47,7 @@ const BASE = 'lv'
 
 const modules: Record<string, Record<string, unknown>> = {
   advancedCommands, advancedCore, advancedEngineering, advancedTools,
-  ai, commands, library, manufacturing, manufacturing2, manufacturing3, manufacturing4, manufacturing5, manufacturing6, manufacturing7, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
+  ai, commands, library, manufacturing, manufacturing2, manufacturing3, manufacturing4, manufacturing5, manufacturing6, manufacturing7, manufacturing8, manufacturing9, manufacturing10, manufacturing11, manufacturing12, manufacturing13, manufacturing14, manufacturing15, manufacturing16, manufacturing17, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
 }
 
 type Dict = Record<string, string>

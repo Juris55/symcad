@@ -23,9 +23,10 @@ describe('fittings in the piece and in the shop catalogue', () => {
       width: 800, height: 720, depth: 560, doorCount: 2, shelfCount: 2, handleType: 'bar',
     })
     const boxes = hardwareBoxes(cabinet)
-    // Hinge cups and plates are inside the door and the side panel.
+    // The hinge cup is inside the door; the plate is screwed to the side panel
+    // and stays visible when the door is opened.
     expect(boxes.some((box) => box.role === 'hardwareHidden' && box.nameKey === 'ui.hw_hinges')).toBe(true)
-    expect(boxes.some((box) => box.role === 'hardwareHidden' && box.nameKey === 'ui.hw_plates')).toBe(true)
+    expect(boxes.some((box) => box.role === 'hardware' && box.nameKey === 'ui.hw_plates')).toBe(true)
     // A handle is what the shop sees on the front.
     expect(boxes.some((box) => box.role === 'hardware' && box.nameKey === 'ui.hw_handles')).toBe(true)
     for (const box of boxes) {
@@ -38,22 +39,24 @@ describe('fittings in the piece and in the shop catalogue', () => {
     const hidden = bodies.find((body) => body.role === 'hardwareHidden')!
     expect(previewInfo(hidden, cabinet).note).toBe('ui.preview_hidden_note')
     expect(previewInfo(bodies.find((body) => body.role === 'hardware')!, cabinet).note).toBe('ui.preview_hardware_note')
-    // A piece with no fronts and no legs still has hidden joinery to look at.
+    // An open bookcase has only shelf pins and dowels: they stay in the bill
+    // but are not drawn as amber pegs all over the 3D view.
     const shelf = buildFurnitureProject('bookcase')
-    expect(projectHardwareBodies(shelf).some((body) => body.role === 'hardwareHidden')).toBe(true)
+    expect(projectHardwareBodies(shelf).some((body) => body.role === 'hardwareHidden')).toBe(false)
   })
 
   it('draws the fittings in the catalogue and library picture', () => {
     const wardrobe = buildFurnitureProject('wardrobe', { hangingRail: true })
     const drawn = previewBoxes(wardrobe).filter((box) => box.role === 'hardware' || box.role === 'hardwareHidden')
     expect(drawn.length).toBeGreaterThan(0)
-    // The hidden ones are marked, so the drawing paints them over the panel.
+    // The hidden ones are marked, so the 3D look can reveal them on request.
     const hidden = drawn.filter((box) => box.hidden)
     expect(hidden.length).toBeGreaterThan(0)
     expect(hidden.every((box) => box.role === 'hardwareHidden')).toBe(true)
-    // The drawn picture paints the hidden fittings, so a catalogue or library
-    // thumbnail shows them too, not only the 3D look.
-    expect(furnitureIsoSvg(wardrobe, { width: 120, height: 90 })).toContain(HIDDEN_HARDWARE_COLOR)
+    // A thumbnail shows the piece as it stands: the joinery stays inside.
+    expect(furnitureIsoSvg(wardrobe, { width: 120, height: 90 })).not.toContain(HIDDEN_HARDWARE_COLOR)
+    // A picture that asks for them draws the hidden fittings too.
+    expect(furnitureIsoSvg(wardrobe, { width: 120, height: 90, hidden: true })).toContain(HIDDEN_HARDWARE_COLOR)
   })
 
   it('adds a maker the app never shipped, with a photo, and orders it with a piece', () => {

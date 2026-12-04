@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -10,9 +10,9 @@ import { partResources } from '../src/renderer/i18n/parts'
 const languages = ['en', 'lv', 'ru', 'de', 'uk', 'lt', 'et', 'kk'] as const
 
 describe('illustrated manual', () => {
-  it('has 93 topics in ten groups, each with a gallery', () => {
-    expect(TUTORIAL_TOPICS).toHaveLength(93)
-    expect(TUTORIAL_GROUPS).toHaveLength(10)
+  it('has 114 topics in eleven groups, each with a gallery', () => {
+    expect(TUTORIAL_TOPICS).toHaveLength(114)
+    expect(TUTORIAL_GROUPS).toHaveLength(11)
     for (const topic of TUTORIAL_TOPICS) {
       expect(TUTORIAL_GALLERY[topic.id]?.length, topic.id).toBeGreaterThan(0)
     }
@@ -44,7 +44,7 @@ describe('illustrated manual', () => {
       expect(dictionary.zoom_hint.length, language).toBeGreaterThan(3)
       expect(dictionary.zoom_hint, language).not.toContain('?')
       const details = Object.keys(dictionary).filter((key) => key.startsWith('detail_'))
-      expect(details.length, language).toBe(65)
+      expect(details.length, language).toBe(85)
       for (const key of details) expect(dictionary[key].length, `${language}.${key}`).toBeGreaterThan(60)
     }
   })

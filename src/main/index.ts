@@ -7,10 +7,10 @@ import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, unlink, wr
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { logger, setLogLevel } from './utils/logger'
-import { fileURLToPath } from 'node:url'
 import { importIconThemePack, scanIconThemes } from './iconThemes'
 import { DEFAULT_UPDATE_FEED, type AppFolder, type AutosaveEntry, type LibraryData, type LogLevelName, type SaveAutosaveRequest, type SaveFileRequest, type UpdateCheckResult } from '../shared/ipc'
 import { pickUpdateAsset, updateFileName, versionNewer, type UpdateEvent } from '../shared/update'
+import { readUpdateFeed } from './updateFeed'
 import { buildMachineInfo, buildReportText, classifyDeliveryError, classifyDeliveryResponse, reportGroupUrl, reportStamp, safeReportFileName, SUPPORT_WHATSAPP_URL, type MachineInfoInput, type ProblemReportDelivery, type ProblemReportRequest, type ProblemReportResult } from '../shared/problemReport'
 
 let mainWindow: BrowserWindow | null = null
@@ -762,87 +762,16 @@ ipcMain.handle('app:version', () => app.getVersion())
  * Update check without shipping an updater: the feed is either a JSON manifest
  * (`{ "version": "0.14.0", "url": "…", "notes": "…" }`) or `github:owner/repo`,
  * which reads the newest GitHub release. Everything stays offline until the
- * user presses the button.
+ * user presses the button. The reading itself (and the fallback to the atom
+ * feed, the HTML release page and the last known release) lives in
+ * `updateFeed.ts`, so it can be unit-tested without Electron or the network.
  */
-/** Read a manifest body (`{version,url,notes}`) or a GitHub release body. */
-function releaseFromBody(body: Record<string, unknown>, github: boolean) {
-  const assets = Array.isArray(body.assets)
-    ? body.assets
-        .map((entry) => entry && typeof entry === 'object' ? entry as Record<string, unknown> : null)
-        .filter((entry): entry is Record<string, unknown> => Boolean(entry))
-        .map((entry) => ({
-          name: String(entry.name ?? ''),
-          url: String(github ? entry.browser_download_url ?? '' : entry.url ?? ''),
-          size: Number(entry.size) || undefined,
-        }))
-        .filter((entry) => entry.name && entry.url)
-    : undefined
-  if (github) {
-    const tag = String(body.tag_name ?? '')
-    return {
-      latest: tag.replace(/^v/i, ''),
-      url: typeof body.html_url === 'string' ? body.html_url : undefined,
-      notes: typeof body.body === 'string' ? body.body.slice(0, 4000) : undefined,
-      assets,
-    }
-  }
-  const latest = String(body.version ?? body.latest ?? '')
-  if (!latest) throw new Error('no-version')
-  return {
-    latest: latest.replace(/^v/i, ''),
-    url: typeof body.url === 'string' ? body.url : typeof body.download === 'string' ? body.download : undefined,
-    notes: typeof body.notes === 'string' ? body.notes.slice(0, 4000) : undefined,
-    assets,
-  }
-}
-
-async function readUpdateFeed(feed: string) {
-  const source = feed.trim()
-  if (!source) throw new Error('no-feed')
-  let endpoint: string
-  let github = false
-  let localFile: string | null = null
-  if (/^github:/i.test(source)) {
-    const repo = source.replace(/^github:/i, '').trim()
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('invalid-feed')
-    endpoint = `https://api.github.com/repos/${repo}/releases/latest`
-    github = true
-  } else if (/^file:\/\//i.test(source)) {
-    try { localFile = fileURLToPath(source) } catch { throw new Error('invalid-feed') }
-    endpoint = ''
-  } else if (/^[a-z]:[\\/]/i.test(source) || source.startsWith('\\\\')) {
-    // A local path keeps the check usable on a machine that builds its own
-    // installers (the manifest sits next to them in dist/).
-    localFile = source
-    endpoint = ''
-  } else {
-    if (!/^https?:\/\//i.test(source)) throw new Error('invalid-feed')
-    endpoint = source
-  }
-  if (localFile) {
-    let raw: string
-    try {
-      raw = await readFile(localFile, 'utf8')
-    } catch {
-      throw new Error('file-missing')
-    }
-    let body: unknown
-    try { body = JSON.parse(raw) } catch { throw new Error('invalid-json') }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid-json')
-    return releaseFromBody(body as Record<string, unknown>, false)
-  }
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 12000)
+/** Where the last successful release is kept, so a blocked check can answer. */
+function updateCachePath(): string | null {
   try {
-    const response = await fetch(endpoint, {
-      signal: controller.signal,
-      headers: { Accept: 'application/vnd.github+json, application/json', 'User-Agent': 'SymCad-update-check' },
-    })
-    if (!response.ok) throw new Error(`http-${response.status}`)
-    const body = await response.json() as Record<string, unknown>
-    return releaseFromBody(body, github)
-  } finally {
-    clearTimeout(timer)
+    return join(app.getPath('userData'), 'update-cache.json')
+  } catch {
+    return null
   }
 }
 
@@ -865,7 +794,7 @@ async function checkUpdates(feed: string): Promise<UpdateCheckResult> {
   const checkedAt = Date.now()
   if (typeof feed !== 'string' || !feed.trim()) return { ok: false, current, error: 'no-feed', checkedAt }
   try {
-    const release = await readUpdateFeed(feed)
+    const release = await readUpdateFeed(feed, { cacheFile: updateCachePath() })
     const asset = pickUpdateAsset(release.assets, process.platform, process.arch, windowsAssetPreference())
     return { ok: true, current, checkedAt, ...release, asset }
   } catch (error) {
@@ -1582,6 +1511,16 @@ async function writeImageWithFallback(target: string, png: Buffer): Promise<{ pa
 }
 
 ipcMain.handle('screenshot:save', async (_event, request: { data: string; suggestedName?: string }) => {
+  // End-to-end checks must not touch the user's Documents folder or depend on
+  // the native save dialog; the export test folder receives the picture.
+  const testFolder = process.env.SYMCAD_TEST_EXPORT_DIR
+  if (testFolder) {
+    const target = uniqueExportPath(testFolder, request.suggestedName || 'SymCad-view.png')
+    const saved = await writeImageWithFallback(target, Buffer.from(request.data, 'base64'))
+    if (!saved.path) return { canceled: false, message: saved.message }
+    logger.info('Screenshot saved into the test folder', { filePath: saved.path })
+    return { canceled: false, filePath: saved.path, message: saved.message }
+  }
   const result = await dialog.showSaveDialog(currentWindow(), {
     title: 'Save viewport screenshot',
     defaultPath: join(defaultFolder(), request.suggestedName || 'SymCad-view.png'),

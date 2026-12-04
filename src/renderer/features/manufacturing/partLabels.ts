@@ -1,5 +1,6 @@
 import QRCode from 'qrcode'
 import { allFeatureOps, type FurniturePart } from './furniture'
+import { formatDimension } from './furnitureDimensions'
 import { edgeThicknessFor, type FurnitureProject, type PartEdge, type ProjectPart } from './furnitureProjects'
 
 /**
@@ -77,7 +78,7 @@ export function partQrPayload(part: ProjectPart, name: string, texts: LabelTexts
     'SYMCAD',
     `${texts.part}: ${part.code}`,
     name,
-    `${texts.size}: ${part.width} x ${part.height} x ${part.thickness} mm`,
+    `${texts.size}: ${formatDimension(part.width)} x ${formatDimension(part.height)} x ${formatDimension(part.thickness)} mm`,
     `${texts.material}: ${part.material}`,
     `${texts.abs} ${texts.edgeBanding}: ${edges}`,
     `${texts.holes}: ${ops.filter((op) => op.kind === 'drill').length}${drillLine ? ` (${drillLine})` : ''}`,
@@ -103,8 +104,8 @@ function edgeDiagram(part: ProjectPart, texts: LabelTexts): string {
     ${line(14, 14, 206, 14, thickness('back'), '#38bdf8')}
     ${line(14, 14, 14, 116, thickness('left'), '#22c55e')}
     ${line(206, 14, 206, 116, thickness('right'), '#22c55e')}
-    <text x="110" y="68" text-anchor="middle" font-family="Segoe UI, Arial" font-size="15" font-weight="700" fill="#0f172a">${part.width} × ${part.height}</text>
-    <text x="110" y="88" text-anchor="middle" font-family="Segoe UI, Arial" font-size="11" fill="#475569">${part.thickness} mm</text>
+    <text x="110" y="68" text-anchor="middle" font-family="Segoe UI, Arial" font-size="15" font-weight="700" fill="#0f172a">${formatDimension(part.width)} × ${formatDimension(part.height)}</text>
+    <text x="110" y="88" text-anchor="middle" font-family="Segoe UI, Arial" font-size="11" fill="#475569">${formatDimension(part.thickness)} mm</text>
     <text x="110" y="126" text-anchor="middle" font-family="Segoe UI, Arial" font-size="10" fill="#b45309">${texts.edges.front} ${thickness('front')}</text>
     <text x="110" y="11" text-anchor="middle" font-family="Segoe UI, Arial" font-size="10" fill="#0369a1">${texts.edges.back} ${thickness('back')}</text>
     <text x="10" y="68" text-anchor="middle" font-family="Segoe UI, Arial" font-size="10" fill="#15803d" transform="rotate(-90 10 68)">${texts.edges.left} ${thickness('left')}</text>
@@ -127,7 +128,7 @@ export function labelHtml(part: ProjectPart, name: string, texts: LabelTexts, qr
     </header>
     <div class="main">
       <div class="facts">
-        <p><span>${escapeHtml(texts.size)}</span><b>${part.width} × ${part.height} × ${part.thickness} mm</b></p>
+        <p><span>${escapeHtml(texts.size)}</span><b>${formatDimension(part.width)} × ${formatDimension(part.height)} × ${formatDimension(part.thickness)} mm</b></p>
         <p><span>${escapeHtml(texts.material)}</span><b>${escapeHtml(options.materialName?.(part.material) ?? part.material)} · ${total.toFixed(3)} m²</b></p>
         <p><span>${escapeHtml(texts.holes)}</span><b>${machining.holes}</b></p>
         <p><span>${escapeHtml(texts.milling)}</span><b>${machining.milling}</b></p>

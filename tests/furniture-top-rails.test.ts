@@ -18,12 +18,18 @@ describe('carcass top rails', () => {
     expect(back.nameKey).toBe('ui.part_rail_back')
     expect(front.height).toBe(80)
     expect(front.thickness).toBe(18)
-    // The rails sit at the front and the rear edge of the carcass.
-    expect(front.assembly.position[2]).toBe(0)
-    expect(back.assembly.position[2]).toBe(560 - 80)
-    // The worktop screws down into the front rail, the back panel into the rear one.
+    // The front rail closes the front edge the doors meet, the rear rail the
+    // back edge where the back panel is fixed — never the other way round.
+    expect(front.assembly.position[2]).toBe(560 - 80)
+    expect(front.assembly.position[2] + front.assembly.size[2]).toBe(560)
+    expect(back.assembly.position[2]).toBe(0)
+    // The worktop screws down into both rails, the back panel into the rear one
+    // through its rear edge.
     expect(front.features.some((feature) => feature.kind === 'dowel' && (feature.count ?? 1) > 1)).toBe(true)
-    expect(back.features.some((feature) => feature.kind === 'dowel' && feature.diameter === 3)).toBe(true)
+    const backScrews = back.features.filter((feature) => feature.kind === 'dowel' && feature.diameter === 3)
+    expect(backScrews.length).toBeGreaterThan(1)
+    expect(backScrews.every((feature) => feature.setup === 'side-back')).toBe(true)
+    expect(front.features.some((feature) => feature.kind === 'dowel' && feature.diameter === 3)).toBe(false)
   })
 
   it('stands the rails on edge when the shop asks for it', () => {
@@ -32,6 +38,32 @@ describe('carcass top rails', () => {
     expect(front.nameKey).toBe('ui.part_rail_front_upright')
     expect(front.assembly.size[1]).toBe(100)
     expect(front.assembly.size[2]).toBe(18)
+    // Standing on edge the rail still closes the front edge, 18 mm deep.
+    expect(front.assembly.position[2]).toBe(560 - 18)
+    // The worktop screws into the top edge of the standing rail, not its face.
+    const pilots = front.features.filter((feature) => feature.kind === 'dowel' && feature.diameter === 4)
+    expect(pilots.length).toBeGreaterThan(4)
+    expect(pilots.every((feature) => feature.setup === 'side-front')).toBe(true)
+  })
+
+  it('clears the back panel and the partitions under the rails', () => {
+    // A grooved back panel runs 14 mm in from the rear edge: the rear rail has
+    // to start in front of it instead of cutting through it.
+    const grooved = buildFurnitureProject('kitchen', { carcassTop: 'rails', railWidth: 80, backMount: 'grooved' })
+    const rear = grooved.parts.find((part) => part.role === 'topRailBack')!
+    const panel = grooved.parts.find((part) => part.role === 'back')!
+    expect(rear.assembly.position[2]).toBeGreaterThanOrEqual(panel.assembly.position[2] + panel.assembly.size[2])
+
+    // A standing rail hangs 100 mm under the worktop, so nothing inside the
+    // carcass may run past its underside.
+    const upright = buildFurnitureProject('kitchen', { carcassTop: 'rails', railWidth: 100, railState: 'upright' })
+    const rail = upright.parts.find((part) => part.role === 'topRail')!
+    const railBottom = rail.assembly.position[1]
+    const divider = upright.parts.find((part) => part.role === 'divider')!
+    expect(divider.assembly.position[1] + divider.assembly.size[1]).toBeLessThanOrEqual(railBottom)
+    for (const shelf of upright.parts.filter((part) => part.role === 'shelf')) {
+      expect(shelf.assembly.position[1] + shelf.assembly.size[1]).toBeLessThanOrEqual(railBottom)
+    }
   })
 
   it('offers both rail blanks as part presets', () => {

@@ -3,8 +3,9 @@ import { RoundedBoxGeometry, mergeBufferGeometries } from 'three-stdlib'
 import { buildFurnitureGeometry } from './furnitureGeometry'
 import { allFeatureOps, type FurnitureOp, type FurniturePart } from './furniture'
 import { buildFurnitureProgram, type MachineSettings, type ProgramResult } from './toolpath'
-import { edgeThicknessFor, railOf, type FurnitureProject, type HangingRailSpec, type ProjectPart } from './furnitureProjects'
+import { edgeThicknessFor, railSpecs, type FurnitureProject, type HangingRailSpec, type ProjectPart } from './furnitureProjects'
 import { PROFILE_REVEAL, profileById, type ProfileHandleSpec } from './furnitureHardware'
+import { compositionUnitProjects } from './furnitureComposition'
 import { projectGroupStyle } from './furniturePreview'
 
 /**
@@ -16,6 +17,26 @@ import { projectGroupStyle } from './furniturePreview'
  * turns the same parts into G-code, part header by part header, with a pause
  * so the operator can change the blank.
  */
+
+/**
+ * Merge only position/normal data: some cutters are indexed and carry UVs
+ * (RoundedBox, Extrude) while cylinders are bare, so passing them straight to
+ * mergeBufferGeometries returns null and leaves a blank 3D body. Normalising
+ * first keeps every fitting visible.
+ */
+function mergeGeometryList(pieces: BufferGeometry[]): BufferGeometry | null {
+  const prepared = pieces.map((piece) => {
+    const flat = piece.index ? piece.toNonIndexed() : piece
+    const geometry = new BufferGeometry()
+    const position = flat.getAttribute('position')
+    if (position) geometry.setAttribute('position', position)
+    const normal = flat.getAttribute('normal')
+    if (normal) geometry.setAttribute('normal', normal)
+    else geometry.computeVertexNormals()
+    return geometry
+  })
+  return mergeBufferGeometries(prepared, false)
+}
 
 function boxAt(position: [number, number, number], size: [number, number, number], shape: 'rect' | 'round' = 'rect'): BufferGeometry {
   if (shape === 'round') {
@@ -40,6 +61,9 @@ function boxAt(position: [number, number, number], size: [number, number, number
 
 /** Wall thickness of the extruded aluminium profile, mm. */
 const PROFILE_WALL = 3
+
+/** The maker's black of a plastic adjustable leg and a plinth corner clip. */
+export const LEG_PLASTIC_COLOR = '#23272e'
 
 /**
  * One strip of the L profile as its real extruded section: a 3 mm flange and a
@@ -69,7 +93,7 @@ function profileRailGeometry(length: number, spec: ProfileHandleSpec, height: nu
   }
   shape.closePath()
   const geometry = new ExtrudeGeometry(shape, { depth: length, bevelEnabled: false, curveSegments: 1 })
-  // The extrusion (+Z) becomes the run along X and the section depth becomes −Z.
+  // The extrusion (+Z) becomes the run along X and the section depth becomes -Z.
   geometry.rotateY(Math.PI / 2)
   return geometry
 }
@@ -129,6 +153,9 @@ export function profileRailBoxes(project: FurnitureProject): ProfileRailBox[] {
   for (const part of project.parts) {
     const isLowerDoor = lowerDoor(part.role)
     if (!isLowerDoor && part.role !== 'drawerFront') continue
+    // A drawer front gets a separate horizontal bar/knob unless the routed
+    // profile is the chosen handle type for the whole piece.
+    if (part.role === 'drawerFront' && options.handleType !== 'profile') continue
     if (isLowerDoor && longLower && !upperUnit) continue
     const [x, y, z] = part.assembly.position
     const [w, h, d] = part.assembly.size
@@ -174,6 +201,128 @@ function profileRailPieces(project: FurnitureProject): Array<{ key: string; geom
   })
 }
 
+/**
+ * A bar handle with two stand-off posts, the way a bought pull looks.
+ *
+ * `axis` is the bar's own direction in the world: X on an ordinary front, Z on
+ * a front that is installed turned 90° (an under-bed drawer). On a Z-axis bar
+ * `cx` is the world Z of the pull and `frontZ` is the X of the front face.
+ */
+function barHandlePieces(
+  length: number, cx: number, cy: number, frontZ: number, horizontal: boolean, axis: 'x' | 'z' = 'x',
+): BufferGeometry[] {
+  const standoff = 28
+  if (axis === 'z') {
+    const bar = new CylinderGeometry(6, 6, length, 12)
+    bar.rotateX(Math.PI / 2)
+    bar.translate(frontZ + standoff, cy, cx)
+    const pieces: BufferGeometry[] = [bar.toNonIndexed()]
+    for (const side of [-1, 1]) {
+      const post = new CylinderGeometry(5, 5, standoff, 10)
+      post.rotateZ(Math.PI / 2)
+      post.translate(frontZ + standoff / 2, cy + (horizontal ? 0 : side * (length / 2 - 20)), cx + (horizontal ? side * (length / 2 - 20) : 0))
+      pieces.push(post.toNonIndexed())
+    }
+    return pieces
+  }
+  const bar = new CylinderGeometry(6, 6, length, 12)
+  if (horizontal) bar.rotateZ(Math.PI / 2)
+  bar.translate(cx, cy, frontZ + standoff)
+  const pieces: BufferGeometry[] = [bar.toNonIndexed()]
+  for (const side of [-1, 1]) {
+    const post = new CylinderGeometry(5, 5, standoff, 10)
+    post.rotateX(Math.PI / 2)
+    post.translate(
+      horizontal ? cx + side * (length / 2 - 20) : cx,
+      horizontal ? cy : cy + side * (length / 2 - 20),
+      frontZ + standoff / 2,
+    )
+    pieces.push(post.toNonIndexed())
+  }
+  return pieces
+}
+
+/** The handle geometry a front actually carries, read from its own joinery. */
+interface FrontHandle {
+  type: 'bar' | 'knob' | 'recessed'
+  /** Assembly X of the handle centre. */
+  cx: number
+  /** Assembly Y of the bar/knob centre or the recessed pocket centre. */
+  cy: number
+  /** Front face Z of the part. */
+  frontZ: number
+  horizontal?: boolean
+  /** The bar's direction in the world, and the face the pull is screwed to. */
+  axis?: 'x' | 'z'
+  length?: number
+  height?: number
+  depth?: number
+  shape?: 'rect' | 'round' | 'oval'
+  radius?: number
+}
+
+/**
+ * Read the pull from the drilled holes and milled pocket instead of guessing it
+ * from the options: the 3D body then always agrees with the G-code, including an
+ * explicit handle height, a vertical bar and a shaped recessed pocket.
+ */
+function frontHandle(part: ProjectPart): FrontHandle | null {
+  const [px, py, pz] = part.assembly.position
+  const [pw, ph, pd] = part.assembly.size
+  const partTop = py + ph
+  // An under-bed drawer front is cut as a wide panel and installed turned 90°:
+  // its 18 mm edge faces out along X while its width runs along Z. Its bores
+  // were drilled across the part width, so they land on Z and the pull has to be
+  // drawn on that face - otherwise the bar floats behind the bed.
+  const sideways = pw <= 24 && pd > pw * 3
+  const frontFace = sideways ? px + pw : pz + pd
+  const holes = part.features.filter((feature) => feature.kind === 'handleHole')
+  if (holes.length >= 2) {
+    const [first, second] = holes
+    const dx = Math.abs(second.x - first.x)
+    const dy = Math.abs(second.y - first.y)
+    const horizontal = dx >= dy
+    const spacing = horizontal ? dx : dy
+    return {
+      type: 'bar',
+      horizontal,
+      cx: sideways ? pz + (first.x + second.x) / 2 : px + (first.x + second.x) / 2,
+      cy: partTop - (first.y + second.y) / 2,
+      frontZ: frontFace,
+      axis: sideways ? 'z' : 'x',
+      length: Math.max(60, spacing + 40),
+    }
+  }
+  if (holes.length === 1) {
+    return {
+      type: 'knob',
+      cx: sideways ? pz + holes[0].x : px + holes[0].x,
+      cy: partTop - holes[0].y,
+      frontZ: frontFace,
+      axis: sideways ? 'z' : 'x',
+    }
+  }
+  const pocket = part.features.find((feature) => feature.kind === 'pocket')
+  if (pocket) {
+    const length = Math.max(20, pocket.length ?? 90)
+    const height = Math.max(10, pocket.width ?? 42)
+    const depth = Math.max(1, pocket.depth ?? 12)
+    return {
+      type: 'recessed',
+      cx: sideways ? pz + pocket.x + length / 2 : px + pocket.x + length / 2,
+      cy: partTop - (pocket.y + height / 2),
+      frontZ: frontFace,
+      axis: sideways ? 'z' : 'x',
+      length,
+      height,
+      depth,
+      shape: pocket.shape,
+      radius: pocket.radius,
+    }
+  }
+  return null
+}
+
 /** Metal handles for the assembled view, merged into the furniture body. */
 function handlePieces(project: FurnitureProject): BufferGeometry[] {
   const pieces: BufferGeometry[] = []
@@ -185,37 +334,34 @@ function handlePieces(project: FurnitureProject): BufferGeometry[] {
   if (profileFronts) {
     for (const piece of profileRailPieces(project)) pieces.push(piece.geometry)
   }
+  const pullType = options.handleType === 'bar' || options.handleType === 'knob' || options.handleType === 'recessed'
+    // A sliding leaf always carries its own recessed pull, whatever the handle
+    // type chosen for the hinged doors.
+    || options.doorStyle === 'sliding'
   for (const part of project.parts) {
-    const [x, y, z] = part.assembly.position
-    const [w, h, d] = part.assembly.size
     const isLowerDoor = lowerDoor(part.role)
     const isUpperDoor = upperDoor(part.role)
     const isDrawerFront = part.role === 'drawerFront'
-    // The profile rail replaces every separate handle on the base run, the
-    // same way the hardware list stops counting them.
-    if (profileFronts && (isLowerDoor || isDrawerFront)) continue
-    if ((isLowerDoor || isUpperDoor) && options.handleType === 'bar') {
-      const handleX = part.role.endsWith('Left') ? x + w - 38 : x + 38
-      const length = Math.min(160, Math.max(60, h * 0.35))
-      const handle = new RoundedBoxGeometry(14, length, 14, 2, 3)
-      handle.translate(handleX, y + h * 0.55, z + d + 9)
-      pieces.push(handle)
-    } else if (isDrawerFront && options.handleType === 'bar') {
-      const length = Math.min(220, Math.max(80, w * 0.4))
-      const handle = new RoundedBoxGeometry(length, 14, 14, 2, 3)
-      handle.translate(x + w / 2, y + h * 0.55, z + d + 9)
-      pieces.push(handle)
-    } else if ((isLowerDoor || isUpperDoor || isDrawerFront) && options.handleType === 'knob') {
-      const handleX = part.role.endsWith('Left') ? x + w - 38 : x + 38
+    // The profile rail replaces every separate handle on the base doors. A
+    // drawer front keeps its own horizontal pull unless the profile itself was
+    // chosen as the handle for drawers.
+    if (profileFronts && (isLowerDoor || (isDrawerFront && options.handleType === 'profile'))) continue
+    if (!pullType || !(isLowerDoor || isUpperDoor || isDrawerFront)) continue
+    const handle = frontHandle(part)
+    if (!handle) continue
+    const sideways = handle.axis === 'z'
+    if (handle.type === 'bar') {
+      pieces.push(...barHandlePieces(handle.length ?? 160, handle.cx, handle.cy, handle.frontZ, handle.horizontal ?? true, handle.axis ?? 'x'))
+    } else if (handle.type === 'knob') {
       const knob = new RoundedBoxGeometry(28, 28, 28, 3, 8)
-      knob.translate(isDrawerFront ? x + w / 2 : handleX, y + h * 0.55, z + d + 12)
+      if (sideways) knob.translate(handle.frontZ + 12, handle.cy, handle.cx)
+      else knob.translate(handle.cx, handle.cy, handle.frontZ + 12)
       pieces.push(knob)
-    } else if ((isLowerDoor || isUpperDoor || isDrawerFront) && options.handleType === 'recessed') {
-      // A slim metal insert sits in the finger-pull pocket.
-      const pullY = isLowerDoor || isDrawerFront ? y + h - 42 + 21 : y + 21
-      const insert = new RoundedBoxGeometry(Math.min(90, Math.max(60, w - 20)), 22, 6, 2, 3)
-      insert.translate(x + w / 2, pullY, z + d + 1)
-      pieces.push(insert)
+    } else {
+      // A recessed pull is a milled void, not a fitting: the panel geometry
+      // already cuts the pocket, so the assembled body adds no metal that would
+      // protrude from the face.
+      continue
     }
   }
   return pieces
@@ -230,34 +376,201 @@ function railGeometry(spec: HangingRailSpec): BufferGeometry {
   return tube.toNonIndexed()
 }
 
-/** Adjustable feet under a base cabinet. */
-function footPieces(project: FurnitureProject): BufferGeometry[] {
+/** GTV F466 flange disc and its collar, mm. */
+const RAIL_HOLDER_FLANGE_DIAMETER = 45
+const RAIL_HOLDER_FLANGE_THICKNESS = 8
+const RAIL_HOLDER_COLLAR_DIAMETER = 32
+const RAIL_HOLDER_COLLAR_LENGTH = 20
+/** The rod stops this far short of the panel face, as the holder needs room. */
+const RAIL_HOLDER_FACE_GAP = 5
+
+/** Where the two GTV holders of one rail segment sit, assembly coordinates. */
+export interface RailHolderPlacement {
+  key: string
+  /** Centre of the flange, mm, Y up. */
+  position: [number, number, number]
+  side: 'left' | 'right'
+  nameKey: 'ui.hw_rail_holder'
+}
+
+export function railHolderPlacements(project: FurnitureProject): RailHolderPlacement[] {
+  return railSpecs(project).flatMap((rail, index) => (['left', 'right'] as const).map((side) => ({
+    key: `rail-holder-${index}-${side}`,
+    position: [
+      side === 'left' ? rail.position[0] - RAIL_HOLDER_FACE_GAP : rail.position[0] + rail.length + RAIL_HOLDER_FACE_GAP,
+      rail.position[1],
+      rail.position[2],
+    ] as [number, number, number],
+    side,
+    nameKey: 'ui.hw_rail_holder' as const,
+  })))
+}
+
+/**
+ * One GTV-style holder: the chrome flange screwed flat to the side or the
+ * partition, and the short collar that carries the Ø25 tube. Built around the
+ * panel face so the rod ends inside the collar.
+ */
+function railHolderGeometry(spec: HangingRailSpec, side: 'left' | 'right'): BufferGeometry {
+  const direction = side === 'left' ? 1 : -1
+  const faceX = side === 'left'
+    ? spec.position[0] - RAIL_HOLDER_FACE_GAP
+    : spec.position[0] + spec.length + RAIL_HOLDER_FACE_GAP
+  const [, y, z] = spec.position
+  const flange = new CylinderGeometry(RAIL_HOLDER_FLANGE_DIAMETER / 2, RAIL_HOLDER_FLANGE_DIAMETER / 2, RAIL_HOLDER_FLANGE_THICKNESS, 24)
+  flange.rotateZ(Math.PI / 2)
+  flange.translate(faceX + direction * (RAIL_HOLDER_FLANGE_THICKNESS / 2), y, z)
+  const collar = new CylinderGeometry(RAIL_HOLDER_COLLAR_DIAMETER / 2, RAIL_HOLDER_COLLAR_DIAMETER / 2, RAIL_HOLDER_COLLAR_LENGTH, 20)
+  collar.rotateZ(Math.PI / 2)
+  collar.translate(
+    faceX + direction * (RAIL_HOLDER_FLANGE_THICKNESS + RAIL_HOLDER_COLLAR_LENGTH / 2), y, z,
+  )
+  const pieces = [flange.toNonIndexed(), collar.toNonIndexed()]
+  const merged = mergeGeometryList(pieces)
+  for (const piece of pieces) piece.dispose()
+  // A failed merge still has to leave a visible fitting: fall back to the flange.
+  return merged ?? new CylinderGeometry(RAIL_HOLDER_FLANGE_DIAMETER / 2, RAIL_HOLDER_FLANGE_DIAMETER / 2, RAIL_HOLDER_FLANGE_THICKNESS, 24)
+    .rotateZ(Math.PI / 2)
+    .translate(faceX + direction * (RAIL_HOLDER_FLANGE_THICKNESS / 2), y, z)
+}
+
+/** The two holders of one rail segment, as solid metal bodies. */
+export function railHolderGeometries(spec: HangingRailSpec): BufferGeometry[] {
+  return (['left', 'right'] as const).map((side) => railHolderGeometry(spec, side))
+}
+
+/**
+ * One black plastic adjustable leg, as sold for kitchen plinths: a Ć50 floor
+ * plate, a Ć30 threaded body with an adjuster collar, and a Ć50 top plate that
+ * screws to the underside of the carcass. Height is the floor-to-carcass gap.
+ */
+function legPieceGeometry(height: number): BufferGeometry {
+  const top = Math.max(10, height - 6)
+  const stemHeight = Math.max(6, top - 6)
+  const pieces: BufferGeometry[] = []
+  const base = new CylinderGeometry(25, 25, 6, 20).toNonIndexed()
+  base.translate(0, 3, 0)
+  pieces.push(base)
+  const stem = new CylinderGeometry(15, 15, stemHeight, 20).toNonIndexed()
+  stem.translate(0, 6 + stemHeight / 2, 0)
+  pieces.push(stem)
+  // The adjuster ring sits just under the carcass plate, like the real fitting.
+  const collar = new CylinderGeometry(19, 19, 7, 20).toNonIndexed()
+  collar.translate(0, Math.max(12, top - 10), 0)
+  pieces.push(collar)
+  const plate = new CylinderGeometry(25, 25, 6, 20).toNonIndexed()
+  plate.translate(0, height - 3, 0)
+  pieces.push(plate)
+  const merged = mergeGeometryList(pieces)
+  for (const piece of pieces) piece.dispose()
+  return merged ?? new CylinderGeometry(15, 15, height, 16).toNonIndexed()
+}
+
+/** Where the adjustable legs stand: two rows, a third column on a wide run. */
+function legPlacements(project: FurnitureProject): Array<{ key: string; x: number; z: number; height: number }> {
   const { plinthHeight, legHeight, width, depth, plinthSetback } = project.options
   const height = Math.max(plinthHeight, legHeight ?? 0)
-  // A piece whose bill of parts already carries legs (cabinet, bench, table)
-  // must not grow a second set of feet inside the carcass.
+  // A piece whose bill of parts already carries legs (a table, a bench) must
+  // not grow a second set of feet inside the carcass.
   if (height <= 0 || project.parts.some((part) => part.role === 'leg')) return []
-  const pieces: BufferGeometry[] = []
+  const positions: Array<{ key: string; x: number; z: number; height: number }> = []
   const inset = 55
   // Front legs stay behind the recessed plinth, rear legs near the back edge.
   const frontZ = Math.max(80, depth - plinthSetback - 44)
   const columns = width > 1200 ? 3 : 2
   for (const z of [50, frontZ]) {
     for (let index = 0; index < columns; index += 1) {
-      const x = inset + ((width - inset * 2) * index) / (columns - 1)
-      // A real adjustable leg: a Ø48 stem on a Ø60 base plate.
-      const stem = new CylinderGeometry(24, 24, Math.max(8, height - 8), 16).toNonIndexed()
-      stem.translate(x, 8 + Math.max(8, height - 8) / 2, z)
-      const base = new CylinderGeometry(30, 30, 8, 16).toNonIndexed()
-      base.translate(x, 4, z)
-      pieces.push(stem, base)
+      const x = inset + ((width - inset * 2) * index) / Math.max(1, columns - 1)
+      positions.push({ key: `leg-${index}-${Math.round(z)}`, x, z, height })
+    }
+  }
+  return positions
+}
+
+function legPieces(project: FurnitureProject): BufferGeometry[] {
+  return legPlacements(project).map((leg) => {
+    const geometry = legPieceGeometry(leg.height)
+    geometry.translate(leg.x, 0, leg.z)
+    return geometry
+  })
+}
+
+/**
+ * A composition is drawn unit by unit, exactly as it is built: each unit's own
+ * handles, feet, rails and profile strips in its own place, shifted by the
+ * laid-out unit position.
+ */
+function compositionViews(project: FurnitureProject) {
+  return project.composition ? compositionUnitProjects(project.composition) : null
+}
+
+/** Metal handles of the piece; per unit on a composition. */
+function projectHandlePieces(project: FurnitureProject): BufferGeometry[] {
+  const views = compositionViews(project)
+  if (!views) return handlePieces(project)
+  const pieces: BufferGeometry[] = []
+  for (const view of views) {
+    for (const geometry of handlePieces(view.project)) {
+      geometry.translate(view.x, view.y, 0)
+      pieces.push(geometry)
     }
   }
   return pieces
 }
 
+/** Bought legs of the piece; per unit on a composition. */
+function projectLegPieces(project: FurnitureProject): BufferGeometry[] {
+  const views = compositionViews(project)
+  if (!views) return legPieces(project)
+  const pieces: BufferGeometry[] = []
+  for (const view of views) {
+    for (const geometry of legPieces(view.project)) {
+      geometry.translate(view.x, view.y, 0)
+      pieces.push(geometry)
+    }
+  }
+  return pieces
+}
+
+/** Chrome wardrobe rails and their GTV holders; per unit on a composition. */
+function projectRailGeometries(project: FurnitureProject): BufferGeometry[] {
+  const pieces = (piece: FurnitureProject): BufferGeometry[] => railSpecs(piece).flatMap((rail) => [
+    railGeometry(rail),
+    ...railHolderGeometries(rail),
+  ])
+  const views = compositionViews(project)
+  if (!views) return pieces(project)
+  return views.flatMap((view) => pieces(view.project).map((geometry) => {
+    geometry.translate(view.x, view.y, 0)
+    return geometry
+  }))
+}
+
+/**
+ * Sliding leaves carry no drawn rail: the bought Häfele guide (404.14.31x) is
+ * pressed into the groove milled in the top and bottom panel, and the top
+ * fixator (404.19.320) and bottom roller (404.20.340) sit in the leaf's own
+ * edge groove, so nothing of the mechanism shows on a closed cabinet. It is
+ * proved by the machined groove and ordered in the hardware bill instead.
+ */
+/** Routed L-profile strips; per unit on a composition. */
+function projectProfilePieces(project: FurnitureProject): Array<{ key: string; geometry: BufferGeometry }> {
+  const views = compositionViews(project)
+  if (!views) return profileRailPieces(project)
+  const pieces: Array<{ key: string; geometry: BufferGeometry }> = []
+  for (const view of views) {
+    for (const piece of profileRailPieces(view.project)) {
+      piece.geometry.translate(view.x, view.y, 0)
+      pieces.push({ key: `${view.unit.id}-${piece.key}`, geometry: piece.geometry })
+    }
+  }
+  return pieces
+}
+
+
+
 export interface AssembledGroup {
-  key: 'carcass' | 'fronts' | 'worktop' | 'plinth' | 'hardware'
+  key: 'carcass' | 'fronts' | 'worktop' | 'plinth' | 'legs' | 'hardware'
   geometry: BufferGeometry
   color: string
   material: string
@@ -266,7 +579,7 @@ export interface AssembledGroup {
 /** The assembled furniture split into the shop's colour groups. */
 export function assembledProjectGroups(project: FurnitureProject): AssembledGroup[] {
   const groups: Record<AssembledGroup['key'], BufferGeometry[]> = {
-    carcass: [], fronts: [], worktop: [], plinth: [], hardware: [],
+    carcass: [], fronts: [], worktop: [], plinth: [], legs: [], hardware: [],
   }
   for (const part of project.parts) {
     const geometry = boxAt(part.assembly.position, part.assembly.size, part.shape ?? 'rect')
@@ -276,23 +589,25 @@ export function assembledProjectGroups(project: FurnitureProject): AssembledGrou
     else if (role === 'plinth') groups.plinth.push(geometry)
     else groups.carcass.push(geometry)
   }
-  groups.hardware.push(...handlePieces(project), ...footPieces(project))
-  const rail = railOf(project)
-  if (rail) groups.hardware.push(railGeometry(rail))
+  groups.legs.push(...projectLegPieces(project))
+  groups.hardware.push(...projectHandlePieces(project))
+  for (const rail of projectRailGeometries(project)) groups.hardware.push(rail)
   const style = projectGroupStyle(project)
   const result: AssembledGroup[] = []
-  const styleKey: Record<AssembledGroup['key'], 'carcass' | 'front' | 'worktop' | 'plinth' | 'metal'> = {
+  const styleKey: Record<Exclude<AssembledGroup['key'], 'legs'>, 'carcass' | 'front' | 'worktop' | 'plinth' | 'metal'> = {
     carcass: 'carcass', fronts: 'front', worktop: 'worktop', plinth: 'plinth', hardware: 'metal',
   }
-  for (const key of ['carcass', 'fronts', 'worktop', 'plinth', 'hardware'] as const) {
+  for (const key of ['carcass', 'fronts', 'worktop', 'plinth', 'legs', 'hardware'] as const) {
     if (!groups[key].length) continue
-    const merged = mergeBufferGeometries(groups[key], false)
+    const merged = mergeGeometryList(groups[key])
     for (const piece of groups[key]) piece.dispose()
     if (!merged) continue
     merged.computeVertexNormals()
     merged.computeBoundingBox()
     merged.computeBoundingSphere()
-    result.push({ key, geometry: merged, ...style[styleKey[key]] })
+    result.push(key === 'legs'
+      ? { key, geometry: merged, color: LEG_PLASTIC_COLOR, material: 'plastic' }
+      : { key, geometry: merged, ...style[styleKey[key]] })
   }
   return result
 }
@@ -326,11 +641,10 @@ export function assembledProjectSceneGroups(project: FurnitureProject): Assemble
 /** One body: the complete furniture, every panel in place. */
 export function assembledProjectGeometry(project: FurnitureProject): BufferGeometry {
   const pieces = project.parts.map((part) => boxAt(part.assembly.position, part.assembly.size, part.shape ?? 'rect'))
-  pieces.push(...handlePieces(project))
-  pieces.push(...footPieces(project))
-  const rail = railOf(project)
-  if (rail) pieces.push(railGeometry(rail))
-  const merged = mergeBufferGeometries(pieces, false)
+  pieces.push(...projectHandlePieces(project))
+  pieces.push(...projectLegPieces(project))
+  pieces.push(...projectRailGeometries(project))
+  const merged = mergeGeometryList(pieces)
   for (const piece of pieces) piece.dispose()
   const geometry = merged ?? pieces[0] ?? new BoxGeometry(1, 1, 1)
   geometry.computeVertexNormals()
@@ -354,12 +668,26 @@ export function projectBodies(project: FurnitureProject): ProjectBody[] {
     key: part.code, role: part.role, nameKey: part.nameKey, material: part.material,
     geometry: boxAt(part.assembly.position, part.assembly.size, part.shape ?? 'rect'),
   }))
-  const rail = railOf(project)
-  if (rail) bodies.push({ key: 'rail', role: 'rail', nameKey: 'ui.hw_hanging_rail', material: 'steel', geometry: railGeometry(rail) })
+  projectRailGeometries(project).forEach((geometry, index) => {
+    bodies.push({ key: index === 0 ? 'rail' : `rail-${index}`, role: 'rail', nameKey: 'ui.hw_hanging_rail', material: 'steel', geometry })
+  })
   // The routed L profile is metal, not a panel: it gets its own bodies so it
   // can be picked and seen in the reveal like the rail of a wardrobe.
-  for (const piece of profileRailPieces(project)) {
+  for (const piece of projectProfilePieces(project)) {
     bodies.push({ key: piece.key, role: 'profile', nameKey: 'ui.hw_handle_profile', material: 'steel', geometry: piece.geometry })
+  }
+  // Bought black plastic legs. They are drawn as the real Ć30 fitting, not as
+  // a square block, so the plinth run looks like a kitchen and not a crate.
+  const legs = projectLegPieces(project)
+  if (legs.length) {
+    const merged = mergeGeometryList(legs)
+    for (const piece of legs) piece.dispose()
+    if (merged) {
+      merged.computeVertexNormals()
+      merged.computeBoundingBox()
+      merged.computeBoundingSphere()
+      bodies.push({ key: 'legs', role: 'leg', nameKey: 'ui.hw_legs', material: 'plastic', geometry: merged })
+    }
   }
   return bodies
 }
@@ -379,11 +707,12 @@ export interface HardwareBox {
   /** Min corner, mm, Y up. */
   position: [number, number, number]
   size: [number, number, number]
+  /** A round leg is drawn as a cylinder in the picture, not as a cube. */
+  shape?: 'rect' | 'round'
 }
 
 /** The fitting each drilled or milled joinery feature belongs to. */
-const JOINERY_NAMES: Partial<Record<string, string>> = {
-  hingeCup: 'ui.hw_hinges',
+const JOINERY_NAMES: Partial<Record<string, string>> = {  hingeCup: 'ui.hw_hinges',
   hingePlate: 'ui.hw_plates',
   drawerSlide: 'ui.hw_slides',
   shelfPin: 'ui.hw_shelf_pins',
@@ -393,32 +722,48 @@ const JOINERY_NAMES: Partial<Record<string, string>> = {
 }
 
 /**
- * Panel axes ordered by extent: a feature's x runs along the longest edge, its
- * y along the second, and the remaining axis is the panel thickness. That holds
- * for a door (width, height), a side panel (depth, height) and a shelf alike.
+ * Panel axes ordered as (feature x, feature y, panel thickness) in assembly
+ * coordinates. A part's own coordinates always run width Ć— height, and the
+ * assembled piece keeps that convention ā€” width along X, height along Y,
+ * thickness along Z ā€” except for a side panel or a drawer side, which stands
+ * on edge: its width (depth) runs along Z and its thickness along X.
  */
 function panelAxes(part: ProjectPart): [number, number, number] {
-  const order = [0, 1, 2].sort((first, second) => part.assembly.size[second] - part.assembly.size[first])
-  return [order[0], order[1], order[2]]
+  const role = part.role
+  if (role === 'sideLeft' || role === 'sideRight' || role === 'upperSideLeft' || role === 'upperSideRight'
+    || role === 'divider' || role === 'drawerSide') return [2, 1, 0]
+  return [0, 1, 2]
 }
 
+/** Fittings that are worth drawing: the ones the shop recognises and touches. */
+const DRAWN_FITTINGS = new Set(['hingeCup', 'hingePlate', 'drawerSlide'])
+
 /**
- * The joinery hardware of a piece: hinge cups and plates, runner screws, shelf
- * pins and connectors. All of it sits inside the panels, so it is the hidden
- * half of the fitting list and shows only when the shop asks for it.
+ * The joinery hardware of a piece: hinge cups and plates, runner screws,
+ * shelf pins and connectors. All of it sits inside the panels, so it is the
+ * hidden half of the fitting list and shows only when the shop asks for it.
  */
 function fittingBoxes(project: FurnitureProject): HardwareBox[] {
   const boxes: HardwareBox[] = []
   for (const part of project.parts) {
     for (const feature of part.features) {
+      // Shelf pins, dowels, confirmats and cam connectors are counted in the
+      // bill but not drawn: a cabinet full of amber pegs read as loose
+      // hardware and hid the hinges and runners the shop actually checks.
+      if (!DRAWN_FITTINGS.has(feature.kind)) continue
       const nameKey = feature.tag === 'genifix' ? 'ui.hw_genifix'
         : feature.tag === 'cabineo' || feature.tag === 'cabineo-pilot' ? 'ui.hw_cabineo'
           : JOINERY_NAMES[feature.kind]
       if (!nameKey) continue
       const diameter = Math.max(3, Math.min(40, feature.diameter ?? 8))
+      // A 5 mm plate screw would be invisible: draw the plate body and the
+      // runner bracket at their real footprint, not at the drill size.
+      const display = feature.kind === 'hingePlate' ? Math.max(diameter, 34)
+        : feature.kind === 'drawerSlide' ? Math.max(diameter, 26)
+          : diameter
       const [alongX, alongY, through] = panelAxes(part)
       const size = part.assembly.size
-      const limit = (value: number, extent: number) => Math.min(Math.max(diameter / 2, value), Math.max(diameter / 2, extent - diameter / 2))
+      const limit = (value: number, extent: number) => Math.min(Math.max(display / 2, value), Math.max(display / 2, extent - display / 2))
       const centre: [number, number, number] = [
         part.assembly.position[0], part.assembly.position[1], part.assembly.position[2],
       ]
@@ -426,12 +771,16 @@ function fittingBoxes(project: FurnitureProject): HardwareBox[] {
       centre[alongY] += limit(feature.y, size[alongY])
       centre[through] += size[through] / 2
       const box: [number, number, number] = [0, 0, 0]
-      box[alongX] = diameter
-      box[alongY] = diameter
+      box[alongX] = display
+      box[alongY] = display
       box[through] = Math.max(3, size[through] * 0.9)
+      // A hinge plate and a drawer runner are screwed to the inside of a
+      // carcass panel: they stay visible when a front is opened. The cup lives
+      // inside the door and only appears in the x-ray view.
+      const exposed = feature.kind === 'hingePlate' || feature.kind === 'drawerSlide'
       boxes.push({
         key: `${part.code}-${feature.id}`,
-        role: 'hardwareHidden',
+        role: exposed ? 'hardware' : 'hardwareHidden',
         nameKey,
         position: [centre[0] - box[0] / 2, centre[1] - box[1] / 2, centre[2] - box[2] / 2],
         size: box,
@@ -448,41 +797,121 @@ function visibleHardwareBoxes(project: FurnitureProject): HardwareBox[] {
   const lowerDoor = (role: string) => role === 'doorLeft' || role === 'doorRight'
   const upperDoor = (role: string) => role === 'upperDoorLeft' || role === 'upperDoorRight'
   const profileFronts = (options.longLowerHandle && options.handleType !== 'none') || options.handleType === 'profile'
+  const pullType = options.handleType === 'bar' || options.handleType === 'knob' || options.handleType === 'recessed'
+    // A sliding leaf always carries its own recessed pull, whatever the handle
+    // type chosen for the hinged doors.
+    || options.doorStyle === 'sliding'
   for (const part of project.parts) {
-    const [x, y, z] = part.assembly.position
-    const [w, h, d] = part.assembly.size
     const lower = lowerDoor(part.role)
     const upper = upperDoor(part.role)
     const drawer = part.role === 'drawerFront'
     if (!lower && !upper && !drawer) continue
-    // The routed profile replaces every separate handle on the base run, just
-    // as the bill of hardware stops counting them.
-    if (profileFronts && (lower || drawer)) continue
+    // The routed profile replaces the separate handles on the base doors; a
+    // drawer front still carries its own centred horizontal pull.
+    if (profileFronts && (lower || (drawer && options.handleType === 'profile'))) continue
+    if (!pullType) continue
+    const handle = frontHandle(part)
+    if (!handle) continue
     const key = `fitting-${part.code}`
-    if (options.handleType === 'bar') {
-      const length = drawer ? Math.min(220, Math.max(80, w * 0.4)) : Math.min(160, Math.max(60, h * 0.35))
-      const handleX = drawer ? x + w / 2 : part.role.endsWith('Left') ? x + w - 38 : x + 38
+    if (handle.type === 'bar') {
+      // A bar stands 28 mm off the front on two posts, as a bought pull does;
+      // the posts screw into the same holes the program drills.
+      const standoff = 28
+      const length = handle.length ?? 160
+      const horizontal = handle.horizontal ?? true
+      if (horizontal) {
+        boxes.push({
+          key: `${key}-bar`, role: 'hardware', nameKey: 'ui.hw_handles',
+          position: [handle.cx - length / 2, handle.cy - 6, handle.frontZ + standoff], size: [length, 12, 12],
+        })
+        for (const side of [-1, 1]) {
+          boxes.push({
+            key: `${key}-post-${side}`, role: 'hardware', nameKey: 'ui.hw_handles',
+            position: [handle.cx + side * (length / 2 - 20) - 6, handle.cy - 6, handle.frontZ], size: [12, 12, standoff],
+          })
+        }
+      } else {
+        // A vertical pull on a tall door: the two holes stack in Y.
+        boxes.push({
+          key: `${key}-bar`, role: 'hardware', nameKey: 'ui.hw_handles',
+          position: [handle.cx - 6, handle.cy - length / 2, handle.frontZ + standoff], size: [12, length, 12],
+        })
+        for (const side of [-1, 1]) {
+          boxes.push({
+            key: `${key}-post-${side}`, role: 'hardware', nameKey: 'ui.hw_handles',
+            position: [handle.cx - 6, handle.cy + side * (length / 2 - 20) - 6, handle.frontZ], size: [12, 12, standoff],
+          })
+        }
+      }
+    } else if (handle.type === 'knob') {
       boxes.push({
         key, role: 'hardware', nameKey: 'ui.hw_handles',
-        position: [handleX - 7, y + h * 0.55 - length / 2, z + d + 2], size: [14, length, 14],
+        position: [handle.cx - 14, handle.cy - 14, handle.frontZ + 5], size: [28, 28, 28],
       })
-    } else if (options.handleType === 'knob') {
-      const knobX = drawer ? x + w / 2 : part.role.endsWith('Left') ? x + w - 38 : x + 38
+    } else {
+      // A recessed pull is a milled void, not a fitting. Only its shadow reads
+      // in a shaded view, so the body is a shallow strip standing 0.6 mm proud
+      // of the leaf face: enough to draw cleanly in front of the panel it is
+      // milled into, far too little to look like a block screwed onto the door.
+      // Painted dark, the strip reads as the milled slot itself; sunk flush with
+      // the leaf it z-fought with the panel and showed only a bitten-off
+      // fragment, so both grips seemed to sit at the wrong height. The 3D view
+      // hides it together with its own front, so it never floats when the fronts
+      // are taken off.
+      const length = handle.length ?? 90
+      const height = handle.height ?? 42
+      // Its own key: the strip is drawn as its own body so it can follow the
+      // front it belongs to, instead of merging into the run of hard fittings.
       boxes.push({
-        key, role: 'hardware', nameKey: 'ui.hw_handles',
-        position: [knobX - 14, y + h * 0.55 - 14, z + d + 5], size: [28, 28, 28],
+        key: `${key}-recess`, role: 'hardware', nameKey: 'ui.hw_handles',
+        position: [handle.cx - length / 2, handle.cy - height / 2, handle.frontZ - 1.0], size: [length, height, 1.6],
       })
-    } else if (options.handleType === 'recessed') {
-      const pullY = lower || drawer ? y + h - 42 + 21 : y + 21
-      const width = Math.min(90, Math.max(60, w - 20))
+    }
+  }
+  // A hinge is not a 5 mm screw hole: when the front is opened the arm is
+  // what the shop recognises. Draw one metal body at every cup, reaching back
+  // to the plate on the side panel.
+  for (const part of project.parts) {
+    const lower = lowerDoor(part.role)
+    const upper = upperDoor(part.role)
+    if (!lower && !upper) continue
+    const doorX = part.assembly.position[0]
+    const doorY = part.assembly.position[1]
+    const doorZ = part.assembly.position[2]
+    const doorW = part.assembly.size[0]
+    const leftHinged = part.role.endsWith('Left')
+    for (const cup of part.features.filter((feature) => feature.kind === 'hingeCup')) {
+      const armW = 34
+      const x = leftHinged ? doorX + 10 : doorX + doorW - 10 - armW
       boxes.push({
-        key, role: 'hardware', nameKey: 'ui.hw_handles',
-        position: [x + w / 2 - width / 2, pullY - 11, z + d - 2], size: [width, 22, 6],
+        key: `${part.code}-hinge-${cup.id}`, role: 'hardware', nameKey: 'ui.hw_hinges',
+        position: [x, doorY + cup.y - 25, doorZ - 55], size: [armW, 50, 60],
+      })
+    }
+  }
+  // A wall unit hangs on two cabinet hangers tucked under the top panel, one
+  // left and one right. They are what the fitter screws to the wall, so the 3D
+  // look shows the metal bodies even when the doors are closed.
+  const hangerTop = project.parts.find((part) => part.role === 'upperTop')
+    ?? (options.mount === 'wall' ? project.parts.find((part) => part.role === 'top') : undefined)
+  if (hangerTop) {
+    const [topX, topY] = hangerTop.assembly.position
+    const topW = hangerTop.assembly.size[0]
+    const hangerW = Math.min(56, Math.max(24, topW / 5))
+    const inset = Math.min(64, Math.max(20, topW / 4))
+    for (const side of ['left', 'right'] as const) {
+      const x = side === 'left' ? topX + inset : topX + topW - inset - hangerW
+      boxes.push({
+        key: `wall-bracket-${side}`, role: 'hardware',
+        nameKey: side === 'left' ? 'ui.hw_wall_bracket_left' : 'ui.hw_wall_bracket_right',
+        position: [x, topY - 46, 10], size: [hangerW, 46, 22],
       })
     }
   }
   // Adjustable legs stand under the carcass. A bill that already carries legs
-  // (a table, a bench) needs no second set here.
+  // (a table, a bench) needs no second set here. The drawing shows the black
+  // Ć30 kitchen leg as a round fitting; the 3D look builds the same leg as a
+  // cylinder in projectBodies, so it is not drawn twice there.
   const legHeight = Math.max(options.plinthHeight, options.legHeight ?? 0)
   if (legHeight > 0 && !project.parts.some((part) => part.role === 'leg')) {
     const inset = 55
@@ -493,9 +922,42 @@ function visibleHardwareBoxes(project: FurnitureProject): HardwareBox[] {
         const x = inset + ((options.width - inset * 2) * index) / Math.max(1, columns - 1)
         boxes.push({
           key: `leg-${index}-${z}`, role: 'hardware', nameKey: 'ui.hw_legs',
-          position: [x - 30, 0, z - 30], size: [60, legHeight, 60],
+          position: [x - 25, 0, z - 25], size: [50, legHeight, 50], shape: 'round',
         })
       }
+    }
+  }
+  // A drawer runs on two bought runners. The box side is where the runner is
+  // screwed on, so the rail is drawn on the outer face of every box side: with
+  // the drawer front see-through the shop can check that each drawer has one.
+  for (const part of project.parts) {
+    if (part.role !== 'drawerSide') continue
+    const [x, y, z] = part.assembly.position
+    const [w, h, d] = part.assembly.size
+    const length = Math.max(80, Math.min(Math.max(80, d - 40), 450))
+    const outer = x + w / 2 < options.width / 2 ? x - 11 : x + w
+    boxes.push({
+      key: `runner-${part.code}`, role: 'hardware', nameKey: 'ui.hw_slides',
+      position: [outer, y + Math.max(8, h * 0.16), z + (d - length) / 2],
+      size: [11, Math.min(40, Math.max(24, h * 0.5)), length],
+    })
+  }
+  // Two plinth boards meet at each front corner. The shop clips the joint with
+  // a plastic corner instead of leaving an open butt joint, so the corner is
+  // drawn as a dark vertical angle on both ends of the plinth board.
+  if (options.plinthHeight > 0 && options.mount !== 'wall' && project.parts.some((part) => part.role === 'plinth')) {
+    const height = Math.min(options.plinthHeight, Math.max(20, options.height / 4))
+    const plinthZ = Math.max(0, options.depth - options.thickness - options.plinthSetback)
+    for (const side of ['left', 'right'] as const) {
+      const x = side === 'left' ? 0 : Math.max(0, options.width - 12)
+      boxes.push({
+        key: `plinth-corner-front-${side}`, role: 'hardware', nameKey: 'ui.hw_plinth_corner',
+        position: [x, 0, plinthZ - 2], size: [12, height, 4],
+      })
+      boxes.push({
+        key: `plinth-corner-return-${side}`, role: 'hardware', nameKey: 'ui.hw_plinth_corner',
+        position: [side === 'left' ? 0 : options.width - 4, 0, plinthZ - 10], size: [4, height, 14],
+      })
     }
   }
   return boxes
@@ -503,6 +965,22 @@ function visibleHardwareBoxes(project: FurnitureProject): HardwareBox[] {
 
 /** Every fitting a piece carries, hidden joinery included. */
 export function hardwareBoxes(project: FurnitureProject): HardwareBox[] {
+  if (project.composition) {
+    // The combined project's options describe the whole run, not a cabinet, so
+    // its per-unit fittings have to come from each unit's own bill of parts.
+    const boxes: HardwareBox[] = []
+    for (const view of compositionUnitProjects(project.composition)) {
+      for (const box of visibleHardwareBoxes(view.project)) {
+        boxes.push({
+          ...box,
+          key: `${view.unit.id}-${box.key}`,
+          position: [box.position[0] + view.x, box.position[1] + view.y, box.position[2]],
+        })
+      }
+    }
+    boxes.push(...fittingBoxes(project))
+    return boxes
+  }
   return [...visibleHardwareBoxes(project), ...fittingBoxes(project)]
 }
 
@@ -517,8 +995,21 @@ export function projectHardwareBodies(project: FurnitureProject): ProjectBody[] 
     { role: 'hardwareHidden', nameKey: 'ui.preview_hardware_hidden' },
   ]
   const bodies: ProjectBody[] = []
+  // A milled-pull strip belongs to one front and is hidden with it, so it
+  // cannot ride in the merged fitting body; each strip is its own small body.
+  for (const strip of boxes.filter((box) => box.key.endsWith('-recess'))) {
+    const geometry = new BoxGeometry(Math.max(1, strip.size[0]), Math.max(1, strip.size[1]), Math.max(1, strip.size[2])).toNonIndexed()
+    geometry.translate(strip.position[0] + strip.size[0] / 2, strip.position[1] + strip.size[1] / 2, strip.position[2] + strip.size[2] / 2)
+    // The dark plastic reading makes the strip a shadowed slot in the face
+    // rather than another metal pull lying on it.
+    bodies.push({ key: strip.key, role: strip.role, nameKey: strip.nameKey, material: 'plastic', geometry })
+  }
+  const mergedBoxes = boxes.filter((box) => !box.key.endsWith('-recess'))
   for (const group of groups) {
-    const pieces = boxes.filter((box) => box.role === group.role).map((box) => {
+    // Legs are built as real cylinders in projectBodies, not as boxes here.
+    const pieces = mergedBoxes
+      .filter((box) => box.role === group.role && box.nameKey !== 'ui.hw_legs')
+      .map((box) => {
       const geometry = new BoxGeometry(
         Math.max(1, box.size[0]), Math.max(1, box.size[1]), Math.max(1, box.size[2]),
       )
@@ -526,7 +1017,7 @@ export function projectHardwareBodies(project: FurnitureProject): ProjectBody[] 
       return geometry
     })
     if (!pieces.length) continue
-    const merged = mergeBufferGeometries(pieces, false)
+    const merged = mergeGeometryList(pieces)
     for (const piece of pieces) piece.dispose()
     if (!merged) continue
     merged.computeVertexNormals()
@@ -581,7 +1072,7 @@ export function splitProjectGeometry(project: FurnitureProject): SplitPart[] {
     geometry.computeBoundingBox()
     result.push({
       part,
-      name: `${part.code} ${part.quantity > 1 ? `×${part.quantity} ` : ''}${part.width}×${part.height}×${part.thickness}`,
+      name: `${part.code} ${part.quantity > 1 ? `Ć—${part.quantity} ` : ''}${part.width}Ć—${part.height}Ć—${part.thickness}`,
       geometry,
     })
     cursorX += width + GAP
@@ -625,7 +1116,7 @@ export function projectPrograms(project: FurnitureProject, machine: MachineSetti
 export function combinedProjectGcode(project: FurnitureProject, machine: MachineSettings): { text: string; programs: ProjectProgram[]; minutes: number } {
   const programs = projectPrograms(project, machine)
   const lines: string[] = [
-    `; SymCad furniture run — ${project.nameKey}`,
+    `; SymCad furniture run ā€” ${project.nameKey}`,
     `; ${project.parts.length} parts, ${programs.length} programs, ABS ${project.edgeThickness} mm`,
     `; project created by SymCad 0.13.73`,
   ]
@@ -636,7 +1127,7 @@ export function combinedProjectGcode(project: FurnitureProject, machine: Machine
       .join(' ')
     lines.push('', '; ============================================================',
       `; PART ${part.code}  ${part.nameKey.replace('ui.', '')}`,
-      `; size ${part.width} × ${part.height} × ${part.thickness} mm  material ${part.material}`,
+      `; size ${part.width} Ć— ${part.height} Ć— ${part.thickness} mm  material ${part.material}`,
       `; edge banding ${edges}`,
       '; ============================================================')
     const body = result.text.replace(/M30\s*$/, '').trimEnd()
@@ -651,5 +1142,6 @@ export function combinedProjectGcode(project: FurnitureProject, machine: Machine
 export function projectProgramsSummary(programs: ProjectProgram[]): string {
   const setups = programs.reduce((sum, entry) => sum + entry.result.setups.length, 0)
   const changes = programs.reduce((sum, entry) => sum + entry.result.toolChanges, 0)
-  return `${programs.length} programs · ${setups} setups · ${changes} tool changes`
+  return `${programs.length} programs Ā· ${setups} setups Ā· ${changes} tool changes`
 }
+

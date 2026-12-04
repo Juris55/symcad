@@ -230,7 +230,7 @@ export function polylinesToGeometry(polylines: Polyline2[], thickness = 2): {
 }
 
 /** Filled preview of the contours, so an import can be checked before use. */
-export function polylinesToSvg(polylines: Polyline2[]): string {
+export function polylinesToSvg(polylines: Polyline2[], light = false): string {
   if (!polylines.length) return ''
   const xs = polylines.flatMap((line) => line.points.map(([x]) => x))
   const ys = polylines.flatMap((line) => line.points.map(([, y]) => y))
@@ -242,7 +242,7 @@ export function polylinesToSvg(polylines: Polyline2[]): string {
   const height = Math.max(1, maxY - minY)
   const paths = polylines.map((line) => {
     const d = line.points.map(([x, y], position) => `${position === 0 ? 'M' : 'L'}${(x - minX).toFixed(2)} ${(maxY - y).toFixed(2)}`).join(' ')
-    return `<path d="${d}${line.closed ? ' Z' : ''}" fill="none" stroke="#0ea5e9" stroke-width="${Math.max(0.3, width / 400)}"/>`
+    return `<path d="${d}${line.closed ? ' Z' : ''}" fill="none" stroke="${light ? '#0284c7' : '#0ea5e9'}" stroke-width="${Math.max(0.3, width / 400)}"/>`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" style="background:#0b1220">${paths}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" style="background:${light ? '#f8fafc' : '#0b1220'}">${paths}</svg>`
 }

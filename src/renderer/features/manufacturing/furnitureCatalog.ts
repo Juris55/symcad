@@ -62,12 +62,35 @@ const finishOptions = (finish: Finish): Pick<ProjectOptions, 'material' | 'doorM
   material: finish.carcass, doorMaterial: finish.door, worktopMaterial: finish.worktop,
 })
 
-/** Modern handle-less fronts: the routed L profile in the reveal. */
+/** The everyday bar handle: visible on the front and ordered by centres. */
 const HANDLE_MODERN = {
-  handleType: 'profile' as const, handleProfile: 'l49' as const, longLowerHandle: false,
+  handleType: 'bar' as const, handleLength: 160, handleSpacing: 160, longLowerHandle: false,
 }
 /** A classic raised-panel door with a knob and a milled perimeter profile. */
 const HANDLE_CLASSIC = { handleType: 'knob' as const, doorProfile: true }
+
+/**
+ * A low unit standing on legs pulls from a vertical handle at the top of the
+ * front: the hand reaches it without bending down, and a horizontal bar on a
+ * 550–750 mm front sits where nobody grabs it. A tall or plinth-standing unit
+ * keeps the usual horizontal pull, and a knob or a routed profile has no
+ * direction to turn.
+ */
+const uprightHandleForLowLegs = (options: Partial<ProjectOptions>): Partial<ProjectOptions> => {
+  const legs = Number(options.legHeight ?? 0)
+  const plinth = Number(options.plinthHeight ?? 0)
+  const height = Number(options.height ?? 0)
+  const doors = Number(options.doorCount ?? 0)
+  if (!(legs > 0) || plinth > 0 || height > 1000 || doors <= 0) return options
+  if (options.handleType && options.handleType !== 'bar') return options
+  return {
+    ...options,
+    handleType: 'bar',
+    handleOrientation: 'vertical',
+    // A hand's width below the carcass top, measured up from the floor.
+    handleOffset: Math.max(200, height - 60),
+  }
+}
 
 const PANEL = {
   thickness: 18, backThickness: 6, doorThickness: 18, edgeThickness: 0.8,
@@ -79,7 +102,7 @@ const PANEL = {
 // ————————————————————————————————————————————————————————————————————————————
 
 /** A 720 mm carcass on 100 mm legs with a 38 mm worktop: 820 mm to the board. */
-const kitchenBase = (width: number, finish: Finish, extra: Partial<ProjectOptions> = {}): Partial<ProjectOptions> => ({
+const kitchenBase = (width: number, finish: Finish, extra: Partial<ProjectOptions> = {}): Partial<ProjectOptions> => uprightHandleForLowLegs({
   ...PANEL, ...finishOptions(finish), ...HANDLE_MODERN,
   width, height: 820, depth: 560, shelfCount: 1, doorCount: width > 700 ? 2 : 1, drawerCount: 0,
   plinthHeight: 100, legHeight: 100, worktop: true, worktopThickness: 38,
@@ -210,7 +233,7 @@ const KITCHEN: CatalogEntry[] = [
 // Living room
 // ————————————————————————————————————————————————————————————————————————————
 
-const livingCabinet = (width: number, height: number, depth: number, finish: Finish, extra: Partial<ProjectOptions> = {}): Partial<ProjectOptions> => ({
+const livingCabinet = (width: number, height: number, depth: number, finish: Finish, extra: Partial<ProjectOptions> = {}): Partial<ProjectOptions> => uprightHandleForLowLegs({
   ...PANEL, ...finishOptions(finish), ...HANDLE_MODERN,
   width, height, depth, shelfCount: 2, doorCount: width > 1300 ? 4 : width > 700 ? 2 : 1, drawerCount: 0,
   plinthHeight: 80, legHeight: 80, edgeThickness: 1,
@@ -322,9 +345,11 @@ const BEDROOM: CatalogEntry[] = [
 // Wardrobes
 // ————————————————————————————————————————————————————————————————————————————
 
+// A hanging wardrobe carries no middle shelves: the space under the rod is
+// what a long coat, a raincoat or a dress needs.
 const wardrobeUnit = (width: number, finish: Finish, extra: Partial<ProjectOptions> = {}): Partial<ProjectOptions> => ({
   ...PANEL, ...finishOptions(finish), ...HANDLE_MODERN,
-  width, height: 2200, depth: 580, shelfCount: 3, doorCount: width > 1350 ? 4 : width > 700 ? 2 : 1,
+  width, height: 2200, depth: 580, shelfCount: 0, doorCount: width > 1350 ? 4 : width > 700 ? 2 : 1,
   drawerCount: 0, plinthHeight: 80, legHeight: 80, edgeThickness: 1.5, hangingRail: true,
   ...extra,
 })
@@ -333,7 +358,9 @@ const WARDROBES: CatalogEntry[] = [
   { id: 'wardrobe', name: 'Drēbju skapis 1200 — 2 durvis', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(1200, FINISHES.white), finish: FINISHES.white.label },
   { id: 'single-door-wardrobe', name: 'Drēbju skapis 600 — vienas durvis', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(600, FINISHES.white, { height: 2100, doorCount: 1 }), finish: FINISHES.white.label },
   { id: 'three-door-wardrobe', name: 'Drēbju skapis 1500 — 3 durvis', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(1500, FINISHES.white, { doorCount: 3 }), finish: FINISHES.white.label },
-  { id: 'four-door-wardrobe', name: 'Drēbju skapis 2000 — 4 durvis', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(2000, FINISHES.white, { height: 2300, doorCount: 4 }), finish: FINISHES.white.label },
+  // A 2000 mm wardrobe is split by a middle side and carries two rods in each
+  // half: shirts and jackets on the upper one, long coats on the lower one.
+  { id: 'four-door-wardrobe', name: 'Drēbju skapis 2000 — 4 durvis', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(2000, FINISHES.white, { height: 2300, doorCount: 4, hangingRailRows: 2 }), finish: FINISHES.white.label },
   { id: 'sliding-wardrobe', name: 'Drēbju skapis 1800 — bīdāmās durvis', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(1800, FINISHES.white, { height: 2400, depth: 650, doorStyle: 'sliding', doorCount: 2 }), finish: FINISHES.white.label },
   { id: 'sliding-wardrobe-2400', name: 'Drēbju skapis 2400 — bīdāmās durvis', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(2400, FINISHES.white, { height: 2400, depth: 650, doorStyle: 'sliding', doorCount: 3 }), finish: FINISHES.white.label },
   { id: 'open-wardrobe', name: 'Atvērts drēbju skapis 1000', section: 'wardrobes', kind: 'wardrobe', options: wardrobeUnit(1000, FINISHES.white, { doorCount: 0, depth: 500, shelfCount: 4 }), finish: FINISHES.white.label },
@@ -456,7 +483,10 @@ const OTHER: CatalogEntry[] = [
 
 export const FURNITURE_CATALOG: CatalogEntry[] = [
   ...KITCHEN, ...LIVING, ...BEDROOM, ...WARDROBES, ...HALLWAY, ...BATHROOM, ...OFFICE, ...DINING, ...KIDS, ...OTHER,
-]
+  // The upright-handle rule runs once more over the finished list: a model that
+  // puts its plinth or legs in place after the helper was called would otherwise
+  // keep a horizontal pull at the bottom of a low front, out of the hand's reach.
+].map((entry) => ({ ...entry, options: uprightHandleForLowLegs(entry.options) }))
 
 /** How many models sit in each section, for the catalogue header. */
 export function catalogCounts(): Record<CatalogSection, number> {
@@ -471,7 +501,14 @@ export function catalogSection(section: CatalogSection): CatalogEntry[] {
 
 /** Build a catalogue model into an editable project with its bill of parts. */
 export function catalogProject(entry: CatalogEntry): FurnitureProject {
-  return buildFurnitureProject(entry.kind, entry.options)
+  // Catalogue pieces with doors start with vertical bar pulls so every model is
+  // drawn the same way; a cabinet that is all drawers keeps the horizontal pull
+  // its fronts really use, because a drawer never pulls vertically. The handle
+  // orientation stays editable after opening the model.
+  const options = entry.options.handleType === 'bar' && Number(entry.options.doorCount ?? 0) > 0
+    ? { ...entry.options, handleOrientation: 'vertical' as const }
+    : entry.options
+  return buildFurnitureProject(entry.kind, options)
 }
 
 /** The material list of one catalogue model, as the shop reads it. */

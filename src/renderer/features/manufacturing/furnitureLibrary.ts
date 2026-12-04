@@ -1,4 +1,4 @@
-import type { FurnitureProject } from './furnitureProjects'
+import { buildFurnitureProject, type FurnitureProject } from './furnitureProjects'
 import { FURNITURE_SAMPLES, sampleProject } from './furnitureSamples'
 
 /**
@@ -114,8 +114,19 @@ export function removeFurnitureFromLibrary(id: string, store?: LibraryStorage): 
 
 /** Older than any user save, so the samples sit below the shop's own pieces. */
 const SAMPLE_SAVED_AT = 1_700_000_000_000
-/** Bumped whenever the shipped sample geometry or options change. */
-export const FURNITURE_SAMPLE_VERSION = 2
+/**
+ * Bumped whenever the shipped sample geometry or options change. Generation 3
+ * moved the drawer pulls to the middle of each front and keeps them horizontal,
+ * so a sample saved by an older build is rebuilt instead of showing the old
+ * off-centre bars. Generation 5 draws drawers with a horizontal bar even on a
+ * knob model, moves a sliding leaf's pull to the outside edge and closes the
+ * sliding front in the catalogue drawing. Generation 6 puts the middle leaf of
+ * a three-leaf run on the front track, draws every leaf pull on the leaf plane
+ * and mills the pull as a dark slot. A sliding piece the shop saved earlier is
+ * rebuilt from its own options too, because the library keeps its stored panels
+ * and no drawing change can repair them.
+ */
+export const FURNITURE_SAMPLE_VERSION = 7
 
 /** The starter pieces as library entries, built on demand from the same
  * project builder, so a sample can never drift from the part list. */
@@ -138,10 +149,54 @@ export function addFurnitureSamples(store?: LibraryStorage): FurnitureLibraryEnt
   return refreshStaleSamples(store)
 }
 
+const SLIDING_LEAF_ROLES = new Set(['doorLeft', 'doorRight', 'upperDoorLeft', 'upperDoorRight'])
+
+/**
+ * A sliding piece whose stored parts come from a builder that had not learnt
+ * to build the current sliding run yet: leaves with hinge cups, a leaf with no
+ * milled pull, an old face frame fixed in front of the leaves, or inner leaves
+ * named by their track. The library keeps the parts it was saved with, so no
+ * drawing change can correct them: the piece is rebuilt from its options.
+ */
+function storedSlidingIsStale(entry: FurnitureLibraryEntry): boolean {
+  if (entry.options.doorStyle !== 'sliding') return false
+  const leaves = entry.parts.filter((part) => SLIDING_LEAF_ROLES.has(part.role))
+  if (!leaves.length) return true
+  if (leaves.some((leaf) => leaf.features.some((feature) => feature.kind === 'hingeCup'))) return true
+  if (leaves.some((leaf) => !leaf.features.some((feature) => feature.kind === 'pocket'))) return true
+  // The current run has no frame: the leaves themselves close the opening. A
+  // piece saved with a face frame in front of them is rebuilt without it.
+  if (entry.parts.some((part) => part.role === 'doorFrame')) return true
+  // A row of three or more leaves names its inner leaves by their place; a
+  // piece stored while they were named by track still calls the middle leaf
+  // "left".
+  for (const upper of [false, true]) {
+    const row = leaves.filter((leaf) => leaf.role.startsWith('upper') === upper)
+    if (row.length >= 3 && !row.some((leaf) => leaf.nameKey.endsWith('_door_middle'))) return true
+  }
+  return false
+}
+
+/** Rebuild a stale stored piece from its own options, keeping its identity. */
+function rebuildLibraryEntry(entry: FurnitureLibraryEntry): FurnitureLibraryEntry | null {
+  try {
+    return {
+      ...buildFurnitureProject(entry.kind, entry.options),
+      id: entry.id,
+      name: entry.name,
+      savedAt: entry.savedAt,
+    }
+  } catch {
+    return null
+  }
+}
+
 /**
  * A sample saved before a new option existed is rebuilt once from the current
- * builder, keeping its name and place. Samples the shop deleted stay deleted,
- * and a piece the shop saved itself (new id) is never touched.
+ * builder, keeping its name and place. Samples the shop deleted stay deleted.
+ * A piece the shop saved itself keeps its own identity, but a sliding run it
+ * saved with the old leaves is rebuilt from its own options: the parts it was
+ * stored with cannot be corrected by any drawing change.
  */
 export function refreshStaleSamples(store?: LibraryStorage): FurnitureLibraryEntry[] {
   const list = loadFurnitureLibrary(store)
@@ -149,7 +204,12 @@ export function refreshStaleSamples(store?: LibraryStorage): FurnitureLibraryEnt
   let changed = false
   const next = list.map((entry) => {
     const current = fresh.get(entry.id)
-    if (!current) return entry
+    if (!current) {
+      const rebuilt = storedSlidingIsStale(entry) ? rebuildLibraryEntry(entry) : null
+      if (!rebuilt) return entry
+      changed = true
+      return rebuilt
+    }
     // The oldest saved samples predate the hanging rail; later ones may simply
     // be from an older builder generation.
     const needsRail = entry.options.hangingRail === undefined

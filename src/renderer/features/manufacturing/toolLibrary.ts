@@ -60,19 +60,111 @@ export const TOOLS: ToolSpec[] = [
   { id: 't20-laser', number: 20, name: 'Laser head', kind: 'laser', diameter: 0.1, flutes: 0, maxDepth: 99, rpm: [0, 0], feedPerTooth: 0, plungeFactor: 0, groups: ['wood', 'panel', 'plastic', 'metal'] },
 ]
 
+/**
+ * The shop can add its own cutter to the library. Custom tools are kept in
+ * localStorage, appear in the settings table and are picked up by
+ * `toolById`/`toolsFor`, so a saved project that names one keeps working after
+ * a restart. They are marked with a `custom-` id so the built-in list is never
+ * overwritten.
+ */
+const CUSTOM_TOOLS_KEY = 'symcad-custom-tools'
+let customToolsCache: ToolSpec[] | null = null
+
+const isToolKind = (value: unknown): value is ToolKind =>
+  typeof value === 'string' && ['endmill', 'compression', 'vbit', 'slot', 'cove', 'roundover', 'ballnose', 'drill', 'hinge', 'countersink', 'laser'].includes(value)
+
+const isStringArray = (value: unknown): value is Array<'wood' | 'panel' | 'plastic' | 'metal'> =>
+  Array.isArray(value) && value.every((entry) => entry === 'wood' || entry === 'panel' || entry === 'plastic' || entry === 'metal')
+
+const isToolSpec = (value: unknown): value is ToolSpec => {
+  if (!value || typeof value !== 'object') return false
+  const tool = value as Partial<ToolSpec>
+  return typeof tool.id === 'string' && tool.id.startsWith('custom-')
+    && Number.isFinite(tool.number) && Number(tool.number) >= 1
+    && typeof tool.name === 'string' && tool.name.trim().length > 0
+    && isToolKind(tool.kind)
+    && Number.isFinite(tool.diameter) && Number(tool.diameter) > 0
+    && Number.isFinite(tool.flutes) && Number(tool.flutes) >= 0
+    && Number.isFinite(tool.maxDepth) && Number(tool.maxDepth) > 0
+    && Array.isArray(tool.rpm) && tool.rpm.length === 2 && Number.isFinite(tool.rpm[0]) && Number.isFinite(tool.rpm[1])
+    && Number.isFinite(tool.feedPerTooth) && Number(tool.feedPerTooth) >= 0
+    && Number.isFinite(tool.plungeFactor)
+    && isStringArray(tool.groups) && tool.groups.length > 0
+}
+
+const readCustomTools = (): ToolSpec[] => {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    const raw = localStorage.getItem(CUSTOM_TOOLS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed.filter(isToolSpec) : []
+  } catch {
+    return []
+  }
+}
+
+/** The tools the shop added itself. */
+export function customTools(): ToolSpec[] {
+  if (!customToolsCache) customToolsCache = readCustomTools()
+  return customToolsCache
+}
+
+/** Read the stored tools again, for example after a language-pack import or a
+ *  settings reset changed localStorage outside this module. */
+export function refreshCustomTools(): ToolSpec[] {
+  customToolsCache = readCustomTools()
+  return customToolsCache
+}
+
+/** Built-in tools plus the shop's own cutters. */
+export function allTools(): ToolSpec[] {
+  return [...TOOLS, ...customTools()]
+}
+
+export function addCustomTool(tool: ToolSpec): ToolSpec[] {
+  const next = [...customTools().filter((entry) => entry.id !== tool.id), tool]
+  customToolsCache = next
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CUSTOM_TOOLS_KEY, JSON.stringify(next))
+  } catch { /* the library still works for this session */ }
+  return [...TOOLS, ...next]
+}
+
+export function removeCustomTool(id: string): ToolSpec[] {
+  const next = customTools().filter((entry) => entry.id !== id)
+  customToolsCache = next
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CUSTOM_TOOLS_KEY, JSON.stringify(next))
+  } catch { /* ignore */ }
+  return [...TOOLS, ...next]
+}
+
+export function isCustomTool(id: string): boolean {
+  return customTools().some((tool) => tool.id === id)
+}
+
+/** Restore the built-in library only (used by tests and a factory reset). */
+export function clearCustomTools(): void {
+  customToolsCache = []
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(CUSTOM_TOOLS_KEY)
+  } catch { /* ignore */ }
+}
+
 export function toolById(id: string): ToolSpec {
-  return TOOLS.find((tool) => tool.id === id) ?? TOOLS[0]
+  return allTools().find((tool) => tool.id === id) ?? TOOLS[0]
 }
 
 /** Tools that make sense for a material group, optionally of one kind. */
 export function toolsFor(group: 'wood' | 'panel' | 'plastic' | 'metal', kind?: ToolKind): ToolSpec[] {
-  return TOOLS.filter((tool) => tool.groups.includes(group) && (!kind || tool.kind === kind))
+  return allTools().filter((tool) => tool.groups.includes(group) && (!kind || tool.kind === kind))
 }
 
 /** Default tool for a hardware feature, by its nominal hole size. */
 export function drillForDiameter(diameter: number): ToolSpec {
-  const drills = TOOLS.filter((tool) => tool.kind === 'drill' || tool.kind === 'hinge')
-  let best = drills[0]
+  const drills = allTools().filter((tool) => tool.kind === 'drill' || tool.kind === 'hinge')
+  let best = drills[0] ?? TOOLS[0]
   let bestDelta = Infinity
   for (const tool of drills) {
     const delta = Math.abs(tool.diameter - diameter)

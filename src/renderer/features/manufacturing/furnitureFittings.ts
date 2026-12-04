@@ -15,7 +15,7 @@ import type { SupportedLanguage } from '../../i18n/resources'
  * languages. Sizes are language neutral and always use a decimal point, the
  * same as the model codes and the cut list.
  */
-export type FittingBrand = 'Blum' | 'GTV' | 'Häfele' | 'Hettich' | 'Lamello'
+export type FittingBrand = 'Blum' | 'GTV' | 'Häfele' | 'Hettich' | 'Lamello' | 'Volpato'
 
 /** What kind of fitting a row is; the translated name comes from here. */
 export type FittingKind =
@@ -23,7 +23,10 @@ export type FittingKind =
   | 'runnerBall' | 'runnerConcealed' | 'drawerSystem'
   | 'lift'
   | 'connectorCam' | 'connectorCamDowel' | 'connectorRafix' | 'connectorPlate' | 'connectorCorner' | 'connectorScrew'
-  | 'dowel' | 'shelfPin' | 'handleBar' | 'handleBow' | 'handleKnob' | 'handleProfile' | 'rail' | 'leg'
+  | 'dowel' | 'shelfPin' | 'handleBar' | 'handleBow' | 'handleKnob' | 'handleProfile' | 'rail' | 'railHolder' | 'leg'
+  | 'plinthCorner'
+  | 'wallBracket'
+  | 'slidingTop' | 'slidingBottom' | 'slidingGuide'
 
 /** The project option that selects a model, so the list and the editor agree. */
 export interface FittingSelect {
@@ -72,7 +75,17 @@ const KIND_ROWS: Record<FittingKind, KindRow> = {
   handleKnob: ['Poga', 'Кнопка', 'Knob', 'Möbelknopf', 'Кнопка', 'Mygtukas', 'Nupp', 'Батырма'],
   handleProfile: ['Roktura profils', 'Профиль-ручка', 'Handle profile', 'Griffprofil', 'Профіль-ручка', 'Rankenos profilis', 'Käepideme profiil', 'Тұтқа профилі'],
   rail: ['Apģērbu stienis', 'Штанга для одежды', 'Wardrobe rail', 'Kleiderstange', 'Штанга для одягу', 'Drabužių karnizas', 'Riidepuutoru', 'Киім ілгіші'],
+  // The GTV F466 holder is the bought flange with three screws that carries the
+  // 25 mm tube; the rail row above is the tube itself.
+  railHolder: ['Štangas turētājs', 'Держатель штанги', 'Wardrobe rail holder', 'Kleiderstangenträger', 'Тримач штанги', 'Karnizo laikiklis', 'Riidepuutoru hoidik', 'Киім ілгіші ұстағышы'],
   leg: ['Regulējama kāja', 'Регулируемая опора', 'Adjustable leg', 'Verstellfuß', 'Регульована опора', 'Reguliuojama kojelė', 'Reguleeritav jalg', 'Реттелетін аяқ'],
+  plinthCorner: ['Cokola stūra savienojums', 'Угловое соединение цоколя', 'Plinth corner connector', 'Sockel-Eckverbinder', 'Кутове з\'єднання цоколя', 'Cokolio kampo jungtis', 'Sokli nurgauhendus', 'Цоколь бұрыштық қосқышы'],
+  wallBracket: ['Skapīšu uzkare', 'Навес для шкафа', 'Cabinet hanger', 'Schrankaufhänger', 'Навіс для шафи', 'Spintelės pakaba', 'Kapi riputus', 'Шкаф ілгіші'],
+  // Sliding-door running gear: two top fixators and two bottom rollers per
+  // leaf, and one 3 m aluminium guide rail per 3 m of opening.
+  slidingTop: ['Bīdāmo durvju augšējais fiksators', 'Верхний фиксатор раздвижных дверей', 'Sliding door top fixator', 'Schiebetür-Oberführung', 'Верхній фіксатор розсувних дверей', 'Stumdomų durų viršutinis fiksatorius', 'Lükandukse ülemine fiksator', 'Жылжымалы есіктің жоғарғы бекіткіші'],
+  slidingBottom: ['Bīdāmo durvju apakšējais rullītis', 'Нижний ролик раздвижных дверей', 'Sliding door bottom roller', 'Schiebetür-Unterrolle', 'Нижній ролик розсувних дверей', 'Stumdomų durų apatinis ritinėlis', 'Lükandukse alumine rull', 'Жылжымалы есіктің төменгі ролигі'],
+  slidingGuide: ['Bīdāmo durvju vadotne', 'Направляющая раздвижных дверей', 'Sliding door guide rail', 'Schiebetür-Schiene', 'Напрямна розсувних дверей', 'Stumdomų durų kreipiamoji', 'Lükandukse siin', 'Жылжымалы есік бағыттағышы'],
 }
 
 const LANGUAGE_INDEX: Record<SupportedLanguage, number> = { lv: 0, ru: 1, en: 2, de: 3, uk: 4, lt: 5, et: 6, kk: 7 }
@@ -140,6 +153,16 @@ export const FITTING_MODELS: FittingModel[] = [
   // Bar and bow handles: the shop picks the family and then the length, and
   // the two Ø5 holes are drilled at the hole centres of that length.
   { id: 'hafele-bayswater', brand: 'Häfele', kind: 'handleBar', model: 'Bayswater', size: 'L 158–222 · 108.64.001–003', lengths: [{ spacing: 128, length: 158 }, { spacing: 160, length: 190 }, { spacing: 192, length: 222 }] },
+  // Short pulls for narrow drawers and small fronts, below the 158 mm Bayswater.
+  { id: 'hafele-como', brand: 'Häfele', kind: 'handleBar', model: 'Como', size: 'L 96–144 · 108.66.001–003', lengths: [{ spacing: 64, length: 96 }, { spacing: 96, length: 120 }, { spacing: 128, length: 144 }] },
+  { id: 'hafele-cora', brand: 'Häfele', kind: 'handleBar', model: 'Cora', size: 'L 128–150 · 108.67.001–002', lengths: [{ spacing: 96, length: 128 }, { spacing: 128, length: 150 }] },
+  { id: 'gtv-vega', brand: 'GTV', kind: 'handleBow', model: 'VEGA', size: 'L 120–150 · UZ-VEGA', lengths: [{ spacing: 96, length: 120 }, { spacing: 128, length: 150 }] },
+  { id: 'gtv-nova', brand: 'GTV', kind: 'handleBar', model: 'NOVA', size: 'L 108–144 · UZ-NOVA', lengths: [{ spacing: 64, length: 108 }, { spacing: 96, length: 128 }, { spacing: 128, length: 144 }] },
+  // Medium and long pulls above the 222 mm Bayswater, for wide drawer banks and doors.
+  { id: 'hafele-atrio', brand: 'Häfele', kind: 'handleBar', model: 'Atrio', size: 'L 240–320 · 108.68.001–003', lengths: [{ spacing: 192, length: 240 }, { spacing: 256, length: 288 }, { spacing: 288, length: 320 }] },
+  { id: 'hafele-linio', brand: 'Häfele', kind: 'handleBar', model: 'Linio', size: 'L 234–298 · 108.69.001–003', lengths: [{ spacing: 192, length: 234 }, { spacing: 224, length: 266 }, { spacing: 256, length: 298 }] },
+  { id: 'gtv-largo', brand: 'GTV', kind: 'handleBar', model: 'LARGO', size: 'L 256–384 · UZ-LARGO', lengths: [{ spacing: 224, length: 256 }, { spacing: 288, length: 320 }, { spacing: 352, length: 384 }] },
+  { id: 'gtv-tess', brand: 'GTV', kind: 'handleBow', model: 'TESS', size: 'L 240–352 · UZ-TESS', lengths: [{ spacing: 192, length: 240 }, { spacing: 256, length: 304 }, { spacing: 320, length: 352 }] },
   { id: 'hafele-boros', brand: 'Häfele', kind: 'handleBar', model: 'Boros', size: 'L 170–298 · 108.63.001–004', lengths: [{ spacing: 128, length: 170 }, { spacing: 160, length: 202 }, { spacing: 192, length: 234 }, { spacing: 256, length: 298 }] },
   { id: 'hafele-india', brand: 'Häfele', kind: 'handleBar', model: 'India', size: 'Ø20 · L 188–220 · 107.64.002–003', lengths: [{ spacing: 128, length: 188 }, { spacing: 160, length: 220 }] },
   { id: 'hafele-bioko', brand: 'Häfele', kind: 'handleBar', model: 'Bioko pull', size: 'L 256–352 · 111.64.234–237', lengths: [{ spacing: 192, length: 256 }, { spacing: 288, length: 352 }] },
@@ -147,6 +170,12 @@ export const FITTING_MODELS: FittingModel[] = [
   { id: 'gtv-g1', brand: 'GTV', kind: 'handleBar', model: 'G1', size: '22 × 26 · L 142–288 · UZ-G1', lengths: [{ spacing: 128, length: 142 }, { spacing: 160 }, { spacing: 192 }, { spacing: 224 }, { spacing: 256 }, { spacing: 288 }] },
   { id: 'gtv-capri', brand: 'GTV', kind: 'handleBow', model: 'CAPRI', size: '76 × 27.5 · L 138 · UZ-CAPRI', lengths: [{ spacing: 128, length: 138 }, { spacing: 160 }, { spacing: 192 }, { spacing: 256 }, { spacing: 320 }] },
   { id: 'gtv-b311', brand: 'GTV', kind: 'handleBar', model: 'B311', size: '15.5 × 30.5 · L 148–500 · UA-B311', lengths: [{ spacing: 96 }, { spacing: 128, length: 148 }, { spacing: 160 }, { spacing: 192 }, { spacing: 224 }, { spacing: 256 }, { spacing: 288 }, { spacing: 320 }, { spacing: 480 }] },
+  // Long surface-mounted pulls for tall larder and wardrobe doors: a 480–640 mm
+  // hole spacing puts the pull at a reachable height even on a 2.4 m front, where
+  // a routed profile at the far edge would be out of reach.
+  { id: 'hafele-boros-xl', brand: 'Häfele', kind: 'handleBar', model: 'Boros XL', size: 'L 520–680 · 108.63.010–012', lengths: [{ spacing: 480, length: 520 }, { spacing: 600, length: 640 }, { spacing: 640, length: 680 }] },
+  { id: 'gtv-g1-xl', brand: 'GTV', kind: 'handleBar', model: 'G1 XL', size: '22 × 26 · L 520–680 · UZ-G1', lengths: [{ spacing: 480, length: 520 }, { spacing: 600, length: 640 }, { spacing: 640, length: 680 }] },
+  { id: 'gtv-b311-xl', brand: 'GTV', kind: 'handleBar', model: 'B311 XL', size: '15.5 × 30.5 · L 480–640 · UA-B311', lengths: [{ spacing: 480, length: 520 }, { spacing: 600, length: 640 }, { spacing: 640, length: 680 }] },
 
   // Knobs: the whole front is opened from one Ø5 screw, so the size is the
   // diameter the hand finds.
@@ -162,7 +191,28 @@ export const FITTING_MODELS: FittingModel[] = [
   { id: 'hafele-profile-l53', brand: 'Häfele', kind: 'handleProfile', model: '126.00.532', size: '23 × 50.8', select: { kind: 'profile', id: 'l53' } },
   { id: 'hafele-profile-c70', brand: 'Häfele', kind: 'handleProfile', model: '126.00.572', size: '23 × 70', select: { kind: 'profile', id: 'c70' } },
   { id: 'hafele-rail-25', brand: 'Häfele', kind: 'rail', model: 'Ø25 × 1.0' },
+  // The real GTV 25 mm pipe holder with fixing (art. F466), sold for the same
+  // Ø25 tube: a chrome flange and collar, screwed to the side or partition.
+  { id: 'gtv-rail-holder-f466', brand: 'GTV', kind: 'railHolder', model: 'F466', size: '25 mm · chrome' },
   { id: 'hafele-leg-50', brand: 'Häfele', kind: 'leg', model: 'Ø50' },
+  // The kitchen leg every base unit stands on: a black Ø30 plastic foot with a
+  // threaded stem, adjustable +15 mm and supplied in 80–150 mm lengths, so the
+  // shop orders the length that matches the plinth.
+  { id: 'hafele-leg-30-80', brand: 'Häfele', kind: 'leg', model: '637.45.308', size: 'Ø30 · 80 mm · +15 mm' },
+  // The elastic corner that joins two plinth boards in a run, inner or outer.
+  { id: 'volpato-plinth-corner-100', brand: 'Volpato', kind: 'plinthCorner', model: '702.100.91.310', size: '100 mm · 12–14 mm' },
+  // Wall cabinet hangers, sold as a left/right pair: the Blum 48N0510 carries
+  // 130 kg per pair and adjusts ±3D (height, depth, tilt) after the cabinet is
+  // on the wall, which is why a wall unit needs one of each, not two identical.
+  { id: 'blum-uzkar-48n0510-03', brand: 'Blum', kind: 'wallBracket', model: '48N0510.03', size: '130 kg · left · 3D' },
+  { id: 'blum-uzkar-48n0510-04', brand: 'Blum', kind: 'wallBracket', model: '48N0510.04', size: '130 kg · right · 3D' },
+
+  // Sliding wardrobe and cabinet fronts: the Häfele 12 kg running set. A leaf
+  // hangs on two top fixators and rolls on two bottom rollers, and the track is
+  // the 3 m aluminium guide rail cut to the opening.
+  { id: 'hafele-sliding-top-40419320', brand: 'Häfele', kind: 'slidingTop', model: '404.19.320', size: 'basic 12 kg · grey' },
+  { id: 'hafele-sliding-bottom-40420340', brand: 'Häfele', kind: 'slidingBottom', model: '404.20.340', size: 'basic 12 kg · grey' },
+  { id: 'hafele-sliding-guide-4041431', brand: 'Häfele', kind: 'slidingGuide', model: '404.14.31x', size: '3000 mm · 12 × 10 mm' },
 ]
 
 const BY_ID = new Map(FITTING_MODELS.map((model) => [model.id, model]))
@@ -201,6 +251,9 @@ export const HANDLE_BAR_MODELS = FITTING_MODELS.filter((model) => model.kind ===
 
 /** Knobs: no length, only the diameter the hand finds. */
 export const HANDLE_KNOB_MODELS = FITTING_MODELS.filter((model) => model.kind === 'handleKnob')
+
+/** Left and right cabinet hangers: a wall unit hangs on one of each. */
+export const WALL_BRACKET_MODELS = FITTING_MODELS.filter((model) => model.kind === 'wallBracket')
 
 export const DEFAULT_HANDLE_MODEL = 'hafele-bayswater'
 export const DEFAULT_KNOB_MODEL = 'hafele-jude-knob'

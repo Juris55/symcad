@@ -4,7 +4,8 @@ import { TOOLS, drillForDiameter, toolById, toolChangeLines, toolsFor } from '..
 import { allFeatureOps, featureOps, opsBySetup } from '../src/renderer/features/manufacturing/furniture'
 import { furniturePresetById, presetPart } from '../src/renderer/features/manufacturing/furnitureParts'
 import { DEFAULT_MACHINE, buildFurnitureProgram } from '../src/renderer/features/manufacturing/toolpath'
-import { hatchFill, laserGcode, laserPreviewSvg, planLaser } from '../src/renderer/features/manufacturing/laser'
+import { addLaserOps, hatchFill, laserGcode, laserPreviewSvg, planLaser } from '../src/renderer/features/manufacturing/laser'
+import { grayscaleFromRgba, imageToLaserOps } from '../src/renderer/features/manufacturing/laserImage'
 import { SHEET_SIZES, cutListCsv, defaultNestConfig, nestPro, nestProDxf, nestProSvg, sheetStock } from '../src/renderer/features/manufacturing/nestPro'
 
 describe('panel materials and laser presets', () => {
@@ -166,6 +167,52 @@ describe('laser cutting', () => {
   })
 })
 
+describe('laser picture engraving', () => {
+  const gray = new Uint8Array(8 * 4)
+  for (let y = 0; y < 4; y += 1) {
+    for (let x = 0; x < 8; x += 1) gray[y * 8 + x] = y < 2 ? 0 : 255
+  }
+  const options = { widthMm: 80, heightMm: 40, lineSpacing: 10, threshold: 128, powerPct: 60, speed: 1000 }
+
+  it('turns the dark rows into powered scan lines', () => {
+    const result = imageToLaserOps(gray, 8, 4, options)
+    expect(result.ops).toHaveLength(2)
+    expect(result.ops.every((op) => op.mode === 'engrave')).toBe(true)
+    expect(result.ops.every((op) => op.powerPct === 60)).toBe(true)
+    expect(result.ops[0].points[0][0]).toBe(0)
+    expect(result.ops[0].points[1][0]).toBeCloseTo(80)
+    // The first image row is the top of the picture, so its machine Y is high.
+    expect(result.ops[0].points[0][1]).toBeGreaterThan(20)
+    expect(result.ops[1].points[0][1]).toBeLessThan(result.ops[0].points[0][1])
+  })
+
+  it('treats transparent pixels as paper and inverts white artwork', () => {
+    const pixels = grayscaleFromRgba(new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 255]), 2, 1)
+    expect(pixels[0]).toBe(255)
+    expect(pixels[1]).toBe(0)
+    const result = imageToLaserOps(pixels, 2, 1, { ...options, heightMm: 1, lineSpacing: 1, invert: true, powerPct: 50, speed: 500 })
+    expect(result.runs).toBe(1)
+    expect(result.ops[0].points[0][0]).toBe(0)
+  })
+
+  it('marks a picture instead of engraving it when asked', () => {
+    const result = imageToLaserOps(gray, 8, 4, { ...options, mode: 'mark' })
+    expect(result.ops.every((op) => op.mode === 'mark')).toBe(true)
+  })
+
+  it('appends the picture passes to the job and updates the statistics', () => {
+    const outline: Array<[number, number]> = [[0, 0], [40, 0], [40, 40], [0, 40]]
+    const job = planLaser([{ outer: outline }], { material: 'plywood', thickness: 3, mode: 'cut' })
+    const extra = imageToLaserOps(gray, 8, 4, options).ops
+    const combined = addLaserOps(job, extra)
+    expect(combined.ops).toHaveLength(job.ops.length + extra.length)
+    expect(combined.stats.engraveLength).toBeGreaterThan(job.stats.engraveLength)
+    expect(combined.stats.pierces).toBe(combined.ops.length)
+    expect(combined.stats.minutes).toBeGreaterThan(0)
+    expect(laserPreviewSvg(combined, true)).toContain('background:#f8fafc')
+  })
+})
+
 describe('professional nesting', () => {
   const parts = [
     { id: 'side', name: 'Side', width: 2000, depth: 560, quantity: 2 },
@@ -204,9 +251,24 @@ describe('professional nesting', () => {
   })
 
   it('exports a cut list and a DXF with every sheet', () => {
-    const csv = cutListCsv(plan, config)
-    expect(csv.split('\n').length).toBeGreaterThan(9)
-    expect(csv).toContain('Length;Width')
+    const materialName = (id: string) => (id === config.sheet.material ? 'Melamīns' : id)
+    const csv = cutListCsv(plan, config, {
+      sheet: 'Loksne', pos: 'Pozīcija', part: 'Detaļa', length: 'Garums', width: 'Platums', rotated: 'Pagriezts',
+      grain: 'Grauds', banding: 'Malu līmēšana', material: 'Materiāls', thickness: 'Biezums', yes: 'jā', no: 'nē',
+    }, materialName)
+    // UTF-8 BOM keeps the Latvian names readable; `;` and a decimal comma make
+    // the sizes numbers in a Latvian Excel instead of text. X and Y stay as is.
+    expect(csv.startsWith('\uFEFFLoksne;Pozīcija;Detaļa;Garums;Platums;Pagriezts;Grauds;Malu līmēšana;Materiāls;Biezums;X;Y\r\n')).toBe(true)
+    expect(csv).not.toContain('sep=')
+    // A rectangular table: every line has the same 12 fields and the file ends
+    // after the last part, so table parsers do not see it as broken.
+    const lines = csv.replace('\uFEFF', '').trim().split('\r\n')
+    expect(lines).toHaveLength(plan.placements.length + 1)
+    expect(lines.every((line) => line.split(';').length === 12)).toBe(true)
+    // The material column carries the readable name, not the internal id.
+    expect(lines.slice(1).every((line) => line.split(';')[8] === 'Melamīns')).toBe(true)
+    expect(csv).not.toContain(`;${config.sheet.material};`)
+    expect(csv).not.toContain('Price EUR')
     const dxf = nestProDxf(plan, config)
     expect(dxf).toContain('SHEET')
     expect(dxf).toContain('CUT')
