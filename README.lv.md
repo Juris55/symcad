@@ -107,4 +107,4 @@ licences ir uzskaitītas [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.69** · lokāla CAD darbvide
+**SymCad 0.13.73** · lokāla CAD darbvide

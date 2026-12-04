@@ -107,4 +107,4 @@ komponente. Nende litsentsid on loetletud
 
 ---
 
-**SymCad 0.13.69** · kohalik CAD-keskkond
+**SymCad 0.13.73** · kohalik CAD-keskkond

@@ -107,4 +107,4 @@ SymCad використовує Electron, React, three.js та інші open-sou
 
 ---
 
-**SymCad 0.13.69** · локальне CAD-середовище
+**SymCad 0.13.73** · локальне CAD-середовище

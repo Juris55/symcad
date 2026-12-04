@@ -105,4 +105,4 @@ licences are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.69** · local-first CAD for the desktop
+**SymCad 0.13.73** · local-first CAD for the desktop
