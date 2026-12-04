@@ -102,8 +102,7 @@ SymCad використовує Electron, React, three.js та інші open-sou
 ## Посилання
 
 - GitHub: [Juris55/symcad](https://github.com/Juris55/symcad)
-- Повідомити про проблему: [WhatsApp-група](https://chat.whatsapp.com/HkyARxgulJ4IDYx6qpba1Q)
-- «Зроблено в SymCad»: [WhatsApp-група](https://chat.whatsapp.com/Ghovi0ieu2d01ampTs2HsJ)
+- Повідомити про проблему: [Telegram-група](https://t.me/+bSep_eObQ-82MTk0)
 
 ---
 
