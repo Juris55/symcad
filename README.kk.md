@@ -107,6 +107,7 @@ SymCad Electron, React, three.js және басқа ашық бастапқы �
 ## Сілтемелер
 
 - GitHub: [Juris55/symcad](https://github.com/Juris55/symcad)
+- Мәселе туралы хабарлау: [WhatsApp тобы](https://chat.whatsapp.com/HkyARxgulJ4IDYx6qpba1Q)
 - Мәселе туралы хабарлау: [Telegram тобы](https://t.me/+bSep_eObQ-82MTk0)
 
 ---

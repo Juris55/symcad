@@ -100,6 +100,7 @@ licences are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 ## Links
 
 - GitHub: [Juris55/symcad](https://github.com/Juris55/symcad)
+- Report a problem: [WhatsApp group](https://chat.whatsapp.com/HkyARxgulJ4IDYx6qpba1Q)
 - Report a problem: [Telegram group](https://t.me/+bSep_eObQ-82MTk0)
 
 ---

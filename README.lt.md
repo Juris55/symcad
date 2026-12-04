@@ -104,6 +104,7 @@ licencijos išvardytos [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 ## Nuorodos
 
 - GitHub: [Juris55/symcad](https://github.com/Juris55/symcad)
+- Pranešti apie problemą: [WhatsApp grupė](https://chat.whatsapp.com/HkyARxgulJ4IDYx6qpba1Q)
 - Pranešti apie problemą: [Telegram grupė](https://t.me/+bSep_eObQ-82MTk0)
 
 ---
