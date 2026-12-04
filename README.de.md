@@ -103,8 +103,7 @@ Ihre Lizenzen stehen in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 ## Links
 
 - GitHub: [Juris55/symcad](https://github.com/Juris55/symcad)
-- Problem melden: [WhatsApp-Gruppe](https://chat.whatsapp.com/HkyARxgulJ4IDYx6qpba1Q)
-- „Mit SymCad erstellt“: [WhatsApp-Gruppe](https://chat.whatsapp.com/Ghovi0ieu2d01ampTs2HsJ)
+- Problem melden: [Telegram-Gruppe](https://t.me/+bSep_eObQ-82MTk0)
 
 ---
 

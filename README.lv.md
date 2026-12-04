@@ -102,8 +102,7 @@ licences ir uzskaitītas [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 ## Saites
 
 - GitHub: [Juris55/symcad](https://github.com/Juris55/symcad)
-- Ziņot par problēmu: [WhatsApp grupa](https://chat.whatsapp.com/HkyARxgulJ4IDYx6qpba1Q)
-- “Izdarīts ar SymCad”: [WhatsApp grupa](https://chat.whatsapp.com/Ghovi0ieu2d01ampTs2HsJ)
+- Ziņot par problēmu: [Telegram grupa](https://t.me/+bSep_eObQ-82MTk0)
 
 ---
 
