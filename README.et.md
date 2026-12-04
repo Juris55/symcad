@@ -102,6 +102,7 @@ komponente. Nende litsentsid on loetletud
 ## Lingid
 
 - GitHub: [Juris55/symcad](https://github.com/Juris55/symcad)
+- Teata probleemist: [WhatsAppi grupp](https://chat.whatsapp.com/HkyARxgulJ4IDYx6qpba1Q)
 - Teata probleemist: [Telegrami grupp](https://t.me/+bSep_eObQ-82MTk0)
 
 ---
