@@ -14,10 +14,13 @@ export type FurnitureSetup = 'top' | 'side-left' | 'side-right' | 'side-front' |
 
 export type FurnitureKind =
   | 'dowel' | 'confirmat' | 'minifix' | 'shelfPin' | 'hingeCup' | 'hingePlate'
-  | 'drawerSlide' | 'handleHole' | 'groove' | 'pocket' | 'edgeRebate'
+  | 'railHolderHole' | 'drawerSlide' | 'handleHole' | 'groove' | 'pocket' | 'edgeRebate'
   | 'doorProfile' | 'flutePattern' | 'wavePattern' | 'latticePattern' | 'chevronPattern' | 'engraveLogo'
 
 export type FurnitureOpKind = 'drill' | 'pocket' | 'groove' | 'profile' | 'engrave' | 'contour'
+
+/** Shape of a milled pocket: a rounded rectangle, a circle or an ellipse. */
+export type FurniturePocketShape = 'rect' | 'round' | 'oval'
 
 export interface FurniturePart {
   /** Length of the panel along X, mm. */
@@ -52,6 +55,10 @@ export interface FurnitureFeature {
   /** Which connector a hole or pocket belongs to, for the hardware list. */
   tag?: 'genifix' | 'genifix-pocket' | 'cabineo' | 'cabineo-pilot'
   toolId?: string
+  /** Pocket plan shape: a rectangle, a circle or an ellipse. */
+  shape?: FurniturePocketShape
+  /** Corner radius of a rectangular pocket, mm. */
+  radius?: number
 }
 
 export interface FurnitureOp {
@@ -68,6 +75,10 @@ export interface FurnitureOp {
   length?: number
   width?: number
   angle?: number
+  /** Pocket plan shape: rectangle (rounded by `radius`), circle or ellipse. */
+  shape?: FurniturePocketShape
+  /** Corner radius of a rectangular pocket, mm. */
+  radius?: number
   /** Vertical bores come from the top face, horizontal ones from an edge. */
   orientation: 'vertical' | 'horizontal'
 }
@@ -88,6 +99,10 @@ export const FEATURE_CATALOG: FeatureSpec[] = [
   { kind: 'shelfPin', labelKey: 'ui.furn_shelf_pin', diameter: 5, depth: 12, setup: 'top', toolId: 't10-shelf5' },
   { kind: 'hingeCup', labelKey: 'ui.furn_hinge_cup', diameter: 35, depth: 13, setup: 'top', toolId: 't12-hinge35' },
   { kind: 'hingePlate', labelKey: 'ui.furn_hinge_plate', diameter: 3, depth: 10, setup: 'side-front', toolId: 't18-hinge3' },
+  // GTV F466 25 mm pipe holder with fixing: the shop drills the three screw
+  // pilots smaller and shallower than the screw so the holder goes on in a
+  // minute, straight from the CNC panel. Ø3 × 8 mm, from the large face.
+  { kind: 'railHolderHole', labelKey: 'ui.furn_rail_holder_hole', diameter: 3, depth: 8, setup: 'top', toolId: 't18-hinge3' },
   { kind: 'drawerSlide', labelKey: 'ui.furn_drawer_slide', diameter: 4, depth: 12, setup: 'side-left', toolId: 't17-drawer4' },
   { kind: 'handleHole', labelKey: 'ui.furn_handle_hole', diameter: 5, depth: 40, setup: 'top', toolId: 't10-shelf5' },
   { kind: 'groove', labelKey: 'ui.furn_groove', diameter: 6, depth: 8, setup: 'top', toolId: 't1-comp6' },
@@ -146,7 +161,8 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
   switch (feature.kind) {
     case 'dowel':
     case 'confirmat':
-    case 'handleHole': {
+    case 'handleHole':
+    case 'railHolderHole': {
       const count = Math.max(1, feature.count ?? 1)
       const spacing = feature.spacing ?? 32
       for (let index = 0; index < count; index += 1) {
@@ -208,6 +224,8 @@ export function featureOps(feature: FurnitureFeature, part: FurniturePart): Furn
         setup: 'top', kind: 'pocket', toolId: tool.id, x: feature.x, y: feature.y,
         diameter, depth, labelKey: spec.labelKey,
         length: feature.length ?? 200, width: feature.width ?? 120,
+        ...(feature.shape ? { shape: feature.shape } : {}),
+        ...(feature.radius !== undefined ? { radius: feature.radius } : {}),
         orientation: 'vertical',
       })
       break

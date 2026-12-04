@@ -1,3 +1,4 @@
+import { formatDimension, roundDimension } from './furnitureDimensions'
 import type { CutServiceEdge, CutServicePart } from './cutService'
 import { edgeMark } from './cutService'
 
@@ -104,9 +105,9 @@ export interface CutLayoutPlan {
   area: number
 }
 
-const round = (value: number): number => Math.round(value * 10) / 10
+/** SVG attribute numbers stay dotted: a comma would break path and viewBox data. */
 const fmt = (value: number): string => {
-  const value10 = round(value)
+  const value10 = roundDimension(value)
   return Number.isInteger(value10) ? String(value10) : value10.toFixed(1)
 }
 
@@ -398,7 +399,7 @@ const edgeBand = (
       : side === 'left'
         ? `<line x1="${fmt(x + inset)}" y1="${fmt(y + inset)}" x2="${fmt(x + inset)}" y2="${fmt(y + height - inset)}" stroke="#dc2626" stroke-width="9"/>`
         : `<line x1="${fmt(x + width - inset)}" y1="${fmt(y + inset)}" x2="${fmt(x + width - inset)}" y2="${fmt(y + height - inset)}" stroke="#dc2626" stroke-width="9"/>`
-  const text = `${letter}${fmt(millimetres)}`
+  const text = `${letter}${formatDimension(millimetres)}`
   const tag = side === 'top'
     ? `<text x="${fmt(x + width / 2)}" y="${fmt(y + tagFont + 8)}" text-anchor="middle" font-family="sans-serif" font-size="${tagFont}" font-weight="700" fill="#b91c1c">${xml(text)}</text>`
     : side === 'bottom'
@@ -414,8 +415,8 @@ const drawPiece = (placement: CutPlacement, texts: CutLayoutTexts, showGrain: bo
   const { x, y, width, height } = placement
   const clip = `cp-${placement.id}-${Math.round(x)}-${Math.round(y)}`
   const tint = tintFor(placement.code)
-  const finish = `${fmt(placement.finishedWidth)} × ${fmt(placement.finishedHeight)}`
-  const cut = `${fmt(placement.width)} × ${fmt(placement.height)}`
+  const finish = `${formatDimension(placement.finishedWidth)} × ${formatDimension(placement.finishedHeight)}`
+  const cut = `${formatDimension(placement.width)} × ${formatDimension(placement.height)}`
   const allowance = Math.abs(placement.width - placement.finishedWidth) > 0.01
     || Math.abs(placement.height - placement.finishedHeight) > 0.01
   const mark = edgeMark(placement.edge)
@@ -526,7 +527,7 @@ export function cutSheetSvg(
 
   const offcutRects = sheet.offcuts.map((offcut) => {
     const label = offcut.width >= 210 && offcut.height >= 90
-      ? `<text x="${fmt(offcut.x + offcut.width / 2)}" y="${fmt(offcut.y + offcut.height / 2)}" text-anchor="middle" font-family="sans-serif" font-size="${Math.round(small * 0.85)}" fill="#475569">${fmt(offcut.width)} × ${fmt(offcut.height)}</text>`
+      ? `<text x="${fmt(offcut.x + offcut.width / 2)}" y="${fmt(offcut.y + offcut.height / 2)}" text-anchor="middle" font-family="sans-serif" font-size="${Math.round(small * 0.85)}" fill="#475569">${formatDimension(offcut.width)} × ${formatDimension(offcut.height)}</text>`
       : ''
     return `<rect x="${fmt(offcut.x)}" y="${fmt(offcut.y)}" width="${fmt(offcut.width)}" height="${fmt(offcut.height)}" fill="url(#offcut-hatch)" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="8 6"/>${label}`
   }).join('')
@@ -534,7 +535,7 @@ export function cutSheetSvg(
   const ripLines = sheet.rows.map((row) => {
     const y = row.y + row.height + options.kerf / 2
     return `<line x1="${fmt(options.trim)}" y1="${fmt(y)}" x2="${fmt(W - options.trim)}" y2="${fmt(y)}" stroke="#ef4444" stroke-width="2" stroke-dasharray="18 10"/>`
-      + `<text x="${fmt(W - options.trim - 12)}" y="${fmt(y + small * 0.7)}" text-anchor="end" font-family="sans-serif" font-size="${small}" fill="#b91c1c">R${row.index + 1} · ${fmt(row.height)}</text>`
+      + `<text x="${fmt(W - options.trim - 12)}" y="${fmt(y + small * 0.7)}" text-anchor="end" font-family="sans-serif" font-size="${small}" fill="#b91c1c">R${row.index + 1} · ${formatDimension(row.height)}</text>`
   }).join('')
 
   // Right-hand panel: sheet data, legend and the offcut list, so a printed
@@ -566,8 +567,8 @@ export function cutSheetSvg(
     flush()
   }
   write(`${texts.sheet} ${sheet.index}`, Math.round(font * 1.1), '#0f172a', 700)
-  write(`${fmt(W)} × ${fmt(H)} mm`)
-  write(`${material(sheet.material)} · ${fmt(sheet.thickness)} mm`)
+  write(`${formatDimension(W)} × ${formatDimension(H)} mm`)
+  write(`${material(sheet.material)} · ${formatDimension(sheet.thickness)} mm`)
   write(`${sheet.placements.length} ${texts.piecesLabel ?? 'pcs'} · ${percent}% ${texts.usedLabel ?? ''}`.trim(), small, '#475569')
   cursor += lineHeight * 0.5
   write(texts.legend ?? 'Legend', small, '#0f172a', 700)
@@ -586,7 +587,7 @@ export function cutSheetSvg(
   cursor += lineHeight * 0.6
   write(`${texts.offcuts ?? 'Offcuts'}: ${sheet.offcuts.length}`, small, '#0f172a', 700)
   sheet.offcuts.forEach((offcut, index) => {
-    write(`${index + 1}. ${fmt(offcut.width)} × ${fmt(offcut.height)} mm`, small * 0.92, '#475569')
+    write(`${index + 1}. ${formatDimension(offcut.width)} × ${formatDimension(offcut.height)} mm`, small * 0.92, '#475569')
   })
   if (texts.labelHint) {
     cursor += lineHeight * 0.4
@@ -596,25 +597,25 @@ export function cutSheetSvg(
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-pad} ${-pad} ${W + pad + rightPad} ${H + pad + bottomPad}" width="100%" style="background:#f8fafc">`
     + `<defs><pattern id="offcut-hatch" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">`
     + `<rect width="16" height="16" fill="#f1f5f9"/><line x1="0" y1="0" x2="0" y2="16" stroke="#cbd5e1" stroke-width="4"/></pattern></defs>`
-    + `<text x="0" y="${fmt(-pad + font * 1.6)}" font-family="sans-serif" font-size="${Math.round(font * 1.35)}" font-weight="700" fill="#0f172a">${xml(`${texts.sheet} ${sheet.index} · ${fmt(W)} × ${fmt(H)} mm`)}</text>`
+    + `<text x="0" y="${fmt(-pad + font * 1.6)}" font-family="sans-serif" font-size="${Math.round(font * 1.35)}" font-weight="700" fill="#0f172a">${xml(`${texts.sheet} ${sheet.index} · ${formatDimension(W)} × ${formatDimension(H)} mm`)}</text>`
     + `<rect x="0" y="0" width="${fmt(W)}" height="${fmt(H)}" fill="#ffffff" stroke="#0f172a" stroke-width="4"/>`
     + `<rect x="${fmt(options.trim)}" y="${fmt(options.trim)}" width="${fmt(W - options.trim * 2)}" height="${fmt(H - options.trim * 2)}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="16 10"/>`
     + offcutRects
     + `<g>${ripLines}</g>${pieces}`
     + `<line x1="0" y1="${-pad / 2}" x2="${fmt(W)}" y2="${-pad / 2}" stroke="#64748b" stroke-width="2"/>`
-    + `<text x="${fmt(W / 2)}" y="${-pad / 2 - 12}" text-anchor="middle" font-family="sans-serif" font-size="${font}" fill="#0f172a">${fmt(W)} mm</text>`
-    + `<text x="${-pad / 2}" y="${fmt(H / 2)}" transform="rotate(-90 ${-pad / 2} ${fmt(H / 2)})" text-anchor="middle" font-family="sans-serif" font-size="${font}" fill="#0f172a">${fmt(H)} mm</text>`
-    + `<text x="0" y="${fmt(H + bottomPad * 0.55)}" font-family="sans-serif" font-size="${small}" fill="#475569">${xml(`${texts.allowance}: +${fmt(options.allowanceWidth)} / +${fmt(options.allowanceHeight)} mm · ${texts.trim}: ${fmt(options.trim)} mm · kerf ${fmt(options.kerf)} mm`)}</text>`
+    + `<text x="${fmt(W / 2)}" y="${-pad / 2 - 12}" text-anchor="middle" font-family="sans-serif" font-size="${font}" fill="#0f172a">${formatDimension(W)} mm</text>`
+    + `<text x="${-pad / 2}" y="${fmt(H / 2)}" transform="rotate(-90 ${-pad / 2} ${fmt(H / 2)})" text-anchor="middle" font-family="sans-serif" font-size="${font}" fill="#0f172a">${formatDimension(H)} mm</text>`
+    + `<text x="0" y="${fmt(H + bottomPad * 0.55)}" font-family="sans-serif" font-size="${small}" fill="#475569">${xml(`${texts.allowance}: +${formatDimension(options.allowanceWidth)} / +${formatDimension(options.allowanceHeight)} mm · ${texts.trim}: ${formatDimension(options.trim)} mm · kerf ${formatDimension(options.kerf)} mm`)}</text>`
     + col.join('')
     + `</svg>`
 }
 
 /** Numbered cuts for one sheet: trim, rip every row, then crosscut it. */
 export function cutSequence(sheet: CutSheetPlan, options: CutLayoutOptions, texts: CutLayoutTexts): string[] {
-  const sequence = [`${texts.trim}: ${fmt(options.trim)} mm`]
-  sheet.rows.forEach((row) => sequence.push(`${texts.rip} R${row.index + 1}: ${fmt(row.height)} mm`))
+  const sequence = [`${texts.trim}: ${formatDimension(options.trim)} mm`]
+  sheet.rows.forEach((row) => sequence.push(`${texts.rip} R${row.index + 1}: ${formatDimension(row.height)} mm`))
   sheet.rows.forEach((row) => {
-    sequence.push(`${texts.crosscut} R${row.index + 1}: ${row.widths.map(fmt).join(' + ')} mm`)
+    sequence.push(`${texts.crosscut} R${row.index + 1}: ${row.widths.map(formatDimension).join(' + ')} mm`)
   })
   return sequence
 }
@@ -632,12 +633,12 @@ export function cutPlanHtml(
   const absHead = texts.abs ?? texts.edge ?? 'ABS'
   const pages = plan.sheets.map((sheet) => {
     const rows = sheet.placements.map((placement) => `<tr><td>${xml(placement.code)}</td><td>${xml(name(placement.nameKey))}</td>`
-      + `<td><strong>${fmt(placement.finishedWidth)} × ${fmt(placement.finishedHeight)}</strong></td>`
-      + `<td>${fmt(placement.width)} × ${fmt(placement.height)}</td>`
+      + `<td><strong>${formatDimension(placement.finishedWidth)} × ${formatDimension(placement.finishedHeight)}</strong></td>`
+      + `<td>${formatDimension(placement.width)} × ${formatDimension(placement.height)}</td>`
       + `<td>${xml(edgeMark(placement.edge))}</td>`
       + `<td>${placement.row + 1}</td></tr>`).join('')
     const sequence = cutSequence(sheet, plan.options, texts).map((line) => `<li>${xml(line)}</li>`).join('')
-    const offcuts = sheet.offcuts.map((offcut, index) => `<tr><td>${index + 1}</td><td>${fmt(offcut.width)} × ${fmt(offcut.height)}</td>`
+    const offcuts = sheet.offcuts.map((offcut, index) => `<tr><td>${index + 1}</td><td>${formatDimension(offcut.width)} × ${formatDimension(offcut.height)}</td>`
       + `<td>${(offcut.width * offcut.height / 1_000_000).toFixed(2)}</td></tr>`).join('')
     const percent = sheet.area > 0 ? Math.round((sheet.usedArea / sheet.area) * 100) : 0
     // A crowded sheet gets a slightly smaller drawing so the part table still
@@ -645,7 +646,7 @@ export function cutPlanHtml(
     const compact = sheet.placements.length > 6
     return `<section class="page">`
       + `<h1>${xml(texts.title)} · ${xml(texts.sheet)} ${sheet.index}</h1>`
-      + `<p class="meta">${fmt(sheet.width)} × ${fmt(sheet.height)} mm · ${xml(material(sheet.material))} · ${fmt(sheet.thickness)} mm · `
+      + `<p class="meta">${formatDimension(sheet.width)} × ${formatDimension(sheet.height)} mm · ${xml(material(sheet.material))} · ${formatDimension(sheet.thickness)} mm · `
       + `${sheet.placements.length} ${xml(texts.piecesLabel ?? '')} · ${percent}% ${xml(texts.usedLabel ?? '')}</p>`
       + `<div class="draw${compact ? ' compact' : ''}">${cutSheetSvg(sheet, plan.options, name, texts, material)}</div>`
       + `<div class="cols"><div>`

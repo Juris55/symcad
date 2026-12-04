@@ -134,6 +134,13 @@ export function projectIssues(project: FurnitureProject): string[] {
     const frontDoor = front.role === 'doorLeft' || front.role === 'doorRight' || front.role === 'upperDoorLeft' || front.role === 'upperDoorRight' || front.role === 'drawerFront'
     if (!frontDoor || !facesFront) continue
     const z = box.min[2]
+    // A sliding leaf is not hung on the carcass face: it runs inside the
+    // cabinet in the top and bottom grooves, so it is measured the other way.
+    if (slidingLeaf(front)) {
+      if (z < 0.5) issues.push(`${front.code} (${front.role}) starts outside the carcass (${z})`)
+      if (z + frontSd > D + 0.01) issues.push(`${front.code} (${front.role}) sticks out of the carcass (${Math.round(z + frontSd - D)} mm)`)
+      continue
+    }
     // A table front sits under the overhanging top, set back to the apron
     // plane rather than flush with the table edge.
     const underTop = project.kind === 'table' || project.kind === 'desk' || project.kind === 'coffee'

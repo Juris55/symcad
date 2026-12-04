@@ -391,7 +391,7 @@ const PROCESS_COLOUR: Record<SimProcess, string> = {
  * which is exactly how the operator sees it after flipping the part. A small
  * oblique body and a Z ruler make the depth and the tool position readable.
  */
-export function simulationSvg(timeline: SimTimeline, stepIndex: number, tx: (key: string) => string): string {
+export function simulationSvg(timeline: SimTimeline, stepIndex: number, tx: (key: string) => string, light = false): string {
   const width = Math.max(20, timeline.width)
   const height = Math.max(20, timeline.height)
   const strip = Math.max(14, timeline.thickness)
@@ -433,7 +433,7 @@ export function simulationSvg(timeline: SimTimeline, stepIndex: number, tx: (key
     .filter((step) => step.kind === 'plunge')
     .map((step) => {
       const point = toFace(step.to)
-      return `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="${Math.max(1, step.diameter / 2).toFixed(2)}" fill="#0b1220" stroke="${PROCESS_COLOUR[step.process]}" stroke-width="0.9"/>`
+      return `<circle cx="${point.x.toFixed(2)}" cy="${point.y.toFixed(2)}" r="${Math.max(1, step.diameter / 2).toFixed(2)}" fill="${light ? '#ffffff' : '#0b1220'}" stroke="${PROCESS_COLOUR[step.process]}" stroke-width="0.9"/>`
     })
     .join('')
 
@@ -462,24 +462,24 @@ export function simulationSvg(timeline: SimTimeline, stepIndex: number, tx: (key
   })()
 
   // A small oblique body so the panel reads as a real panel, not a rectangle.
-  const body = `<path d="M ${pad.toFixed(2)} ${(topY + height).toFixed(2)} L ${(pad + width).toFixed(2)} ${(topY + height).toFixed(2)} L ${(pad + width + depth).toFixed(2)} ${(topY + height - depth).toFixed(2)} L ${(pad + depth).toFixed(2)} ${(topY + height - depth).toFixed(2)} Z" fill="#0e1a2d" stroke="#334155" stroke-width="0.8"/>
-    <path d="M ${(pad + width).toFixed(2)} ${topY.toFixed(2)} L ${(pad + width + depth).toFixed(2)} ${(topY - depth).toFixed(2)} L ${(pad + width + depth).toFixed(2)} ${(topY + height - depth).toFixed(2)} L ${(pad + width).toFixed(2)} ${(topY + height).toFixed(2)} Z" fill="#14243c" stroke="#334155" stroke-width="0.8"/>`
+  const body = `<path d="M ${pad.toFixed(2)} ${(topY + height).toFixed(2)} L ${(pad + width).toFixed(2)} ${(topY + height).toFixed(2)} L ${(pad + width + depth).toFixed(2)} ${(topY + height - depth).toFixed(2)} L ${(pad + depth).toFixed(2)} ${(topY + height - depth).toFixed(2)} Z" fill="${light ? '#e2e8f0' : '#0e1a2d'}" stroke="${light ? '#94a3b8' : '#334155'}" stroke-width="0.8"/>
+    <path d="M ${(pad + width).toFixed(2)} ${topY.toFixed(2)} L ${(pad + width + depth).toFixed(2)} ${(topY - depth).toFixed(2)} L ${(pad + width + depth).toFixed(2)} ${(topY + height - depth).toFixed(2)} L ${(pad + width).toFixed(2)} ${(topY + height).toFixed(2)} Z" fill="${light ? '#cbd5e1' : '#14243c'}" stroke="${light ? '#94a3b8' : '#334155'}" stroke-width="0.8"/>`
 
   const grid = Array.from({ length: 9 }, (_, index) => {
     const fraction = (index + 1) / 10
     const x = pad + width * fraction
     const y = topY + height * fraction
-    return `<line x1="${x.toFixed(2)}" y1="${topY}" x2="${x.toFixed(2)}" y2="${(topY + height).toFixed(2)}" stroke="#1e3a5f" stroke-width="0.3"/>
-      <line x1="${pad}" y1="${y.toFixed(2)}" x2="${(pad + width).toFixed(2)}" y2="${y.toFixed(2)}" stroke="#1e3a5f" stroke-width="0.3"/>`
+    return `<line x1="${x.toFixed(2)}" y1="${topY}" x2="${x.toFixed(2)}" y2="${(topY + height).toFixed(2)}" stroke="${light ? '#dbe3ee' : '#1e3a5f'}" stroke-width="0.3"/>
+      <line x1="${pad}" y1="${y.toFixed(2)}" x2="${(pad + width).toFixed(2)}" y2="${y.toFixed(2)}" stroke="${light ? '#dbe3ee' : '#1e3a5f'}" stroke-width="0.3"/>`
   }).join('')
 
   const ruler = (() => {
     const x = pad + width + depth * 0.45
     const y = topY + height - Math.min(height * 0.55, 130)
     const length = Math.min(height * 0.55, 130)
-    return `<line x1="${x.toFixed(2)}" y1="${(y + length).toFixed(2)}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}" stroke="#64748b" stroke-width="1"/>
-      <text x="${(x + 4).toFixed(2)}" y="${(y + 8).toFixed(2)}" fill="#94a3b8" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">Z 0</text>
-      <text x="${(x + 4).toFixed(2)}" y="${(y + length).toFixed(2)}" fill="#94a3b8" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">Z −${timeline.thickness}</text>`
+    return `<line x1="${x.toFixed(2)}" y1="${(y + length).toFixed(2)}" x2="${x.toFixed(2)}" y2="${y.toFixed(2)}" stroke="${light ? '#64748b' : '#64748b'}" stroke-width="1"/>
+      <text x="${(x + 4).toFixed(2)}" y="${(y + 8).toFixed(2)}" fill="${light ? '#475569' : '#94a3b8'}" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">Z 0</text>
+      <text x="${(x + 4).toFixed(2)}" y="${(y + length).toFixed(2)}" fill="${light ? '#475569' : '#94a3b8'}" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">Z −${timeline.thickness}</text>`
   })()
 
   const legendItems = [
@@ -491,42 +491,42 @@ export function simulationSvg(timeline: SimTimeline, stepIndex: number, tx: (key
   const legendSvg = legendItems.map((item, index) => {
     const x = pad + index * Math.max(90, width / 5)
     return `<line x1="${x.toFixed(2)}" y1="${(viewHeight - 12).toFixed(2)}" x2="${(x + 16).toFixed(2)}" y2="${(viewHeight - 12).toFixed(2)}" stroke="${item.colour}" stroke-width="3" stroke-linecap="round"/>
-      <text x="${(x + 21).toFixed(2)}" y="${(viewHeight - 8).toFixed(2)}" fill="#94a3b8" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">${escape(item.label)}</text>`
+      <text x="${(x + 21).toFixed(2)}" y="${(viewHeight - 8).toFixed(2)}" fill="${light ? '#475569' : '#94a3b8'}" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">${escape(item.label)}</text>`
   }).join('')
 
   const currentText = current
     ? `${escape(tx(`sim_process_${current.process}`))} · X ${current.to.x.toFixed(1)} · Y ${current.to.y.toFixed(1)} · Z ${current.to.z.toFixed(1)}`
     : tx('sim_empty')
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewWidth.toFixed(2)} ${viewHeight.toFixed(2)}" width="100%" style="max-height:360px;background:#0b1220;border-radius:7px">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewWidth.toFixed(2)} ${viewHeight.toFixed(2)}" width="100%" style="max-height:360px;background:${light ? '#f8fafc' : '#0b1220'};border-radius:7px">
     <defs>
       <linearGradient id="sim-face" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#1b2f4d"/>
-        <stop offset="1" stop-color="#122138"/>
+        <stop offset="0" stop-color="${light ? '#ffffff' : '#1b2f4d'}"/>
+        <stop offset="1" stop-color="${light ? '#eef2f7' : '#122138'}"/>
       </linearGradient>
       <linearGradient id="sim-beam" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="rgba(251,113,133,0.1)"/>
         <stop offset="1" stop-color="rgba(251,113,133,0.85)"/>
       </linearGradient>
     </defs>
-    <rect x="0" y="0" width="${viewWidth.toFixed(2)}" height="${viewHeight.toFixed(2)}" fill="#0b1220"/>
-    <rect x="0" y="0" width="${viewWidth.toFixed(2)}" height="4" fill="#1e293b"/>
+    <rect x="0" y="0" width="${viewWidth.toFixed(2)}" height="${viewHeight.toFixed(2)}" fill="${light ? '#f8fafc' : '#0b1220'}"/>
+    <rect x="0" y="0" width="${viewWidth.toFixed(2)}" height="4" fill="${light ? '#e2e8f0' : '#1e293b'}"/>
     <rect x="0" y="0" width="${(viewWidth * progress).toFixed(2)}" height="4" fill="#38bdf8"/>
-    <text x="${pad}" y="${(pad - 4).toFixed(2)}" fill="#e2e8f0" font-size="${Math.max(8, 11 * scale)}" font-family="Segoe UI, Arial" font-weight="600">${escape(tx('sim_face_top'))} · ${width} × ${height} × ${timeline.thickness} mm</text>
+    <text x="${pad}" y="${(pad - 4).toFixed(2)}" fill="${light ? '#0f172a' : '#e2e8f0'}" font-size="${Math.max(8, 11 * scale)}" font-family="Segoe UI, Arial" font-weight="600">${escape(tx('sim_face_top'))} · ${width} × ${height} × ${timeline.thickness} mm</text>
     ${body}
-    <rect x="${pad}" y="${topY}" width="${width}" height="${height}" fill="url(#sim-face)" stroke="#64748b" stroke-width="1"/>
+    <rect x="${pad}" y="${topY}" width="${width}" height="${height}" fill="url(#sim-face)" stroke="${light ? '#94a3b8' : '#64748b'}" stroke-width="1"/>
     ${grid}
     ${rapidPath}
-    ${path(face, toFace, '#334155', '2 3', Math.max(0.35, width / 1200))}
+    ${path(face, toFace, light ? '#cbd5e1' : '#334155', '2 3', Math.max(0.35, width / 1200))}
     ${processPath(face, toFace)}
     ${holes}
     ${head}
     ${ruler}
-    <rect x="${pad}" y="${stripY}" width="${width}" height="${strip * 4}" fill="#122138" stroke="#64748b" stroke-width="1"/>
-    <text x="${pad + 4}" y="${stripY + 11}" fill="#94a3b8" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">${escape(tx('sim_face_edge'))} · ${width} × ${timeline.thickness} mm</text>
+    <rect x="${pad}" y="${stripY}" width="${width}" height="${strip * 4}" fill="${light ? '#eef2f7' : '#122138'}" stroke="${light ? '#94a3b8' : '#64748b'}" stroke-width="1"/>
+    <text x="${pad + 4}" y="${stripY + 11}" fill="${light ? '#475569' : '#94a3b8'}" font-size="${Math.max(6, 9 * scale)}" font-family="Segoe UI, Arial">${escape(tx('sim_face_edge'))} · ${width} × ${timeline.thickness} mm</text>
     ${path(edge, toEdge, '#f59e0b', '0', 1.4)}
-    ${path(edge, toEdge, '#334155', '2 3', 0.5)}
-    <text x="${pad}" y="${(stripY + strip * 4 + 15).toFixed(2)}" fill="#cbd5e1" font-size="${Math.max(7, 10 * scale)}" font-family="Segoe UI, Arial">${escape(tx('sim_current'))}: ${stepIndex + 1} / ${timeline.steps.length} · ${escape(currentText)}</text>
+    ${path(edge, toEdge, light ? '#cbd5e1' : '#334155', '2 3', 0.5)}
+    <text x="${pad}" y="${(stripY + strip * 4 + 15).toFixed(2)}" fill="${light ? '#334155' : '#cbd5e1'}" font-size="${Math.max(7, 10 * scale)}" font-family="Segoe UI, Arial">${escape(tx('sim_current'))}: ${stepIndex + 1} / ${timeline.steps.length} · ${escape(currentText)}</text>
     ${legendSvg}
   </svg>`
 }

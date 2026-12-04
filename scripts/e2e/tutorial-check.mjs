@@ -1,4 +1,4 @@
-﻿import { writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, waitFor, exitChild, killApp, log, root } from './lib.mjs'
 
@@ -64,7 +64,22 @@ try {
     groups: document.querySelectorAll('.tutorial-group-title').length,
     title: document.querySelector('.tutorial-brand strong')?.innerText ?? '',
   }))()`)
-  check('65 tēmas deviņās grupās', base.topics === 65 && base.groups === 9, base)
+  check('114 tēmas vienpadsmit grupās', base.topics === 114 && base.groups === 11, base)
+
+  // The manual also covers the Advanced tools tabs and the new production
+  // chapters; each must open with its own localized picture.
+  const newTopics = ['adv-overview', 'adv-exchange', 'adv-fea', 'adv-tnp', 'mfg-materials', 'mfg-catalog', 'mfg-cutlayout', 'mfg-part-ops', 'mfg-fittings', 'settings-updates']
+  const present = await client.evaluate(`(() => ${JSON.stringify(newTopics)}.map((id) => Boolean(document.querySelector('[data-topic="' + id + '"]'))))()`)
+  check('Pamācībā ir jaunās Paplašināto rīku un Ražošanas nodaļas', present.every(Boolean), present)
+  for (const id of newTopics) {
+    await client.evaluate(`document.querySelector('[data-topic="${id}"]')?.click()`)
+    await waitFor(async () => await client.evaluate(`(() => {
+      const imgs = [...document.querySelectorAll('.tutorial-page .tutorial-shot img')]
+      return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0)
+    })()`), `${id} image`, 15000)
+    const shot = await client.evaluate(`document.querySelector('.tutorial-page .tutorial-shot img')?.getAttribute('src') || ''`)
+    check(`${id} attēls ir lokalizēts`, /loc-lv-/.test(shot), shot)
+  }
 
   await client.evaluate("document.querySelector('[data-topic=\"sketch\"]')?.click()")
   await waitFor(async () => await client.evaluate("(() => { const imgs=[...document.querySelectorAll('.tutorial-gallery img')]; return imgs.length >= 2 && imgs.every((img) => img.naturalWidth > 0) })()"), 'gallery loaded', 15000)
@@ -98,7 +113,7 @@ try {
       }
     })()`)
     const localized = state.images.some((image) => image.src.includes(`/loc-${language}-sketch`))
-    check(`${language}: virsraksts, apraksts un lokalizēts attēls`, state.title === expectedTitle && state.detail.length > 60 && localized && state.images.every((image) => image.width > 0) && state.nav === 65, state)
+    check(`${language}: virsraksts, apraksts un lokalizēts attēls`, state.title === expectedTitle && state.detail.length > 60 && localized && state.images.every((image) => image.width > 0) && state.nav === 114, state)
     await shot(`69-pamaciba-${language}.png`)
   }
 
@@ -121,14 +136,14 @@ try {
   await shot('73-pamaciba-lokshnu-metals.png')
 
   // The four new workflow chapters each show their own localized captures.
-  const newTopics = ['box-lid', 'curved-bodies', 'sheet-holes', 'hole-placement', 'hole-thread', 'sketch-corners', 'sketch-pattern', 'many-holes']
-  const newSources = []
-  for (const id of newTopics) {
+  const workflowTopics = ['box-lid', 'curved-bodies', 'sheet-holes', 'hole-placement', 'hole-thread', 'sketch-corners', 'sketch-pattern', 'many-holes']
+  const workflowSources = []
+  for (const id of workflowTopics) {
     await client.evaluate(`document.querySelector('[data-topic="${id}"]')?.click()`)
     await waitFor(async () => await client.evaluate("(() => { const imgs=[...document.querySelectorAll('.tutorial-gallery img')]; return imgs.length >= 2 && imgs.every((img) => img.naturalWidth > 0) })()"), `gallery ${id}`, 15000)
-    newSources.push(await client.evaluate("(() => document.querySelector('.tutorial-gallery img')?.getAttribute('src') ?? '')()"))
+    workflowSources.push(await client.evaluate("(() => document.querySelector('.tutorial-gallery img')?.getAttribute('src') ?? '')()"))
   }
-  check('Jaunajās 8 tēmās ir savi attēli', newSources.every((src) => src.includes('loc-lv-')), { newTopics, newSources: newSources.map((src) => src.slice(-40)) })
+  check('Jaunajās 8 tēmās ir savi attēli', workflowSources.every((src) => src.includes('loc-lv-')), { workflowTopics, workflowSources: workflowSources.map((src) => src.slice(-40)) })
   await client.evaluate("document.querySelector('[data-topic=\"box-lid\"]')?.click()")
   await sleep(500)
   await shot('81-pamaciba-kaste-ar-vaku.png')

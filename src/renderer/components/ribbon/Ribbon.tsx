@@ -224,6 +224,10 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       actions.openManufacturing('labels')
       return
     }
+    if (entry.key === 'manufacturingLaser') {
+      actions.openManufacturing('laser')
+      return
+    }
     switch (entry.key) {
       case 'dimLinear': actions.startMeasure('distance'); break
       case 'dimAngle': actions.startMeasure('angle'); break

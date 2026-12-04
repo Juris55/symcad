@@ -15,28 +15,82 @@ export const themes: Record<Exclude<Theme, 'custom'>, Record<string, string>> = 
   },
 }
 
+/** How much light a `#rrggbb` colour carries: 0 is black, 1 is white. */
+function lightness(color: string) {
+  const match = /^#([0-9a-f]{6})$/i.exec(color)
+  if (!match) return 0
+  const linear = (channel: number) => {
+    const ratio = channel / 255
+    return ratio <= 0.04045 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4
+  }
+  const value = Number.parseInt(match[1], 16)
+  return 0.2126 * linear(value >> 16) + 0.7152 * linear((value >> 8) & 255) + 0.0722 * linear(value & 255)
+}
+
+/** The palette a window shows: the base theme with the shop's own colours laid over it. */
+export function resolvePalette(theme: Theme, customTheme?: CustomTheme): Record<string, string> {
+  const baseTheme = theme === 'light' ? 'light' : 'dark'
+  if (theme !== 'custom' || !customTheme) return themes[baseTheme]
+  return {
+    ...themes[baseTheme],
+    '--app-bg': customTheme.colors.appBg,
+    '--panel-bg': customTheme.colors.panelBg,
+    '--panel-raised': customTheme.colors.panelRaised,
+    '--panel-hover': customTheme.colors.panelHover,
+    '--border': customTheme.colors.border,
+    '--text': customTheme.colors.text,
+    '--text-muted': customTheme.colors.textMuted,
+    '--accent': customTheme.colors.accent,
+    '--accent-strong': customTheme.colors.accent,
+    '--viewport-bg': customTheme.colors.viewportBg,
+    '--viewport-grid': customTheme.colors.viewportGrid,
+    '--icon-stroke': customTheme.colors.text,
+  }
+}
+
+/**
+ * A palette says for itself whether it is the light or the dark kind, so a pale
+ * shop-made theme gets the day-time drawings and a dark one the night plate.
+ */
+export function paletteIsLight(palette: Record<string, string>): boolean {
+  return lightness(palette['--app-bg']) > lightness(palette['--text'])
+}
+
+/** Whether the theme the user picked reads as a light window. */
+export function themeIsLight(theme: Theme, customTheme?: CustomTheme): boolean {
+  return paletteIsLight(resolvePalette(theme, customTheme))
+}
+
+/**
+ * The older names the panels ask a surface by: `--text-dim`, `--accent-soft` and
+ * friends. They are derived from the palette of the chosen theme, so a light or
+ * a shop-made theme reaches the manufacturing and advanced-tools windows too.
+ */
+function roleVariables(palette: Record<string, string>) {
+  const mix = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`
+  const light = paletteIsLight(palette)
+  const ok = light ? '#12805c' : '#4ade80'
+  return {
+    '--field-bg': palette['--panel-raised'],
+    '--text-dim': palette['--text-muted'],
+    '--accent-soft': mix(palette['--accent'], 15),
+    '--accent-soft-strong': mix(palette['--accent'], 32),
+    '--accent-line': mix(palette['--accent'], 70),
+    '--ok': ok,
+    '--ok-soft': mix(ok, 22),
+    '--warn': light ? '#96650a' : '#fbbf24',
+    // The veil behind a full-screen dialog. It stays slate even for a shop-made
+    // palette, because a tinted veil lets the page behind it shine through.
+    '--overlay': light ? 'rgba(38, 51, 69, 0.42)' : 'rgba(2, 6, 23, 0.62)',
+  }
+}
+
 export function applyTheme(theme: Theme, customTheme?: CustomTheme) {
   const root = document.documentElement
-  const baseTheme = theme === 'light' ? 'light' : 'dark'
-  const palette = theme === 'custom' && customTheme
-    ? {
-        ...themes[baseTheme],
-        '--app-bg': customTheme.colors.appBg,
-        '--panel-bg': customTheme.colors.panelBg,
-        '--panel-raised': customTheme.colors.panelRaised,
-        '--panel-hover': customTheme.colors.panelHover,
-        '--border': customTheme.colors.border,
-        '--text': customTheme.colors.text,
-        '--text-muted': customTheme.colors.textMuted,
-        '--accent': customTheme.colors.accent,
-        '--accent-strong': customTheme.colors.accent,
-        '--viewport-bg': customTheme.colors.viewportBg,
-        '--viewport-grid': customTheme.colors.viewportGrid,
-        '--icon-stroke': customTheme.colors.text,
-      }
-    : themes[baseTheme]
+  const palette = resolvePalette(theme, customTheme)
   root.dataset.theme = theme === 'light' ? 'light' : 'dark'
   for (const [key, value] of Object.entries(palette)) root.style.setProperty(key, value)
+  for (const [key, value] of Object.entries(roleVariables(palette))) root.style.setProperty(key, value)
 }
 
 export function applyIconAccent(color: string) {

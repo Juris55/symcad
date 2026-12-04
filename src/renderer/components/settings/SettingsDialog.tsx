@@ -139,6 +139,8 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
   /** Settings → Reports: the support group link was copied. */
   const [groupCopied, setGroupCopied] = useState(false)
   const supportGroup = reportGroupUrl(store.supportWhatsapp, SUPPORT_WHATSAPP_URL)
+  /** The renderer build time, so an old packaged copy is easy to recognise. */
+  const buildStamp = typeof __BUILD_STAMP__ === 'string' ? __BUILD_STAMP__ : ''
   const copySupportGroup = () => {
     void navigator.clipboard?.writeText(supportGroup).then(() => {
       setGroupCopied(true)
@@ -1005,6 +1007,9 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
             {section === 'updates' && (
               <SettingsCard title={t('ui.nav_updates')} icon={<Download size={15} />} wide>
                 <p className="su-help" data-current-version={version}>{t('ui.upd_current', { version })}</p>
+                <p className="su-help" data-build-stamp={buildStamp}>
+                  {t('ui.upd_build', { date: buildStamp ? new Date(buildStamp).toLocaleString() : '—' })}
+                </p>
                 <SettingsRow label={t('ui.upd_auto')} help={t('ui.upd_auto_help')}>
                   <Switch label={t('ui.upd_auto')} checked={store.autoUpdate} onChange={(value) => store.set('autoUpdate', value)} />
                 </SettingsRow>
@@ -1016,7 +1021,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                   monospace
                 />
                 <p className="su-help">{t('ui.upd_source_hint')}</p>
-                <ActionButton tone="accent" disabled={updateCheck.kind === 'checking'} onClick={() => void checkUpdates()}>
+                <ActionButton data-update-check tone="accent" disabled={updateCheck.kind === 'checking'} onClick={() => void checkUpdates()}>
                   {updateCheck.kind === 'checking' ? t('ui.upd_checking') : t('ui.upd_check')}
                 </ActionButton>
                 <p className="su-note">{t('ui.upd_local_help')}</p>

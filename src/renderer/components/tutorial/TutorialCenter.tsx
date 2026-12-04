@@ -41,6 +41,8 @@ const STEP_KEYS: Record<TutorialKind, string[]> = {
   inspect: ['st_select', 'st_press', 'st_inspect_toggle'],
   search: ['st_search_all', 'st_search_choose'],
   first: ['st_first_1', 'st_first_2', 'st_first_3', 'st_first_4', 'st_first_5', 'st_first_6', 'st_first_7', 'st_first_8'],
+  whatsNew: ['st_whats_1', 'st_whats_2', 'st_whats_3', 'st_whats_4'],
+  mfgImage: ['st_img_1', 'st_img_2', 'st_img_3'],
   hinge: ['st_hinge_1', 'st_hinge_2', 'st_hinge_3', 'st_hinge_4', 'st_hinge_5'],
   holeMark: ['st_mark_1', 'st_mark_2', 'st_mark_3', 'st_mark_4', 'st_mark_5'],
   holeRemove: ['st_remove_1', 'st_remove_2', 'st_remove_3', 'st_remove_4'],
@@ -65,6 +67,7 @@ const STEP_KEYS: Record<TutorialKind, string[]> = {
   mfgQr: ['st_mfg_16', 'st_mfg_17', 'st_mfg_8'],
   mfgEdit: ['st_mfg_18', 'st_mfg_19', 'st_mfg_7'],
   mfgHardware: ['st_mfg_20', 'st_mfg_21', 'st_mfg_18'],
+  adv: ['st_tab', 'st_press', 'st_params', 'st_apply'],
 }
 
 const SUMMARY_KEY: Record<TutorialKind, string> = {
@@ -76,6 +79,7 @@ const SUMMARY_KEY: Record<TutorialKind, string> = {
   measure: 's_measure', inspect: 's_inspect', search: 's_search',
   first: 's_first', hinge: 's_hinges', holeMark: 's_hole_thread_mark', holeRemove: 's_hole_remove',
   holeShapes: 's_hole_shapes',
+  whatsNew: 's_whatsNew', mfgImage: 's_mfgImage',
   mfgOverview: 's_manufacturing', mfgFlow: 's_mfgFlow', mfgParts: 's_furniturePreset',
   mfgSides: 's_furniturePreset', mfgDoors: 's_furniturePreset', mfgShelves: 's_furniturePreset',
   mfgHeight: 's_furnitureSize', mfgJoinery: 's_joinery', mfgSim: 's_cncSim',
@@ -84,6 +88,7 @@ const SUMMARY_KEY: Record<TutorialKind, string> = {
   mfgProjects: 's_mfgProjects', mfgSplit: 's_mfgSplit', mfgLabels: 's_mfgLabels', mfgQr: 's_mfgQr',
   mfgEdit: 's_mfgEdit',
   mfgHardware: 's_mfgHardware',
+  adv: 's_toolsPro',
 }
 
 /**

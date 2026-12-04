@@ -143,9 +143,9 @@ describe('format-saw cutting layout', () => {
     expect(svg).toContain('720 × 560')
     expect(svg).toContain('Cut size: 730 × 570')
     // Both banded sides are marked with their letter and thickness.
-    expect(svg).toContain('>F0.6<')
-    expect(svg).toContain('>B0.6<')
-    expect(svg).toContain('ABS edges: F0.6 B0.6')
+    expect(svg).toContain('>F0,6<')
+    expect(svg).toContain('>B0,6<')
+    expect(svg).toContain('ABS edges: F0,6 B0,6')
     // The QR label position and the legend are on the page too.
     expect(svg).toContain('>QR<')
     expect(svg).toContain('Legend')
@@ -193,7 +193,7 @@ describe('format-saw cutting layout', () => {
     expect(plan.sheets[0].placements[0].rotated).toBe(true)
     const svg = cutSheetSvg(plan.sheets[0], plan.options, name, texts)
     expect(svg).toContain('>R<')
-    expect(svg).toContain('>F0.6<')
+    expect(svg).toContain('>F0,6<')
   })
 
   it('prints a landscape A4 page with legible part data', () => {

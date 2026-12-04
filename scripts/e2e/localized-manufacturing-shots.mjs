@@ -20,7 +20,10 @@ const list = languages.length ? languages : ['lv', 'ru', 'en', 'de', 'uk', 'lt',
 const only = new Set((process.env.SYMCAD_MFG_SHOTS ?? '').split(',').map((value) => value.trim()).filter(Boolean))
 const want = (name) => only.size === 0 || only.has(name)
 
-const SHOTS = ['overview', 'flow', 'parts', 'part3d', 'sides', 'doors', 'shelves', 'height', 'joinery', 'sim', 'gate', 'laser', 'nesting', 'settings', 'projects', 'edit', 'hardware', 'furniture3d', 'split', 'split3d', 'labels', 'qr', 'extended']
+const SHOTS = ['overview', 'flow', 'parts', 'part3d', 'sides', 'doors', 'shelves', 'height', 'joinery', 'sim', 'gate', 'laser', 'nesting', 'settings', 'projects', 'edit', 'hardware', 'furniture3d', 'split', 'split3d', 'labels', 'qr', 'extended',
+  'mfg-catalog', 'mfg-materials', 'mfg-fittings', 'mfg-part-ops', 'mfg-cutlayout', 'settings-updates',
+  'adv-overview', 'adv-exchange', 'adv-drawings', 'adv-kinematics', 'adv-fea', 'adv-standards', 'adv-fits', 'adv-ai',
+  'adv-config', 'adv-surface', 'adv-script', 'adv-history', 'adv-tnp']
 
 const setLanguage = (client, language) => client.evaluate(`(() => {
   const select = document.querySelector('.start-nav-language select')
@@ -132,6 +135,71 @@ const elementShot = async (client, language, name, selector) => {
   log(language, 'element shot', name, `${buffer.length} bytes`)
 }
 
+/** Save one screenshot under its own tutorial image key (adv-*, mfg-*, settings-*). */
+const writeImage = (language, key, buffer) => {
+  writeFileSync(join(dir, `loc-${language}-${key}.png`), buffer)
+  if (language === 'en') writeFileSync(join(dir, `${key}.png`), buffer)
+  log(language, 'shot', key, `${buffer.length} bytes`)
+}
+
+/** Capture the whole open dialog as the figure for `key`. */
+const dialogKeyShot = async (client, language, key) => {
+  if (!want(key)) return
+  const rect = await client.evaluate(`(() => {
+    const panel = document.querySelector('[role="dialog"] > div, [role="dialog"] > section')
+    if (!panel) return null
+    const box = panel.getBoundingClientRect()
+    return { x: Math.max(0, box.x - 6), y: Math.max(0, box.y - 6), width: Math.min(window.innerWidth, box.width + 12), height: Math.min(window.innerHeight, box.height + 12) }
+  })()`)
+  if (!rect) throw new Error('no dialog panel for ' + key)
+  const result = await client.send('Page.captureScreenshot', {
+    format: 'png', captureBeyondViewport: false, clip: { ...rect, scale: 1 },
+  })
+  writeImage(language, key, Buffer.from(result.data, 'base64'))
+}
+
+/** Capture one card/element as the figure for `key`. */
+const elementKeyShot = async (client, language, key, selector) => {
+  if (!want(key)) return
+  const rect = await client.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)})
+    if (!el) return null
+    el.scrollIntoView({ block: 'center' })
+    const box = el.getBoundingClientRect()
+    return { x: Math.max(0, box.x - 6), y: Math.max(0, box.y - 6), width: Math.min(window.innerWidth, box.width + 12), height: Math.min(window.innerHeight, box.height + 12) }
+  })()`)
+  if (!rect) throw new Error('no element for ' + key)
+  await sleep(450)
+  const result = await client.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, clip: { ...rect, scale: 1 } })
+  writeImage(language, key, Buffer.from(result.data, 'base64'))
+}
+
+/** Full-window capture under an arbitrary tutorial image key. */
+const windowKeyShot = async (client, language, key) => {
+  if (!want(key)) return
+  const result = await client.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+  writeImage(language, key, Buffer.from(result.data, 'base64'))
+}
+
+/** Crop to the 3D review card inside the project dialog. */
+const furnitureShot = async (client, language, name) => {
+  if (!want(name)) return
+  await client.evaluate(`document.querySelector('[data-furniture-inspect]')?.scrollIntoView({ block: 'center' })`)
+  await sleep(800)
+  const rect = await client.evaluate(`(() => {
+    const el = document.querySelector('[data-preview-canvas]')
+    if (!el) return null
+    const box = el.getBoundingClientRect()
+    return { x: Math.max(0, box.x - 4), y: Math.max(0, box.y - 4), width: Math.min(window.innerWidth, box.width + 8), height: Math.min(window.innerHeight, box.height + 8) }
+  })()`)
+  if (!rect) throw new Error('no furniture card for ' + name)
+  const result = await client.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, clip: { ...rect, scale: 1 } })
+  const buffer = Buffer.from(result.data, 'base64')
+  writeFileSync(join(dir, `loc-${language}-mfg-${name}.png`), buffer)
+  if (language === 'en') writeFileSync(join(dir, `mfg-${name}.png`), buffer)
+  log(language, 'furniture shot', name, `${buffer.length} bytes`)
+}
+
 /** Hide the dialog for one frame and photograph the 3D view behind it. */
 const hiddenShot = async (client, language, name) => {
   if (!want(name)) return
@@ -169,6 +237,13 @@ for (let index = 0; index < list.length; index += 1) {
     if (!(await setLanguage(client, language))) throw new Error('language select not found')
     await sleep(900)
     await enterWorkspace(client)
+    // Overview of where the advanced tools live: the Tools ribbon, before any
+    // dialog is open. Captured early so it is not a copy of the split 3D view.
+    await client.evaluate(`document.querySelector('[data-tab="tools"]')?.click()`)
+    await sleep(700)
+    await windowKeyShot(client, language, 'adv-overview')
+    await client.evaluate(`document.querySelector('[data-tab="tools"]')?.click()`)
+    await sleep(300)
     await openManufacturing(client)
 
     // Furniture chapters: the default cabinet side, then the mirrored parts.
@@ -272,8 +347,9 @@ for (let index = 0; index < list.length; index += 1) {
     // and photograph the printed label with its QR code.
     await openDialogTab(client, 'project')
     await scrollPane(client, 0)
+    await elementKeyShot(client, language, 'mfg-catalog', '[data-furniture-catalog]')
     await client.evaluate(`(() => {
-      const select = document.querySelector('[role="dialog"] [data-tab-pane="active"] select')
+      const select = document.querySelector('[role="dialog"] [data-project-kind]')
       if (!select) return false
       const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
       setter.call(select, 'kitchen')
@@ -283,14 +359,66 @@ for (let index = 0; index < list.length; index += 1) {
     await sleep(800)
     await click(client, '[data-project-create]')
     await sleep(2200)
+    // Show the finished piece in the 3D review, not only the option fields:
+    // this is the picture the chapter "Ready furniture projects" talks about.
+    await client.evaluate(`document.querySelector('[data-furniture-inspect]')?.scrollIntoView({ block: 'center' })`)
+    await sleep(900)
     await shot(client, language, 'projects')
+    await client.evaluate(`document.querySelector('[data-project-material]')?.scrollIntoView({ block: 'center' })`)
+    await sleep(600)
+    await dialogKeyShot(client, language, 'mfg-materials')
     await client.evaluate(`document.querySelector('[data-hardware-options]')?.scrollIntoView({ block: 'center' })`)
     await sleep(600)
     await shot(client, language, 'hardware')
+    // The branded fittings catalogue: keep exactly one neat shop fitting in the
+    // picture (a previous run may have left rows in the test profile). Delete
+    // them one by one so React commits each removal before the next click.
+    for (let guard = 0; guard < 12; guard += 1) {
+      const removed = await client.evaluate(`(() => {
+        const del = document.querySelector('[data-fitting-delete]')
+        if (!del) return false
+        del.click()
+        return true
+      })()`)
+      if (!removed) break
+      await sleep(250)
+    }
+    await client.evaluate(`(() => {
+      const name = document.querySelector('[data-fitting-name]')
+      const kind = document.querySelector('[data-fitting-kind]')
+      if (!name || !kind) return false
+      const inputSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      const selectSetter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+      selectSetter.call(kind, 'hingePlate')
+      kind.dispatchEvent(new Event('change', { bubbles: true }))
+      inputSetter.call(name, 'Blum CLIP 173H7100')
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+      document.querySelector('[data-fitting-save]')?.click()
+      return true
+    })()`)
+    await sleep(700)
+    await elementKeyShot(client, language, 'mfg-fittings', '[data-hardware-list]')
     await client.evaluate(`document.querySelector('[data-part-editor]')?.scrollIntoView({ block: 'start' })`)
     await sleep(600)
     await shot(client, language, 'edit')
-    await hiddenShot(client, language, 'furniture3d')
+    // The part editor after adding one shelf: add/remove controls and features.
+    await client.evaluate(`document.querySelector('[data-part-add-part]')?.click()`)
+    await sleep(800)
+    await elementKeyShot(client, language, 'mfg-part-ops', '[data-part-editor]')
+    await furnitureShot(client, language, 'furniture3d')
+    // Without a CNC the same piece becomes the free cut list and A4 layout.
+    await client.evaluate(`(() => {
+      const select = document.querySelector('[data-project-output]')
+      if (!select) return false
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+      setter.call(select, 'cutService')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    await sleep(500)
+    await click(client, '[data-project-create]')
+    await sleep(2600)
+    await elementKeyShot(client, language, 'mfg-cutlayout', '[data-cutlayout-preview]')
     await click(client, '[data-project-split]')
     await sleep(5200)
     await scrollPane(client, 0)
@@ -304,11 +432,35 @@ for (let index = 0; index < list.length; index += 1) {
 
     // Extended tools are their own dialog on the same Tools ribbon.
     await client.evaluate(`document.querySelector('[role="dialog"] header button')?.click()`)
-    await sleep(600)
+    await sleep(700)
     await client.evaluate(`document.querySelector('[data-command="advancedTools"]')?.click()`)
     await waitFor(async () => await client.evaluate(`!!document.querySelector('[role="dialog"]')`), 'advanced dialog', 30000)
     await sleep(1000)
     await shot(client, language, 'extended')
+
+    // One figure per Advanced tools tab, in the reader's language.
+    const ADV_TABS = ['exchange', 'drawings', 'kinematics', 'fea', 'standards', 'fits', 'ai', 'config', 'surface', 'script', 'history', 'tnp']
+    for (const tab of ADV_TABS) {
+      await client.evaluate(`document.querySelector('[role="dialog"] nav button[data-tab-key="${tab}"]')?.click()`)
+      await sleep(750)
+      await client.evaluate(`(() => { const pane = document.querySelector('[role="dialog"] [data-adv-pane]'); if (pane) pane.scrollTop = 0 })()`)
+      await sleep(250)
+      await dialogKeyShot(client, language, `adv-${tab}`)
+    }
+
+    // Settings → Updates chapter.
+    await client.evaluate(`document.querySelector('[role="dialog"] header button')?.click()`)
+    await sleep(600)
+    await client.evaluate(`document.querySelector('.avatar-button')?.click()`)
+    await waitFor(async () => await client.evaluate(`!!document.querySelector('[data-section]')`), 'settings dialog', 20000)
+    await sleep(700)
+    await client.evaluate(`document.querySelector('[data-section="updates"]')?.click()`)
+    await sleep(900)
+    // Run one real check so the chapter shows the answer instead of the idle
+    // panel (and proves that a rate-limited GitHub does not end in 403).
+    await client.evaluate(`document.querySelector('[data-update-check]')?.click()`)
+    await sleep(2500)
+    await dialogKeyShot(client, language, 'settings-updates')
 
     await client.evaluate('window.close()').catch(() => undefined)
     await sleep(400)

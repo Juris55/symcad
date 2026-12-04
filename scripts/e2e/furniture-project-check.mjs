@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launch, waitFor, log, outDir, exitChild, killApp } from './lib.mjs'
 
@@ -141,7 +141,7 @@ const main = async () => {
     // pieces without touching a saved piece.
     const seeded = await client.evaluate(`(() => {
       const stored = JSON.parse(localStorage.getItem('symcad.furnitureLibrary.v1') || '[]')
-      if (stored.length >= 18) return false
+      if (stored.length >= 19) return false
       document.querySelector('[data-library-samples]')?.click()
       return true
     })()`)
@@ -161,7 +161,7 @@ const main = async () => {
         names: kitchen.map((entry) => entry.name).join(' / '),
       }
     })()`)
-    record('Library ships a sample for every furniture category', samples.stored === 18 && samples.rows === 18 && samples.kinds === 17, `${samples.stored} samples · ${samples.kinds} kinds`)
+    record('Library ships a sample for every furniture category', samples.stored === 19 && samples.rows === 19 && samples.kinds === 17, `${samples.stored} samples · ${samples.kinds} kinds`)
     record('Kitchen samples use bar and L-profile handles', samples.bar && samples.profile, samples.names)
     const kindChanged = await client.evaluate(`(() => {
       const select = document.querySelector('[role="dialog"] [data-tab-pane="active"] [data-project-kind]')
@@ -194,6 +194,21 @@ const main = async () => {
     })()`)
     record('Every library row shows a drawing of the piece', look.drawings >= 18, `${look.drawings} drawings`)
     record('The created piece opens a 3D look', look.card && look.canvas && look.parts > 10, JSON.stringify(look))
+    const zoomTools = await client.evaluate(`(() => {
+      const inspect = document.querySelector('[data-furniture-inspect]')
+      return ['[data-preview-zoom-in]', '[data-preview-zoom-out]', '[data-preview-zoom-fit]']
+        .map((selector) => Boolean(inspect?.querySelector(selector)))
+    })()`)
+    record('The 3D look can zoom in, out and fit the piece', zoomTools.every(Boolean), zoomTools.join(','))
+    const legChips = await client.evaluate(`[...document.querySelectorAll('[data-preview-part]')].filter((b) => /^Kājas$/i.test((b.textContent || '').trim())).length`)
+    record('The 3D look carries the adjustable legs as their own part', legChips >= 1, `${legChips} legs`)
+    // The shop can send a picture of the piece to a customer without taking a
+    // screenshot of the whole window.
+    await client.evaluate(`document.querySelector('[data-preview-save]')?.click()`)
+    await sleep(1200)
+    const previewFile = readdirSync(exportDir).find((name) => /^SymCad-.*\.png$/i.test(name)) ?? ''
+    const previewSize = previewFile ? statSync(join(exportDir, previewFile)).size : 0
+    record('The 3D look saves a picture of the piece', previewSize > 2000, previewFile ? `${previewFile} · ${previewSize} bytes` : 'missing')
     const shelfClicked = await client.evaluate(`(() => {
       const chip = [...document.querySelectorAll('[data-preview-part]')].find((b) => /plaukt/i.test(b.textContent || ''))
       if (!chip) return false
@@ -216,16 +231,24 @@ const main = async () => {
       if (!inspect) return { ok: false }
       const toggle = inspect.querySelector('[data-preview-hidden]')
       const showFittings = inspect.querySelector('[data-preview-hardware]')
-      const before = inspect.querySelectorAll('[data-preview-part]').length
+      // A closed piece hides its hinge cups and runners in real life, so the
+      // switch starts off; turning it on must add them to the 3D look.
+      const chips = () => [...inspect.querySelectorAll('[data-preview-part]')].map((b) => b.textContent || '')
+      const before = chips().length
+      const text = chips().join(' | ')
+      const label = toggle?.closest('label')?.textContent || ''
+      const checkedBefore = Boolean(toggle?.checked)
       toggle?.click()
-      return { ok: true, before, toggle: Boolean(toggle), showFittings: Boolean(showFittings), text: [...inspect.querySelectorAll('[data-preview-part]')].map((b) => b.textContent || '').join(' | ') }
+      return { ok: true, before, toggle: Boolean(toggle), showFittings: Boolean(showFittings), text, label, checkedBefore }
     })()`)
     await sleep(700)
     const fittingAfter = await client.evaluate(`document.querySelector('[data-furniture-inspect]')?.querySelectorAll('[data-preview-part]').length || 0`)
+    const afterText = await client.evaluate(`[...document.querySelectorAll('[data-furniture-inspect] [data-preview-part]')].map((b) => b.textContent || '').join(' | ')`)
     record('The 3D look lists the fittings of the piece',
       fittingLook.ok && fittingLook.showFittings && /Furnitūra mēbelē/i.test(fittingLook.text), fittingLook.text)
-    record('Hidden fittings can be shown inside the piece',
-      fittingLook.toggle && fittingAfter > fittingLook.before, `${fittingLook.before} → ${fittingAfter} parts`)
+    record('Hidden joinery appears when the switch is on',
+      fittingLook.toggle && !fittingLook.checkedBefore && /Slēptā furnitūra/i.test(afterText) && fittingAfter > fittingLook.before,
+      `${fittingLook.before} → ${fittingAfter} parts with the switch on`)
     await client.evaluate(`document.querySelector('[data-preview-hidden]')?.click()`)
     await client.evaluate(`document.querySelector('[data-preview-open]')?.click()`)
     await sleep(500)
@@ -242,6 +265,14 @@ const main = async () => {
     const profileOptions = await client.evaluate(`[...document.querySelectorAll('[data-hardware-options] select')].map((select) => [...select.options].map((option) => option.value))`)
     record('Three routed handle profile models', ['l49', 'l53', 'c70'].every((value) => profileOptions.some((values) => values.includes(value))), profileOptions.map((values) => values.join('/')).join(' | '))
     record('Hardware list carries the profile model', /L 23 × 49\.3/.test(hardware.list), (hardware.list.match(/L 23[^\n]*/) || [''])[0])
+    record('Hardware list counts the adjustable legs and plinth corners',
+      /\bKājas\b/i.test(hardware.list) && /Cokola stūris/i.test(hardware.list),
+      (hardware.list.match(/Kājas[^\n]*|Cokola stūris[^\n]*/g) || []).join(' / '))
+    // A kitchen upper row hangs on a left and a right cabinet hanger; without
+    // them the shop cannot fix the wall units.
+    const hangerRows = (hardware.list.match(/Uzkare|hanger|навес|Schrankaufhänger|навіс|pakaba|riputus|ілгіш/gi) || []).length
+    record('Hardware list counts left and right cabinet hangers', hangerRows >= 2 && /48N0510\.03/.test(hardware.list) && /48N0510\.04/.test(hardware.list),
+      (hardware.list.match(/(Uzkare|hanger|навес)[^\n]*/gi) || []).join(' / '))
     const connectorOptions = await client.evaluate(`[...document.querySelectorAll('[data-hardware-options] select')].flatMap((select) => [...select.options].map((option) => option.value))`)
     record('Connector systems include dowel + Minifix, Genifix and Cabineo', ['dowelMinifix', 'genifix', 'cabineo'].every((value) => connectorOptions.includes(value)), connectorOptions.join('/'))
 
@@ -259,6 +290,25 @@ const main = async () => {
     await sleep(800)
     record('Part editor exposes a door', doorSelected.ok, doorSelected.value ?? JSON.stringify(doorSelected.options).slice(0, 120))
 
+    // The shop must be able to add or remove a shelf or a partition without
+    // rebuilding the whole piece from the options.
+    const countParts = () => client.evaluate(`document.querySelectorAll('[data-part-select] option').length`)
+    const beforeParts = await countParts()
+    await client.evaluate(`(() => {
+      const select = document.querySelector('[data-part-new-role]')
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+      if (select) { setter.call(select, 'shelf'); select.dispatchEvent(new Event('change', { bubbles: true })) }
+      document.querySelector('[data-part-add-part]')?.click()
+      return true
+    })()`)
+    await sleep(700)
+    const afterAdd = await countParts()
+    await client.evaluate(`document.querySelector('[data-part-remove-part]')?.click()`)
+    await sleep(600)
+    const afterRemove = await countParts()
+    record('A shelf can be added and removed from the project',
+      afterAdd > beforeParts && afterRemove < afterAdd, `${beforeParts} → ${afterAdd} → ${afterRemove} parts`)
+
     const selectPart = async (pattern) => client.evaluate(`(() => {
       const select = document.querySelector('[data-part-editor] select')
       if (!select) return null
@@ -270,6 +320,10 @@ const main = async () => {
       return option.textContent
     })()`)
     const featureList = async () => JSON.parse(await client.evaluate(`document.querySelector('[data-part-editor]')?.dataset.featureList || '[]'`))
+    // Adding and removing a part moved the selection to the new part; go back
+    // to the base door before reading the routed handle profile.
+    await selectPart('/durti|door|двер|tür|durel|uks|есік/i')
+    await sleep(500)
     const doorRebates = (await featureList()).filter((feature) => feature.kind === 'groove' && Math.abs(feature.depth - 1.7) < 0.01)
     record('Handle profile milled into the base door top edge', doorRebates.length >= 5 && doorRebates.every((feature) => feature.y < 23), `${doorRebates.length} grooves`)
     // The rail sits in the reveal; the side panels themselves stay plain.
@@ -305,6 +359,127 @@ const main = async () => {
     })()`)
     await sleep(500)
     record('ABS edge position and thickness editable', edgeSet, '')
+
+    // ── The shop edits single parts, holes, millings and hardware ───────────
+    const readPartEditor = async () => client.evaluate(`(() => {
+      const card = document.querySelector('[data-part-editor]')
+      const [x, y, z] = (card?.dataset.partAssembly || '0,0,0').split(',').map(Number)
+      return { role: card?.dataset.partRole || '', x, y, z, code: card?.dataset.partSelected || '' }
+    })()`)
+    const setControl = (selector, value) => client.evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)})
+      if (!element) return false
+      const proto = element.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value').set
+      setter.call(element, ${JSON.stringify(String(value))})
+      element.dispatchEvent(new Event('input', { bubbles: true }))
+      element.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    const featureCount = async () => (await featureList()).length
+    const addFeatureOfKind = async (kind) => {
+      const set = await setControl('[data-feature-kind]', kind)
+      await client.evaluate(`document.querySelector('[data-part-add]')?.click()`)
+      await sleep(500)
+      return set
+    }
+    const removeLastFeature = async () => {
+      const clicked = await client.evaluate(`(() => {
+        const buttons = [...document.querySelectorAll('[data-part-remove-feature]')]
+        if (!buttons.length) return false
+        buttons[buttons.length - 1].click()
+        return true
+      })()`)
+      await sleep(500)
+      return clicked
+    }
+
+    const quickButtons = await client.evaluate(`[...document.querySelectorAll('[data-part-quick-add]')].map((button) => button.dataset.partQuickAdd)`)
+    record('Quick hardware buttons for the standard fittings',
+      ['hingeCup', 'hingePlate', 'drawerSlide', 'handleHole', 'shelfPinRow', 'connector'].every((kind) => quickButtons.includes(kind)),
+      quickButtons.join(','))
+
+    // A shelf at a typed height and count, not just the automatic placement.
+    const beforeCustomShelf = await countParts()
+    const shelfRoleSet = await setControl('[data-part-new-role]', 'shelf')
+    const shelfHeightSet = await setControl('[data-part-new-position]', '320')
+    const shelfCountSet = await setControl('[data-part-shelf-count]', '2')
+    await client.evaluate(`document.querySelector('[data-part-add-part]')?.click()`)
+    await sleep(900)
+    const afterCustomShelf = await countParts()
+    const customShelf = await readPartEditor()
+    record('A shelf is inserted at the typed height and count',
+      shelfRoleSet && shelfHeightSet && shelfCountSet && afterCustomShelf >= beforeCustomShelf + 2
+        && customShelf.role === 'shelf' && Math.abs(customShelf.y - 320) < 1,
+      `${beforeCustomShelf} → ${afterCustomShelf} parts · ${customShelf.role} @ Y ${customShelf.y}`)
+
+    // A partition at a typed X; it splits the shelves it crosses and can be
+    // taken out again without losing the rest of the piece.
+    const beforeDivider = await countParts()
+    const dividerRoleSet = await setControl('[data-part-new-role]', 'divider')
+    const dividerXSet = await setControl('[data-part-new-position]', '640')
+    await client.evaluate(`document.querySelector('[data-part-add-part]')?.click()`)
+    await sleep(900)
+    const afterDivider = await countParts()
+    const divider = await readPartEditor()
+    record('A partition is inserted at the typed X',
+      dividerRoleSet && dividerXSet && afterDivider > beforeDivider
+        && divider.role === 'divider' && Math.abs(divider.x - 640) < 2,
+      `${beforeDivider} → ${afterDivider} parts · ${divider.role} @ X ${divider.x}`)
+    await client.evaluate(`document.querySelector('[data-part-remove-part]')?.click()`)
+    await sleep(700)
+    const afterDividerRemove = await countParts()
+    record('The inserted partition can be removed again',
+      afterDividerRemove < afterDivider, `${afterDivider} → ${afterDividerRemove} parts`)
+
+    // Every feature row keeps its own remove button: a drilled hole…
+    await selectPart('/durti|door|двер|tür|durel|uks|есік/i')
+    await sleep(500)
+    const beforeHole = await featureCount()
+    const holeSet = await addFeatureOfKind('dowel')
+    const afterHole = await featureCount()
+    const holeRemoved = await removeLastFeature()
+    const afterHoleRemove = await featureCount()
+    record('A hole feature can be added and removed',
+      holeSet && afterHole === beforeHole + 1 && afterHole && holeRemoved && afterHoleRemove === beforeHole,
+      `${beforeHole} → ${afterHole} → ${afterHoleRemove} features`)
+
+    // …a milled groove…
+    const beforeMilling = await featureCount()
+    const millingSet = await addFeatureOfKind('groove')
+    const afterMilling = await featureCount()
+    const millingRemoved = await removeLastFeature()
+    const afterMillingRemove = await featureCount()
+    record('A milling/groove feature can be added and removed',
+      millingSet && afterMilling === beforeMilling + 1 && millingRemoved && afterMillingRemove === beforeMilling,
+      `${beforeMilling} → ${afterMilling} → ${afterMillingRemove} features`)
+
+    // …and a hardware feature (a hinge cup).
+    const beforeHardware = await featureCount()
+    const hardwareSet = await addFeatureOfKind('hingeCup')
+    const afterHardware = await featureCount()
+    const hardwareRemoved = await removeLastFeature()
+    const afterHardwareRemove = await featureCount()
+    record('A hardware (hinge) feature can be added and removed',
+      hardwareSet && afterHardware === beforeHardware + 1 && hardwareRemoved && afterHardwareRemove === beforeHardware,
+      `${beforeHardware} → ${afterHardware} → ${afterHardwareRemove} features`)
+
+    // Quick-added hardware by kind, then a single "remove all of this kind".
+    const quickCupAdded = await client.evaluate(`(() => {
+      const button = document.querySelector('[data-part-quick-add="hingeCup"]')
+      button?.click()
+      return Boolean(button)
+    })()`)
+    await sleep(600)
+    const cupsAfterQuick = (await featureList()).filter((feature) => feature.kind === 'hingeCup').length
+    const kindPicked = await setControl('[data-feature-kind]', 'hingeCup')
+    await client.evaluate(`document.querySelector('[data-part-remove-kind]')?.click()`)
+    await sleep(600)
+    const cupsAfterClear = (await featureList()).filter((feature) => feature.kind === 'hingeCup').length
+    record('Quick-added hardware can be cleared by kind',
+      quickCupAdded && kindPicked && cupsAfterQuick >= 1 && cupsAfterClear === 0,
+      `${cupsAfterQuick} hinge cups → ${cupsAfterClear}`)
+
     const switchedProfile = await client.evaluate(`(() => {
       const select = [...document.querySelectorAll('[data-hardware-options] select')].find((entry) => [...entry.options].some((option) => option.value === 'c70'))
       if (!select) return false
@@ -592,6 +767,39 @@ const main = async () => {
     record('The whole job is walked on a 2800 × 2070 sheet',
       sheetWalk.svg && sheetWalk.pieces > 5 && sheetWalk.steps > 20 && sheetHead >= 1,
       `${sheetWalk.steps} steps · ${sheetHead} heads · ${sheetWalk.summary}`)
+
+    // The edge setups are the second pass: the same panels turned on edge.
+    await client.evaluate(`document.querySelector('[data-sheet-sim-pass="edge"]')?.click()`)
+    await sleep(900)
+    const edgePass = await client.evaluate(`(() => {
+      const range = document.querySelector('[data-sheet-sim-step]')
+      const button = document.querySelector('[data-sheet-sim-pass="edge"]')
+      return {
+        // The active pass is read from its own state, not from a colour: the
+        // buttons follow the theme, so a painted accent is no longer a marker.
+        active: button?.getAttribute('data-sheet-sim-pass-active') === 'true',
+        steps: range ? Number(range.max) + 1 : 0,
+        summary: document.querySelector('[data-sheet-sim-passes]')?.innerText || '',
+      }
+    })()`)
+    await client.evaluate(`(() => {
+      const range = document.querySelector('[data-sheet-sim-step]')
+      if (!range) return false
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      setter.call(range, range.max)
+      range.dispatchEvent(new Event('input', { bubbles: true }))
+      range.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    await sleep(800)
+    const edgeStrip = await client.evaluate(`(() => ({
+      strip: document.querySelectorAll('[data-sheet-sim-view] [data-sheetsim-edge]').length,
+      head: document.querySelectorAll('[data-sheet-sim-view] [data-sheetsim-edge-head]').length,
+    }))()`)
+    record('The edge setups are a second pass with their own strip',
+      edgePass.active && edgePass.steps > 1 && edgeStrip.strip === 1 && edgeStrip.head >= 1
+        && /Malas|Edges|Кромки/i.test(edgePass.summary),
+      `${edgePass.steps} edge steps · ${edgeStrip.head} edge heads · ${edgePass.summary}`)
     await client.evaluate(`document.querySelector('[data-own-attach="${ownStored.id}"]')?.click()`)
     await sleep(900)
     const ownOrdered = await client.evaluate(`(() => ({
@@ -628,7 +836,7 @@ const main = async () => {
     await client.evaluate(`document.querySelector('[data-library-samples]')?.click()`)
     await sleep(900)
     const restored = await client.evaluate(`document.querySelectorAll('[data-project-library] [data-library-open]').length`)
-    record('Add-samples button restores the whole starter library', restored === samples.stored, `${restored} rows`)
+    record('Add-samples button restores the whole starter library', restored >= 19, `${restored} rows`)
 
     // A bar handle is ordered by family and then by length, and the bill has to
     // name the family the shop picked with the centres of that length.
@@ -665,6 +873,22 @@ const main = async () => {
         && /Boros/.test(handleBill) && /C 192 · L 234 mm/.test(handleBill),
       `${handleModels.models} models · ${handleLengths.options.join(' / ')} · ${(handleBill.match(/Boros[^\n]*/) || [''])[0]}`)
 
+    // Drawers pull horizontally on a line a set distance below the front top,
+    // and the library must offer families outside the old 158–222 mm range.
+    const drawerDrop = await client.evaluate(`(() => {
+      const input = document.querySelector('[data-drawer-handle-drop]')
+      return input ? { ok: true, value: input.value } : { ok: false, value: '' }
+    })()`)
+    record('Drawer pulls have a top-distance setting', drawerDrop.ok && Number(drawerDrop.value) === 40, String(drawerDrop.value))
+    const drawerFamilies = await client.evaluate(`(() => {
+      const select = document.querySelector('[data-handle-model]')
+      return select ? [...select.options].map((option) => option.value) : []
+    })()`)
+    record('Short and long handle families are offered',
+      ['hafele-como', 'hafele-cora', 'gtv-vega', 'gtv-nova', 'hafele-atrio', 'hafele-linio', 'gtv-largo', 'gtv-tess']
+        .every((id) => drawerFamilies.includes(id)),
+      drawerFamilies.slice(-8).join(', '))
+
     // A knob has no length, so the model and its diameter have to carry the row.
     const knobPicked = await client.evaluate(`(() => {
       const type = [...document.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.value === 'recessed'))
@@ -688,6 +912,209 @@ const main = async () => {
     record('A knob is bought by model with its diameter',
       knobPicked.ok && knobModels.models >= 4 && /GTV/.test(knobBill) && /Ø30 × 29/.test(knobBill),
       `${knobModels.models} knobs · ${knobModels.text} · ${(knobBill.match(/GTV[^\n]*/) || [''])[0]}`)
+
+    // A four-door wardrobe is the case the shop complained about: the middle
+    // doors need a real partition behind them, and the rail must not run
+    // through that partition.
+    await client.evaluate(`(() => {
+      const select = document.querySelector('[data-catalog-section]')
+      if (!select) return false
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+      setter.call(select, 'wardrobes')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      return true
+    })()`)
+    await sleep(700)
+    await client.evaluate(`document.querySelector('[data-catalog-open-row="four-door-wardrobe"]')?.click()`)
+    await sleep(3200)
+    await client.evaluate(`document.querySelector('[data-preview-open]')?.click()`)
+    await sleep(700)
+    const partitions = await client.evaluate(`(() => ({
+      dividers: [...document.querySelectorAll('[data-preview-part]')].filter((b) => /Starpsiena/i.test(b.textContent || '')).length,
+      rails: [...document.querySelectorAll('[data-preview-part]')].filter((b) => /štanga/i.test(b.textContent || '')).length,
+    }))()`)
+    record('Four-door wardrobe has a partition behind the middle doors and a rail in each bay',
+      partitions.dividers >= 1 && partitions.rails >= 2, JSON.stringify(partitions))
+
+    // The rail height and depth are the shop's own numbers now, and the real
+    // GTV F466 holder is ordered with three Ø3 × 8 mm CNC pilot holes per end.
+    await client.evaluate(`document.querySelector('[data-catalog-open-row="wardrobe-oak"]')?.click()`)
+    await sleep(2200)
+    const railSet = await client.evaluate(`(() => {
+      const set = (selector, value) => {
+        const input = document.querySelector(selector)
+        if (!input) return false
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        setter.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        return true
+      }
+      return set('[data-rail-height]', '1000') && set('[data-rail-depth]', '200')
+    })()`)
+    await sleep(900)
+    await client.evaluate(`document.querySelector('[data-project-create]')?.click()`)
+    await sleep(2000)
+    const railOrder = await client.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('[data-hardware-list] tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.innerText.trim()))
+      const holder = rows.find((cells) => cells.some((cell) => /F466/.test(cell))) || []
+      return {
+        hint: Boolean(document.querySelector('[data-rail-hint]')),
+        line: holder.join(' | '),
+        quantity: holder.length ? holder[holder.length - 1] : '',
+      }
+    })()`)
+    // A 1200 mm wardrobe is split by its middle side, so two rods hang and
+    // each rod takes two F466 flanges.
+    record('The rail height and depth are adjustable and the GTV F466 is ordered',
+      railSet && railOrder.hint && /GTV/.test(railOrder.line) && /F466/.test(railOrder.line) && railOrder.quantity === '4',
+      railOrder.line)
+
+    // Every hardware row shows what the model looks like: the shop's own photo
+    // when it has one, the drawing of the fitting type otherwise.
+    const pictures = await client.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('[data-hardware-list] tbody tr')]
+      const cells = rows.map((row) => row.querySelector('[data-hardware-picture]'))
+      return {
+        rows: rows.length,
+        pictures: cells.filter(Boolean).length,
+        drawn: cells.filter((cell) => cell && cell.querySelector('svg, img')).length,
+      }
+    })()`)
+    record('Each hardware row carries a picture of its model',
+      pictures.rows > 3 && pictures.pictures === pictures.rows && pictures.drawn === pictures.rows,
+      `${pictures.drawn}/${pictures.rows} drawn`)
+    const railPilots = JSON.parse(await client.evaluate(`document.querySelector('[data-part-editor]')?.dataset.featureList || '[]'`))
+      .filter((feature) => feature.kind === 'railHolderHole')
+    const mean = (values) => values.reduce((sum, value) => sum + Number(value), 0) / Math.max(1, values.length)
+    record('The CNC drills three Ø3 × 8 mm holder pilot holes at the requested rail height and depth',
+      railPilots.length === 3
+        && railPilots.every((feature) => Number(feature.diameter) === 3 && Number(feature.depth) === 8)
+        // 2200 mm tall unit on an 80 mm plinth: the panel y counts down from its
+        // top edge, so a 1000 mm rail centre sits 2120 - 1000 mm down.
+        && Math.abs(mean(railPilots.map((feature) => feature.y)) - (2200 - 80 - 1000)) < 1
+        && Math.abs(mean(railPilots.map((feature) => feature.x)) - 200) < 1,
+      `${railPilots.length} holes · ${railPilots.map((feature) => `x${feature.x}/y${feature.y}`).join(' ')}`)
+
+    // A second rod under the first one, and the bay it hangs in. The bill then
+    // orders twice the tubes and twice the flanges.
+    await client.evaluate(`document.querySelector('[data-catalog-open-row="wardrobe-oak"]')?.click()`)
+    await sleep(2200)
+    const railRows = await client.evaluate(`(() => {
+      const select = document.querySelector('[data-rail-rows]')
+      if (!select) return { ok: false }
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+      setter.call(select, '2')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      return { ok: true }
+    })()`)
+    await sleep(900)
+    const railBays = await client.evaluate(`(() => ({
+      bays: document.querySelectorAll('[data-rail-bay]:not([data-rail-bay="all"])').length,
+      second: Boolean(document.querySelector('[data-rail-second-height]')),
+    }))()`)
+    await client.evaluate(`document.querySelector('[data-project-create]')?.click()`)
+    await sleep(2000)
+    const twoRowBill = await client.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('[data-hardware-list] tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.innerText.trim()))
+      const holder = rows.find((cells) => cells.some((cell) => /F466/.test(cell))) || []
+      return { line: holder.join(' | '), quantity: holder.length ? holder[holder.length - 1] : '' }
+    })()`)
+    record('A second rod row hangs in each bay of a split wardrobe',
+      railRows.ok && railBays.bays === 2 && railBays.second && twoRowBill.quantity === '8',
+      `${railBays.bays} bays · ${twoRowBill.line}`)
+
+    // Open a catalogue model through its own section, then build it, so the
+    // check exercises the same path a shop uses in the 202-model catalogue.
+    const openCatalogModel = async (section, id) => {
+      await client.evaluate(`(() => {
+        const select = document.querySelector('[data-catalog-section]')
+        if (!select) return false
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+        setter.call(select, ${JSON.stringify(section)})
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        return true
+      })()`)
+      await sleep(700)
+      const opened = await client.evaluate(`(() => {
+        const button = document.querySelector('[data-catalog-open-row="${id}"]')
+        if (!button) return false
+        button.click()
+        return true
+      })()`)
+      await sleep(1300)
+      const created = await client.evaluate(`(() => {
+        const button = document.querySelector('[data-project-create]')
+        if (!button) return false
+        button.click()
+        return true
+      })()`)
+      await sleep(2200)
+      return opened && created
+    }
+
+    // The dimension panel is opt-in, so a check that reads its sections opens
+    // it first; the toggle is the same button a machinist clicks.
+    const showDimensionPanel = async () => {
+      await client.evaluate(`(() => {
+        const button = document.querySelector('[data-preview-dimensions]')
+        if (!button) return false
+        if (button.getAttribute('data-preview-dimensions-active') !== 'true') button.click()
+        return true
+      })()`)
+      await sleep(700)
+    }
+
+    // Drawer pulls: the 1400 mm chest has four full-width drawers, and every
+    // pull must be horizontal and centred on its own front.
+    const chestOpened = await openCatalogModel('bedroom', 'dresser')
+    await showDimensionPanel()
+    const chestHandles = await client.evaluate(`(() => {
+      const section = document.querySelector('[data-dimension-section="handles"]')
+      if (!section) return { ok: false }
+      const first = section.querySelector('[data-handle-orientation]')
+      return {
+        ok: true,
+        count: Number(section.getAttribute('data-handle-count')),
+        drawers: Number(section.getAttribute('data-handle-drawers')),
+        vertical: Number(section.getAttribute('data-handle-vertical')),
+        orientation: first?.getAttribute('data-handle-orientation') || '',
+        isDrawer: first?.getAttribute('data-handle-drawer') || '',
+      }
+    })()`)
+    record('Every drawer of the chest pulls horizontally and centred',
+      chestOpened && chestHandles.ok && chestHandles.count === 4 && chestHandles.drawers === 4
+        && chestHandles.vertical === 0 && chestHandles.orientation === 'horizontal'
+        && chestHandles.isDrawer === 'true',
+      JSON.stringify(chestHandles))
+
+    // A sliding cabinet runs its leaves inside the carcass on grooved guides:
+    // no hinge cups, a vertical recessed pull on every leaf, and the 3 m Häfele
+    // guide on the bill. No rail or fixator block may show on the closed front.
+    const slidingOpened = await openCatalogModel('wardrobes', 'sliding-door-cabinet')
+    await showDimensionPanel()
+    const slidingLook = await client.evaluate(`(() => {
+      const handles = document.querySelector('[data-dimension-section="handles"]')
+      const hinges = document.querySelector('[data-dimension-section="hinges"]')
+      const bill = document.querySelector('[data-hardware-list]')?.innerText || ''
+      const note = document.querySelector('[data-sliding-handle-note]')?.innerText || ''
+      const chips = [...document.querySelectorAll('[data-furniture-inspect] [data-preview-part]')]
+        .map((chip) => chip.textContent || '')
+      return {
+        count: Number(handles?.getAttribute('data-handle-count')),
+        vertical: Number(handles?.getAttribute('data-handle-vertical')),
+        orientation: handles?.querySelector('[data-handle-orientation]')?.getAttribute('data-handle-orientation') || '',
+        hinges: Number((hinges?.innerText || '').match(/\\((\\d+)\\)/)?.[1] ?? -1),
+        guide: /404\\.14\\.31x/.test(bill),
+        note,
+        rails: chips.filter((text) => /Bīdāmo durvju (vadotne|augšējais|apakšējais)/.test(text)).length,
+      }
+    })()`)
+    record('Sliding leaves carry vertical recessed pulls and no hinge cups',
+      slidingOpened && slidingLook.count >= 2 && slidingLook.vertical === slidingLook.count
+        && slidingLook.orientation === 'vertical' && slidingLook.hinges === 0
+        && slidingLook.guide && slidingLook.note.length > 10 && slidingLook.rails === 0,
+      JSON.stringify(slidingLook))
 
     record('Export directory is not empty', existsSync(exportDir) && readdirSync(exportDir).length >= 2, readdirSync(exportDir).join(', '))
   } finally {

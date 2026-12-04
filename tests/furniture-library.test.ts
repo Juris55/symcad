@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FURNITURE_LIBRARY_KEY, loadFurnitureLibrary, removeFurnitureFromLibrary, saveFurnitureToLibrary,
-  type LibraryStorage,
+  FURNITURE_LIBRARY_KEY, loadFurnitureLibrary, refreshStaleSamples, removeFurnitureFromLibrary,
+  saveFurnitureToLibrary, type LibraryStorage,
 } from '../src/renderer/features/manufacturing/furnitureLibrary'
 import { buildFurnitureProject, FURNITURE_PROJECTS, type FurnitureProject } from '../src/renderer/features/manufacturing/furnitureProjects'
 
@@ -62,6 +62,104 @@ describe('finished furniture library', () => {
     expect(list[0].kind).toBe('chest')
     store.setItem(FURNITURE_LIBRARY_KEY, '{not json')
     expect(loadFurnitureLibrary(store)).toEqual([])
+  })
+})
+
+describe('a saved sliding piece', () => {
+  const slidingLeaves = (project: FurnitureProject) => project.parts
+    .filter((part) => ['doorLeft', 'doorRight', 'upperDoorLeft', 'upperDoorRight'].includes(part.role))
+
+  it('is rebuilt from its own options when it was saved with old leaves', () => {
+    const store = memory()
+    const project = buildFurnitureProject('cabinet', {
+      doorStyle: 'sliding', doorCount: 2, width: 1200, height: 750, depth: 478,
+    })
+    const saved = saveFurnitureToLibrary(project, 'Skapis 1200 — bīdāmās durvis', store)
+    const id = saved[0].id
+    // A piece from a build that hung its leaves on hinges and never milled a
+    // guide groove: exactly what the library kept and no drawing change repaired.
+    const stale = saved.map((entry) => ({
+      ...entry,
+      parts: entry.parts.map((part) => ({ ...part, features: part.features.filter((feature) => feature.kind !== 'pocket') })),
+    }))
+    store.setItem(FURNITURE_LIBRARY_KEY, JSON.stringify(stale))
+
+    const repaired = refreshStaleSamples(store)
+    expect(repaired).toHaveLength(1)
+    expect(repaired[0].id).toBe(id)
+    expect(repaired[0].name).toBe('Skapis 1200 — bīdāmās durvis')
+    const leaves = slidingLeaves(repaired[0])
+    expect(leaves.length).toBeGreaterThanOrEqual(2)
+    for (const leaf of leaves) {
+      expect(leaf.features.some((feature) => feature.kind === 'hingeCup')).toBe(false)
+      const pull = leaf.features.find((feature) => feature.kind === 'pocket')
+      expect(pull, leaf.code).toBeTruthy()
+      expect(pull!.width!).toBeGreaterThan(pull!.length!)
+    }
+    const top = repaired[0].parts.find((part) => part.role === 'top')!
+    expect(top.features.filter((feature) => feature.kind === 'pocket' && feature.width === 12 && feature.depth === 10)).toHaveLength(2)
+    // The repair is written back once, so the shop does not pay for it again.
+    expect(loadFurnitureLibrary(store)[0].parts.some((part) => part.role === 'doorLeft')).toBe(true)
+    expect(refreshStaleSamples(store)[0].savedAt).toBe(repaired[0].savedAt)
+  })
+
+  it('is rebuilt when its leaves were saved with the old face frame', () => {
+    const store = memory()
+    const project = buildFurnitureProject('cabinet', {
+      doorStyle: 'sliding', doorCount: 2, width: 1200, height: 750, depth: 478,
+    })
+    const saved = saveFurnitureToLibrary(project, 'Skapis 1200 — bīdāmās durvis', store)
+    // The leaves themselves are current, but the piece was saved by a builder
+    // that still fixed four boards in front of them.
+    const framed = saved.map((entry) => ({
+      ...entry,
+      parts: [
+        ...entry.parts,
+        {
+          ...entry.parts[0],
+          code: 'FRAME-1',
+          nameKey: 'ui.part_door_frame',
+          role: 'doorFrame' as const,
+        },
+      ],
+    }))
+    store.setItem(FURNITURE_LIBRARY_KEY, JSON.stringify(framed))
+
+    const repaired = refreshStaleSamples(store)
+    expect(repaired[0].parts.filter((part) => part.role === 'doorFrame')).toHaveLength(0)
+    expect(refreshStaleSamples(store)[0].parts).toEqual(repaired[0].parts)
+  })
+
+  it('is rebuilt when a stored middle leaf was still named by its track', () => {
+    const store = memory()
+    const project = buildFurnitureProject('cabinet', {
+      doorStyle: 'sliding', doorCount: 4, width: 2400, height: 2000, depth: 600,
+    })
+    const saved = saveFurnitureToLibrary(project, 'Skapis 2400 — bīdāmās durvis', store)
+    // Everything else is current; only the middle leaf still carries the left
+    // leaf's name, exactly as a piece stored before the row was named by place.
+    const misnamed = saved.map((entry) => ({
+      ...entry,
+      parts: entry.parts.map((part) => (part.nameKey === 'ui.part_door_middle'
+        ? { ...part, nameKey: 'ui.part_door_left' }
+        : part)),
+    }))
+    store.setItem(FURNITURE_LIBRARY_KEY, JSON.stringify(misnamed))
+
+    const repaired = refreshStaleSamples(store)
+    expect(slidingLeaves(repaired[0]).map((leaf) => leaf.nameKey)).toEqual([
+      'ui.part_door_left', 'ui.part_door_middle', 'ui.part_door_right',
+    ])
+    // Written back once: the next load has nothing to repair.
+    expect(refreshStaleSamples(store)[0].parts).toEqual(repaired[0].parts)
+  })
+
+  it('leaves a hinged piece untouched', () => {
+    const store = memory()
+    saveFurnitureToLibrary(buildFurnitureProject('cabinet', { doorCount: 2 }), 'Skapis 800', store)
+    const before = loadFurnitureLibrary(store)
+    const after = refreshStaleSamples(store)
+    expect(after[0].parts).toEqual(before[0].parts)
   })
 })
 

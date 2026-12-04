@@ -1,6 +1,6 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connect } from './cdp.mjs'
@@ -47,6 +47,18 @@ export async function launch(port, tag) {
   // second launch would only focus that window and no CDP target would appear.
   const profile = join(outDir, `profile-${tag}`)
   mkdirSync(profile, { recursive: true })
+  // A profile reused by an earlier run can keep an `instance.pid` whose number
+  // has since been reused by another process. The app then believes a copy is
+  // already running and focuses it instead of opening a window, so no CDP
+  // target appears. The lock is per profile, not per process.
+  try { rmSync(join(profile, 'instance.pid'), { force: true }) } catch { /* ignore */ }
+  // A previous failed start leaves `single` in gpu-mode.txt. On the next run
+  // the app disables the GPU before it has a window and exits (0x80000003), so
+  // every reused test profile would fail forever. Start each test from the
+  // normal mode and let the app fall back on its own if the GPU is unavailable.
+  for (const name of ['gpu-mode.txt', 'safe-mode.flag']) {
+    try { rmSync(join(profile, name), { force: true }) } catch { /* ignore */ }
+  }
   appEnv.SYMCAD_PROFILE_DIR = profile
   // Never let the "new build available" modal interrupt an automated run.
   appEnv.SYMCAD_NO_RESTART_PROMPT = '1'

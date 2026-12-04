@@ -1,6 +1,6 @@
 import type { FurnitureLibraryEntry } from './furnitureLibrary'
 import type { FurnitureProject, ProjectPart } from './furnitureProjects'
-import { railOf } from './furnitureProjects'
+import { railSpecs } from './furnitureProjects'
 import { hardwareBoxes, profileRailBoxes } from './furnitureProjectGeometry'
 import { materialColor } from './materials'
 
@@ -19,7 +19,8 @@ import { materialColor } from './materials'
 export type PreviewGroup = 'carcass' | 'front' | 'worktop' | 'plinth' | 'metal'
 
 export function partGroup(role: string): PreviewGroup {
-  if (role === 'doorLeft' || role === 'doorRight' || role === 'upperDoorLeft' || role === 'upperDoorRight' || role === 'drawerFront') return 'front'
+  if (role === 'doorLeft' || role === 'doorRight' || role === 'upperDoorLeft' || role === 'upperDoorRight'
+    || role === 'drawerFront' || role === 'doorFrame') return 'front'
   if (role === 'worktop' || role === 'seat' || role === 'backrest' || role === 'lid' || role === 'slat'
     || role === 'headboard' || role === 'footboard' || role === 'bedRail' || role === 'boxFront' || role === 'boxBack') return 'worktop'
   if (role === 'plinth') return 'plinth'
@@ -45,12 +46,17 @@ export function shadeColor(hex: string, amount: number): string {
   return `#${blended.map((channel) => Math.min(255, Math.max(0, channel)).toString(16).padStart(2, '0')).join('')}`
 }
 
+/** Black plastic: the adjustable kitchen leg and the plinth corner clip. */
+export const PLASTIC_COLOR = '#23272e'
+
 /**
  * The colour a machined part shows in 3D and in the isometric drawing: its own
  * material, with the front and plinth a step away from the carcass so the panel
  * joints stay readable even when every part is the same white chipboard.
  */
 export function bodyColor(role: string, material: string): string {
+  // A bought plastic fitting keeps the maker's black, whatever the panels are.
+  if (material === 'plastic') return PLASTIC_COLOR
   const base = materialColor(material, GROUP_COLORS.carcass)
   const group = partGroup(role)
   if (group === 'front') return shadeColor(base, 0.08)
@@ -94,10 +100,16 @@ export interface PreviewBox {
   shape?: 'rect' | 'round'
   /** A fitting inside the piece: drawn on top, so the drawing shows it. */
   hidden?: boolean
+  /** A surface pull: always drawn over the front it is screwed to. */
+  front?: boolean
 }
 
 /** Amber for the fittings a shopper cannot see from outside the piece. */
 export const HIDDEN_HARDWARE_COLOR = '#c2833a'
+
+/** A milled handle pocket: the shadow inside the leaf, not a metal pull. */
+const RECESS_COLOR = '#5d6470'
+
 
 export function previewBoxes(project: FurnitureProject): PreviewBox[] {
   const boxes: PreviewBox[] = project.parts.map((part) => ({
@@ -105,18 +117,17 @@ export function previewBoxes(project: FurnitureProject): PreviewBox[] {
     role: part.role,
     group: partGroup(part.role),
     color: partColor(part),
-    position: [...part.assembly.position] as [number, number, number],
+    position: [part.assembly.position[0], part.assembly.position[1], part.assembly.position[2]] as [number, number, number],
     size: [...part.assembly.size] as [number, number, number],
     shape: part.shape ?? 'rect',
   }))
-  const rail = railOf(project)
-  if (rail) {
+  railSpecs(project).forEach((rail, index) => {
     boxes.push({
-      key: 'rail', role: 'rail', group: 'metal', color: GROUP_COLORS.metal,
+      key: index === 0 ? 'rail' : `rail-${index}`, role: 'rail', group: 'metal', color: GROUP_COLORS.metal,
       position: [rail.position[0], rail.position[1] - rail.diameter / 2, rail.position[2] - rail.diameter / 2],
       size: [rail.length, rail.diameter, rail.diameter],
     })
-  }
+  })
   // The routed L profile is one rail above the base fronts and one below the
   // wall doors; the 3D body and this drawing share its placement.
   for (const strip of profileRailBoxes(project)) {
@@ -128,11 +139,20 @@ export function previewBoxes(project: FurnitureProject): PreviewBox[] {
   // Handles, feet and every screw that holds the piece together: the catalogue
   // and the library show the fittings in the drawing, open and hidden alike.
   for (const fitting of hardwareBoxes(project)) {
+    const plastic = fitting.nameKey === 'ui.hw_legs'
+    // A milled pull is a shadow in the door, not a metal bar on it: drawn in
+    // the metal colour it read as an applied handle floating beside its leaf.
+    const recessed = fitting.key.endsWith('-recess')
     boxes.push({
       key: `fitting:${fitting.key}`, role: fitting.role, group: 'metal',
-      color: fitting.role === 'hardwareHidden' ? HIDDEN_HARDWARE_COLOR : GROUP_COLORS.metal,
-      position: fitting.position, size: fitting.size,
+      color: fitting.role === 'hardwareHidden'
+        ? HIDDEN_HARDWARE_COLOR
+        : recessed ? RECESS_COLOR : plastic ? PLASTIC_COLOR : GROUP_COLORS.metal,
+      position: fitting.position,
+      size: fitting.size,
+      shape: fitting.shape ?? 'rect',
       hidden: fitting.role === 'hardwareHidden',
+      front: fitting.nameKey === 'ui.hw_handles',
     })
   }
   return boxes
@@ -149,14 +169,37 @@ const mix = shadeColor
  * Front-right isometric drawing of the piece as an SVG string. Only boxes are
  * drawn, so the picture always matches the bill of parts (and the rail).
  */
-export function furnitureIsoSvg(project: FurnitureProject, size: { width?: number; height?: number } = {}): string {
+export function furnitureIsoSvg(project: FurnitureProject, size: { width?: number; height?: number; hidden?: boolean } = {}): string {
   const width = Math.max(40, Math.round(size.width ?? 96))
   const height = Math.max(32, Math.round(size.height ?? 76))
-  const boxes = [...previewBoxes(project)].sort((first, second) => {
-    // Hidden fittings are drawn last, so the drawing shows them on top of the
-    // panel that hides them in real life.
-    if (Boolean(first.hidden) !== Boolean(second.hidden)) return first.hidden ? 1 : -1
+  // A thumbnail shows the piece as it stands: the joinery inside the panels
+  // stays inside. Drawing it on top painted orange pegs at every corner, which
+  // read as handles; the 3D look has its own switch for them.
+  // A hanging rail behind closed fronts is inside the piece and cannot be seen;
+  // a flat drawing has no depth test, so leaving it in painted the chrome tube
+  // on the roof of every wardrobe. An open or glazed piece keeps its rail.
+  const covered = ((project.options.doorCount ?? 0) > 0 || (project.options.upperDoorCount ?? 0) > 0)
+    && !project.options.glassDoors
+  const boxes = [...previewBoxes(project)]
+    .filter((box) => (size.hidden || !box.hidden) && !(covered && box.role === 'rail'))
+    .sort((first, second) => {
+    // A pull stands 28 mm off the front on two posts, but a wide drawer front
+    // still has a larger box, so a depth-only sort painted the front over its
+    // own handle. Pulls therefore draw after every panel. Runners, hinges and
+    // legs keep their real depth so they stay inside the carcass.
+    // Inner parts, then the shell around them, then the fronts, then the surface
+    // pulls. A plain depth sort put a hanging rail on the roof of a wardrobe and
+    // a back panel over a closed sliding front, because a long body's depth grows
+    // with its length: the shell is drawn over what it encloses instead.
+    const layer = (box: PreviewBox) => (box.front ? 2 : box.group === 'front' ? 1 : 0)
+    if (layer(first) !== layer(second)) return layer(first) - layer(second)
+    // Painter's order along the isometric view: the centre of the body decides.
+    // Measuring to a corner let the size of a panel outweigh its distance - a
+    // full back panel landed after the doors and painted a wedge of carcass over
+    // a closed sliding front - while the centre keeps every far panel behind the
+    // near ones.
     const depth = (box: PreviewBox) => box.position[0] + box.position[1] + box.position[2]
+      + (box.size[0] + box.size[1] + box.size[2]) / 2
     return depth(first) - depth(second)
   })
   if (!boxes.length) return `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" aria-hidden="true"></svg>`
@@ -277,6 +320,7 @@ export function previewInfo(part: { role: string; nameKey: string }, project: Fu
   }
   if (part.role === 'worktop') return { title: part.nameKey, note: 'ui.preview_worktop' }
   if (part.role === 'profile') return { title: part.nameKey, note: 'ui.preview_profile' }
+  if (part.role === 'leg') return { title: part.nameKey, note: 'ui.preview_hardware_note' }
   if (part.role === 'hardware') return { title: part.nameKey, note: 'ui.preview_hardware_note' }
   if (part.role === 'hardwareHidden') return { title: part.nameKey, note: 'ui.preview_hidden_note' }
   return { title: part.nameKey, note: 'ui.preview_carcass' }

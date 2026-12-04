@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CATALOG_SECTIONS, FURNITURE_CATALOG, catalogCounts, catalogProject, catalogSection } from '../src/renderer/features/manufacturing/furnitureCatalog'
 import { FURNITURE_PROJECTS } from '../src/renderer/features/manufacturing/furnitureProjects'
+import { hardwareBoxes, projectBodies } from '../src/renderer/features/manufacturing/furnitureProjectGeometry'
 
 describe('furniture catalogue', () => {
   it('holds a full workshop range in ten trade sections', () => {
@@ -99,5 +100,45 @@ describe('furniture catalogue', () => {
     expect(bedParts.some((part) => part.nameKey === 'ui.part_guard')).toBe(true)
     const bench = FURNITURE_CATALOG.find((entry) => entry.id === 'workbench')!
     expect(catalogProject(bench).parts.some((part) => part.role === 'shelf')).toBe(true)
+  })
+
+  it('builds every cabinet the way a shop builds it: bought legs, no loose board posts, a handle on every front', () => {
+    // Tables, benches and beds have their own board legs / posts; every other
+    // carcass stands on the bought adjustable leg fitting.
+    const boardLegKinds = new Set(['table', 'desk', 'coffee', 'bench', 'bed'])
+    const frontRoles = new Set(['doorLeft', 'doorRight', 'upperDoorLeft', 'upperDoorRight', 'drawerFront'])
+    const noHandle: string[] = []
+    const looseLegs: string[] = []
+    const missingLegs: string[] = []
+    const strayFittings: string[] = []
+    const missingDividers: string[] = []
+    for (const entry of FURNITURE_CATALOG) {
+      const project = catalogProject(entry)
+      const boxes = hardwareBoxes(project)
+      if (boxes.some((box) => box.role === 'hardwareHidden' && box.nameKey !== 'ui.hw_hinges')) strayFittings.push(entry.id)
+      const hasBoardLegs = project.parts.some((part) => part.role === 'leg')
+      if (hasBoardLegs && !boardLegKinds.has(entry.kind)) looseLegs.push(entry.id)
+      const lift = Math.max(project.options.plinthHeight, project.options.legHeight ?? 0)
+      if (!boardLegKinds.has(entry.kind) && lift > 0 && !projectBodies(project).some((body) => body.role === 'leg')) {
+        missingLegs.push(entry.id)
+      }
+      const fronts = project.parts.filter((part) => frontRoles.has(part.role))
+      const doorFronts = fronts.filter((part) => part.role !== 'drawerFront')
+      if (doorFronts.length > 2 && project.options.doorStyle !== 'sliding' && project.options.niche === 'none'
+        && !project.options.topCabinetHeight && !project.parts.some((part) => part.role === 'divider')) {
+        missingDividers.push(entry.id)
+      }
+      if (!fronts.length) continue
+      if (project.options.handleType === 'profile') {
+        if (!projectBodies(project).some((body) => body.role === 'profile')) noHandle.push(entry.id)
+      } else if (project.options.handleType !== 'none') {
+        if (!boxes.some((box) => box.nameKey === 'ui.hw_handles')) noHandle.push(entry.id)
+      }
+    }
+    expect(looseLegs).toEqual([])
+    expect(missingLegs).toEqual([])
+    expect(strayFittings).toEqual([])
+    expect(missingDividers).toEqual([])
+    expect(noHandle).toEqual([])
   })
 })

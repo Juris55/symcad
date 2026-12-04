@@ -26,7 +26,7 @@ export const FURNITURE_SAMPLES: FurnitureSample[] = [
     options: {
       width: 800, height: 720, depth: 560, shelfCount: 2, doorCount: 2, plinthHeight: 0, legHeight: 80,
       material: 'melamine', doorMaterial: 'paintedMdf', worktopMaterial: 'laminateWorktop',
-      handleType: 'profile', handleProfile: 'l49', hangingRail: false,
+      handleType: 'bar', handleLength: 160, handleSpacing: 160, hangingRail: false,
     },
   },
   {
@@ -48,11 +48,20 @@ export const FURNITURE_SAMPLES: FurnitureSample[] = [
     },
   },
   {
+    id: 'sample-kitchen-legs', name: 'Virtuves komplekts 1200 — uz kājām, balts', kind: 'kitchen',
+    options: {
+      width: 1200, height: 820, depth: 560, doorCount: 3, drawerCount: 0, shelfCount: 1,
+      plinthHeight: 0, legHeight: 100, handleType: 'bar', handleLength: 160, handleSpacing: 160, longLowerHandle: false,
+      upperHeight: 720, upperDepth: 350, upperShelfCount: 1, upperDoorCount: 3, upperGap: 450,
+      material: 'melamine', doorMaterial: 'paintedMdf', worktopMaterial: 'laminateWorktop', worktop: true,
+    },
+  },
+  {
     id: 'sample-wardrobe', name: 'Drēbju skapis 1200 — 2 durvis, balts', kind: 'wardrobe',
     options: {
       width: 1200, height: 2200, depth: 580, shelfCount: 4, doorCount: 2, plinthHeight: 80, legHeight: 80,
       edgeThickness: 1.5, hangingRail: true, material: 'melamine', doorMaterial: 'paintedMdf',
-      handleType: 'profile', handleProfile: 'l49',
+      handleType: 'bar', handleLength: 160, handleSpacing: 160,
     },
   },
   {
@@ -87,7 +96,7 @@ export const FURNITURE_SAMPLES: FurnitureSample[] = [
     id: 'sample-tv', name: 'TV skapis 1600 — 2 durvis, ozols', kind: 'tvStand',
     options: {
       width: 1600, height: 480, depth: 420, shelfCount: 1, doorCount: 2, plinthHeight: 0, legHeight: 50,
-      material: 'veneeredChipboard', doorMaterial: 'veneeredMdf', handleType: 'profile', handleProfile: 'l49',
+      material: 'veneeredChipboard', doorMaterial: 'veneeredMdf', handleType: 'bar', handleLength: 160, handleSpacing: 160,
     },
   },
   {
@@ -109,7 +118,7 @@ export const FURNITURE_SAMPLES: FurnitureSample[] = [
     options: {
       width: 700, height: 2000, depth: 580, shelfCount: 3, doorCount: 2, plinthHeight: 80, legHeight: 80,
       edgeThickness: 1.5, hangingRail: true, material: 'melamine', doorMaterial: 'paintedMdf',
-      handleType: 'profile', handleProfile: 'l49',
+      handleType: 'bar', handleLength: 160, handleSpacing: 160,
     },
   },
   {

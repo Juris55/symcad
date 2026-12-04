@@ -3,6 +3,8 @@ import { tutorialChapters } from './tutorialChapters'
 import { tutorialExtra } from './tutorialExtra'
 import { tutorialManual } from './tutorialManual'
 import { tutorialMfg } from './tutorialMfg'
+import { tutorialWhatsNew } from './tutorialWhatsNew'
+import { tutorialAdvanced } from './tutorialAdvanced'
 
 /** In-app manual strings. Templates are combined with the already translated ribbon labels. */
 export type TutorialDict = Record<string, string>
@@ -696,12 +698,12 @@ const kk: TutorialDict = {
 }
 
 export const tutorialResources: Record<SupportedLanguage, TutorialDict> = {
-  en: { ...en, ...tutorialExtra.en, ...tutorialManual.en, ...tutorialChapters.en, ...tutorialMfg.en },
-  lv: { ...lv, ...tutorialExtra.lv, ...tutorialManual.lv, ...tutorialChapters.lv, ...tutorialMfg.lv },
-  ru: { ...ru, ...tutorialExtra.ru, ...tutorialManual.ru, ...tutorialChapters.ru, ...tutorialMfg.ru },
-  de: { ...de, ...tutorialExtra.de, ...tutorialManual.de, ...tutorialChapters.de, ...tutorialMfg.de },
-  uk: { ...uk, ...tutorialExtra.uk, ...tutorialManual.uk, ...tutorialChapters.uk, ...tutorialMfg.uk },
-  lt: { ...lt, ...tutorialExtra.lt, ...tutorialManual.lt, ...tutorialChapters.lt, ...tutorialMfg.lt },
-  et: { ...et, ...tutorialExtra.et, ...tutorialManual.et, ...tutorialChapters.et, ...tutorialMfg.et },
-  kk: { ...kk, ...tutorialExtra.kk, ...tutorialManual.kk, ...tutorialChapters.kk, ...tutorialMfg.kk },
+  en: { ...en, ...tutorialExtra.en, ...tutorialManual.en, ...tutorialChapters.en, ...tutorialMfg.en, ...tutorialWhatsNew.en, ...tutorialAdvanced.en },
+  lv: { ...lv, ...tutorialExtra.lv, ...tutorialManual.lv, ...tutorialChapters.lv, ...tutorialMfg.lv, ...tutorialWhatsNew.lv, ...tutorialAdvanced.lv },
+  ru: { ...ru, ...tutorialExtra.ru, ...tutorialManual.ru, ...tutorialChapters.ru, ...tutorialMfg.ru, ...tutorialWhatsNew.ru, ...tutorialAdvanced.ru },
+  de: { ...de, ...tutorialExtra.de, ...tutorialManual.de, ...tutorialChapters.de, ...tutorialMfg.de, ...tutorialWhatsNew.de, ...tutorialAdvanced.de },
+  uk: { ...uk, ...tutorialExtra.uk, ...tutorialManual.uk, ...tutorialChapters.uk, ...tutorialMfg.uk, ...tutorialWhatsNew.uk, ...tutorialAdvanced.uk },
+  lt: { ...lt, ...tutorialExtra.lt, ...tutorialManual.lt, ...tutorialChapters.lt, ...tutorialMfg.lt, ...tutorialWhatsNew.lt, ...tutorialAdvanced.lt },
+  et: { ...et, ...tutorialExtra.et, ...tutorialManual.et, ...tutorialChapters.et, ...tutorialMfg.et, ...tutorialWhatsNew.et, ...tutorialAdvanced.et },
+  kk: { ...kk, ...tutorialExtra.kk, ...tutorialManual.kk, ...tutorialChapters.kk, ...tutorialMfg.kk, ...tutorialWhatsNew.kk, ...tutorialAdvanced.kk },
 }

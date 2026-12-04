@@ -18,6 +18,9 @@
     "test:manufacturing": "npm run build && node scripts/e2e/manufacturing-check.mjs",
     "test:furniture-catalog": "node scripts/e2e/furniture-catalog-every.mjs",
     "test:furniture-edit": "node scripts/e2e/furniture-edit-check.mjs",
+    "test:furniture-composition": "node scripts/e2e/furniture-composition-check.mjs",
+    "test:furniture-layout-handles": "node scripts/e2e/furniture-layout-handles-check.mjs",
+    "test:furniture-dimensions": "node scripts/e2e/furniture-dimensions-check.mjs",
     "test:furniture-create3d": "node scripts/e2e/furniture-create3d-shot.mjs",
     "test:tools-tabs": "node scripts/e2e/tools-tabs-check.mjs",
     "test:cut-layout": "vitest run tests/cut-plan-print.test.ts && node scripts/e2e/cut-layout-check.mjs",
@@ -41,7 +44,8 @@
     "build:linux": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --linux --publish never",
     "build:mac": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac --publish never",
     "build:mac:both": "node scripts/generate-icons.mjs && electron-vite build && electron-builder --mac dmg zip --x64 --arm64 --publish never",
-    "test:manufacturing-pro": "node scripts/e2e/manufacturing-pro-check.mjs"
+    "test:manufacturing-pro": "node scripts/e2e/manufacturing-pro-check.mjs",
+    "test:furniture-catalog-handles": "node scripts/e2e/catalog-sweep.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",

@@ -1,3 +1,5 @@
+import { csvTable } from './csv'
+import { formatDimension } from './furnitureDimensions'
 import { panelMass, sheetMaterialById, sheetPrice, SHEET_MATERIALS } from './materials'
 
 /**
@@ -258,24 +260,53 @@ export function nestPro(parts: NestPartPro[], config: NestConfig): NestPlan {
   }
 }
 
-/** Cut list for the shop: one line per placed part. */
-export function cutListCsv(plan: NestPlan, config: NestConfig): string {
-  const rows = [
-    ['Sheet', 'Pos', 'Part', 'Length', 'Width', 'Rotated', 'Grain', 'Banding', 'Material', 'Thickness', 'X', 'Y'].join(';'),
+/** Column captions for the exported table; the UI passes them translated. */
+export interface CutListCsvHeaders {
+  sheet: string
+  pos: string
+  part: string
+  length: string
+  width: string
+  rotated: string
+  grain: string
+  banding: string
+  material: string
+  thickness: string
+  yes: string
+  no: string
+}
+
+/**
+ * Cut list for the shop: one header line and one line per placed part, in the
+ * shared CSV dialect, so Excel reads the sizes as numbers and the part names
+ * keep their Latvian letters. X and Y are the same in every language, and the
+ * material is passed through `materialName`: the shop reads "Melamīns", not the
+ * internal id `melamine`.
+ *
+ * Every line has the same 12 fields. Sheet count, utilisation and price stay in
+ * the panel: a short trailing summary row made table-aware parsers reject the
+ * file, so the CSV is only the table.
+ */
+export function cutListCsv(
+  plan: NestPlan,
+  config: NestConfig,
+  headers: CutListCsvHeaders,
+  materialName: (id: string) => string,
+): string {
+  return csvTable([
+    [
+      headers.sheet, headers.pos, headers.part, headers.length, headers.width, headers.rotated,
+      headers.grain, headers.banding, headers.material, headers.thickness, 'X', 'Y',
+    ],
     ...plan.placements.map((placement, index) => [
-      placement.sheet + 1, index + 1, placement.name,
-      Math.round(Math.max(placement.width, placement.depth)),
-      Math.round(Math.min(placement.width, placement.depth)),
-      placement.rotated ? 'yes' : 'no', placement.grain ? 'yes' : 'no', placement.banding,
-      config.sheet.material, config.sheet.thickness,
-      Math.round(placement.x), Math.round(placement.y),
-    ].join(';')),
-    '',
-    ['Sheets', plan.sheets.length].join(';'),
-    ['Utilisation %', (plan.utilisation * 100).toFixed(1)].join(';'),
-    ['Price EUR', plan.price.toFixed(2)].join(';'),
-  ]
-  return `${rows.join('\n')}\n`
+      String(placement.sheet + 1), String(index + 1), placement.name,
+      formatDimension(Math.max(placement.width, placement.depth)),
+      formatDimension(Math.min(placement.width, placement.depth)),
+      placement.rotated ? headers.yes : headers.no, placement.grain ? headers.yes : headers.no, placement.banding,
+      materialName(config.sheet.material), formatDimension(config.sheet.thickness),
+      formatDimension(placement.x), formatDimension(placement.y),
+    ]),
+  ])
 }
 
 const fmt = (value: number) => value.toFixed(3)
@@ -315,7 +346,7 @@ export function nestProDxf(plan: NestPlan, config: NestConfig): string {
 }
 
 /** Visual plan, one frame per sheet, with offcuts dashed. */
-export function nestProSvg(plan: NestPlan, config: NestConfig): string {
+export function nestProSvg(plan: NestPlan, config: NestConfig, light = false): string {
   const sheet = config.sheet
   const scale = Math.min(820 / sheet.width, 620 / sheet.depth)
   const width = sheet.width * scale
@@ -327,16 +358,16 @@ export function nestProSvg(plan: NestPlan, config: NestConfig): string {
     const parts = entry.placements.map((placement) => {
       const x = placement.x * scale
       const y = originY + (sheet.depth - placement.y - placement.depth) * scale
-      return `<g><rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${(placement.width * scale).toFixed(2)}" height="${(placement.depth * scale).toFixed(2)}" fill="rgba(56,189,248,0.18)" stroke="#38bdf8"/>`
-        + `<text x="${(x + 2).toFixed(2)}" y="${(y + 11).toFixed(2)}" fill="#e2e8f0" font-family="sans-serif" font-size="9">${placement.name}</text></g>`
+      return `<g><rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${(placement.width * scale).toFixed(2)}" height="${(placement.depth * scale).toFixed(2)}" fill="${light ? 'rgba(2,132,199,0.12)' : 'rgba(56,189,248,0.18)'}" stroke="${light ? '#0284c7' : '#38bdf8'}"/>`
+        + `<text x="${(x + 2).toFixed(2)}" y="${(y + 11).toFixed(2)}" fill="${light ? '#0f172a' : '#e2e8f0'}" font-family="sans-serif" font-size="9">${placement.name}</text></g>`
     }).join('')
     const offcuts = entry.offcuts.map((offcut) => {
       const x = offcut.x * scale
       const y = originY + (sheet.depth - offcut.y - offcut.depth) * scale
-      return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${(offcut.width * scale).toFixed(2)}" height="${(offcut.depth * scale).toFixed(2)}" fill="none" stroke="#4ade80" stroke-dasharray="4 3"/>`
+      return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${(offcut.width * scale).toFixed(2)}" height="${(offcut.depth * scale).toFixed(2)}" fill="none" stroke="${light ? '#15803d' : '#4ade80'}" stroke-dasharray="4 3"/>`
     }).join('')
-    return `<g><rect x="0" y="${originY.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="#0f172a" stroke="#64748b"/>${offcuts}${parts}`
-      + `<text x="4" y="${(originY + 12).toFixed(2)}" fill="#94a3b8" font-family="sans-serif" font-size="9">#${index + 1} · ${(entry.utilisation * 100).toFixed(1)}%</text></g>`
+    return `<g><rect x="0" y="${originY.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="${light ? '#ffffff' : '#0f172a'}" stroke="${light ? '#94a3b8' : '#64748b'}"/>${offcuts}${parts}`
+      + `<text x="4" y="${(originY + 12).toFixed(2)}" fill="${light ? '#475569' : '#94a3b8'}" font-family="sans-serif" font-size="9">#${index + 1} · ${(entry.utilisation * 100).toFixed(1)}%</text></g>`
   }).join('')
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(2)} ${(sheets.length * (height + gap)).toFixed(2)}">${frames}</svg>`
 }

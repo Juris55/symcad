@@ -129,6 +129,31 @@ function emitOperation(state: Emitter, op: FurnitureOp, tool: ToolSpec, safeZ: n
     const length = op.length ?? 100
     const spacing = Math.max(1, tool.diameter * suggestion.stepover)
     const passes = Math.max(1, Math.ceil(op.depth / Math.max(0.5, suggestion.stepdown)))
+    const shape = op.shape ?? 'rect'
+    if (shape === 'round' || shape === 'oval') {
+      // A round finger pull is cut as concentric circles, an oval one as
+      // concentric ellipses; both are held inside the pocket by the cutter radius.
+      const cx = op.x + length / 2
+      const cy = op.y + width / 2
+      const radiusX = Math.max(0.5, length / 2 - radius)
+      const radiusY = shape === 'round' ? radiusX : Math.max(0.5, width / 2 - radius)
+      const rings = Math.max(1, Math.ceil(Math.min(radiusX, radiusY) / spacing))
+      const segments = Math.max(16, Math.min(72, Math.round((radiusX + radiusY) * 0.9)))
+      for (let pass = 1; pass <= passes; pass += 1) {
+        const z = -(op.depth * pass) / passes
+        rapid(state, cx, cy, safeZ)
+        plunge(state, z, suggestion.plunge)
+        for (let ring = 1; ring <= rings; ring += 1) {
+          const scale = ring / rings
+          for (let step = 0; step <= segments; step += 1) {
+            const angle = (step / segments) * Math.PI * 2
+            move(state, cx + Math.cos(angle) * radiusX * scale, cy + Math.sin(angle) * radiusY * scale, z)
+          }
+        }
+      }
+      rapid(state, op.x, op.y, safeZ)
+      return
+    }
     for (let pass = 1; pass <= passes; pass += 1) {
       const z = -(op.depth * pass) / passes
       rapid(state, op.x + radius, op.y + radius, safeZ)

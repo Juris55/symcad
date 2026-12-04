@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildFurnitureProject } from '../src/renderer/features/manufacturing/furnitureProjects'
 import { furnitureIsoSvg, libraryThumbnail, partGroup, previewBoxes, previewInfo } from '../src/renderer/features/manufacturing/furniturePreview'
 import { sampleEntries } from '../src/renderer/features/manufacturing/furnitureLibrary'
-import { assembledProjectGroups, assembledProjectSceneGroups, projectBodies } from '../src/renderer/features/manufacturing/furnitureProjectGeometry'
+import { assembledProjectGroups, assembledProjectSceneGroups, hardwareBoxes, projectBodies } from '../src/renderer/features/manufacturing/furnitureProjectGeometry'
 import { hardwareLines } from '../src/renderer/features/manufacturing/furnitureHardware'
 import { createImportedMesh, GROUND_LEVEL } from '../src/renderer/features/mesh/meshIo'
 
@@ -52,7 +52,8 @@ describe('furniture preview and inspection', () => {
     const wardrobe = buildFurnitureProject('wardrobe', { width: 1200, height: 2200, depth: 580, hangingRail: true })
     const railBox = previewBoxes(wardrobe).find((box) => box.role === 'rail')
     expect(railBox).toBeTruthy()
-    expect(railBox!.size[0]).toBe(1200 - 18 * 2)
+    // The middle side cuts the tube: the first rod spans one half only.
+    expect(railBox!.size[0]).toBe(591 - 18 - 10)
     const hardware = assembledProjectGroups(wardrobe).find((group) => group.key === 'hardware')!
     hardware.geometry.computeBoundingBox()
     expect(hardware.geometry.boundingBox!.max.y).toBeGreaterThan(2000)
@@ -164,5 +165,29 @@ describe('furniture preview and inspection', () => {
     expect(placed.every((mesh) => Math.abs(mesh.position[1] - GROUND_LEVEL) < 1e-9)).toBe(true)
     const grounded = groups.map((group) => createImportedMesh(`group-${group.key}`, group.geometry.clone()))
     expect(new Set(grounded.map((mesh) => mesh.position[1].toFixed(3))).size).toBeGreaterThan(1)
+  })
+
+  it('shows the black adjustable legs, plinth corners and hinge arms', () => {
+    const kitchen = buildFurnitureProject('kitchen', {
+      width: 1800, height: 820, depth: 560, doorCount: 4, worktop: true, plinthHeight: 100, legHeight: 100,
+      upperHeight: 720, upperDepth: 350, upperDoorCount: 4, upperGap: 550,
+    })
+    // One black plastic leg body, built from the real round Ø30 fitting.
+    const legs = projectBodies(kitchen).filter((body) => body.role === 'leg')
+    expect(legs).toHaveLength(1)
+    expect(legs[0].material).toBe('plastic')
+    const legBoxes = hardwareBoxes(kitchen).filter((box) => box.nameKey === 'ui.hw_legs')
+    expect(legBoxes).toHaveLength(6)
+    expect(legBoxes.every((box) => box.shape === 'round' && box.size[0] === 50)).toBe(true)
+    // The plinth boards meet in a clipped corner, not a bare butt joint.
+    const corners = hardwareBoxes(kitchen).filter((box) => box.nameKey === 'ui.hw_plinth_corner')
+    expect(corners.length).toBeGreaterThanOrEqual(4)
+    expect(corners.every((box) => box.role === 'hardware')).toBe(true)
+    // A door shows a hinge arm, not only a 5 mm screw hole.
+    const arms = hardwareBoxes(kitchen).filter((box) => box.nameKey === 'ui.hw_hinges' && box.role === 'hardware')
+    expect(arms.length).toBeGreaterThan(0)
+    // Drawer runners are visible on the drawer side, not hidden in the panel.
+    const chest = buildFurnitureProject('chest', { drawerCount: 3 })
+    expect(hardwareBoxes(chest).some((box) => box.nameKey === 'ui.hw_slides' && box.role === 'hardware')).toBe(true)
   })
 })

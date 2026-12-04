@@ -70,16 +70,16 @@ const TABS: TabKey[] = [
   'ai', 'config', 'surface', 'script', 'history', 'tnp',
 ]
 
-const label = { fontSize: 12, color: 'var(--text-dim, #94a3b8)', display: 'block', marginBottom: 3 } as const
+const label = { fontSize: 12, color: 'var(--text-dim)', display: 'block', marginBottom: 3 } as const
 const input = {
   width: '100%', padding: '5px 7px', fontSize: 12, borderRadius: 5,
-  border: '1px solid rgba(148,163,184,0.35)', background: 'rgba(15,23,42,0.6)', color: 'inherit',
+  border: '1px solid var(--border)', background: 'var(--field-bg)', color: 'var(--text)',
 } as const
 const button = {
   padding: '5px 10px', fontSize: 12, borderRadius: 5, cursor: 'pointer',
-  border: '1px solid rgba(148,163,184,0.4)', background: 'rgba(56,189,248,0.14)', color: 'inherit',
+  border: '1px solid var(--border)', background: 'var(--accent-soft)', color: 'inherit',
 } as const
-const cell = { padding: '3px 6px', borderBottom: '1px solid rgba(148,163,184,0.18)', fontSize: 12 } as const
+const cell = { padding: '3px 6px', borderBottom: '1px solid var(--border)', fontSize: 12 } as const
 
 function Row({ children }: { children: React.ReactNode }) {
   return <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 8 }}>{children}</div>
@@ -100,7 +100,7 @@ function useDebouncedValue<T>(value: T, delay = 300): T {
 }
 
 function Note({ text }: { text: string }) {
-  return <p style={{ fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-dim, #94a3b8)', margin: '0 0 10px' }}>{text}</p>
+  return <p style={{ fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-dim)', margin: '0 0 10px' }}>{text}</p>
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -126,16 +126,16 @@ export default function AdvancedToolsDialog(props: AdvancedToolsDialogProps) {
       aria-label={tx('adv_title')}
       style={{
         position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: 'rgba(2,6,23,0.62)', backdropFilter: 'blur(2px)',
+        background: 'var(--overlay)', backdropFilter: 'blur(2px)',
       }}
       onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}
     >
       <div style={{
         width: '100%', height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box',
-        borderRadius: 0, background: 'var(--panel, #101827)', border: '1px solid rgba(148,163,184,0.28)',
-        boxShadow: '0 24px 60px rgba(0,0,0,0.5)', color: 'inherit',
+        borderRadius: 0, background: 'var(--panel-bg)', border: '1px solid var(--border)',
+        boxShadow: '0 24px 60px rgba(0,0,0,0.35)', color: 'var(--text)',
       }}>
-        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid rgba(148,163,184,0.22)' }}>
+        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
           <strong style={{ fontSize: 14 }}>{tx('adv_title')}</strong>
           <button style={button} onClick={props.onClose}>✕</button>
         </header>
@@ -147,8 +147,8 @@ export default function AdvancedToolsDialog(props: AdvancedToolsDialogProps) {
               onClick={() => setTab(entry)}
               style={{
                 ...button,
-                background: tab === entry ? 'rgba(56,189,248,0.32)' : 'transparent',
-                borderColor: tab === entry ? 'rgba(56,189,248,0.7)' : 'rgba(148,163,184,0.25)',
+                background: tab === entry ? 'var(--accent-soft-strong)' : 'transparent',
+                borderColor: tab === entry ? 'var(--accent-line)' : 'var(--border)',
               }}
             >{tx(`adv_tab_${entry}`)}</button>
           ))}
@@ -314,7 +314,7 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
       <div style={{ marginBottom: 10 }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           {revisions.map((row, index) => (
-            <div key={index} style={{ display: 'flex', gap: 4, alignItems: 'flex-end', padding: '4px 6px', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 6 }}>
+            <div key={index} style={{ display: 'flex', gap: 4, alignItems: 'flex-end', padding: '4px 6px', border: '1px solid var(--border)', borderRadius: 6 }}>
               <Field text={tx('adv_draw_rev')}>
                 <input style={{ ...input, width: 56 }} value={row.rev} onChange={(event) => setRevisions(revisions.map((entry, position) => position === index ? { ...entry, rev: event.target.value } : entry))} />
               </Field>
@@ -342,7 +342,7 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
         <button style={button} onClick={() => exportAs('csv')}>{tx('adv_draw_export_csv')}</button>
       </Row>
       {svg
-        ? <div style={{ border: '1px solid rgba(148,163,184,0.3)', borderRadius: 6, overflow: 'hidden', background: 'white' }} dangerouslySetInnerHTML={{ __html: svg }} />
+        ? <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', background: 'white' }} dangerouslySetInnerHTML={{ __html: svg }} />
         : <p style={{ fontSize: 12 }}>{tx('adv_fea_selection')}</p>}
     </div>
   )
@@ -875,7 +875,7 @@ function HistoryTab({ getDocumentContents, documentName, onRestoreDocument, onTo
       <Row>
         <Field text={tx('adv_hist_label')}><input style={input} value={label} onChange={(event) => setLabel(event.target.value)} /></Field>
         <button style={button} onClick={save}>{tx('adv_hist_save')}</button>
-        <span style={{ fontSize: 11, color: 'var(--text-dim, #94a3b8)' }}>{tx('adv_hist_storage')}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{tx('adv_hist_storage')}</span>
       </Row>
       {snapshots.length ? (
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>

@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry } from 'three'
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Shape } from 'three'
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg'
 import { allFeatureOps, type FurnitureFeature, type FurnitureOp, type FurniturePart } from './furniture'
 
@@ -77,13 +77,47 @@ function pocketCutter(op: FurnitureOp, part: FurniturePart): BufferGeometry {
   const length = Math.max(1, op.length ?? 100)
   const width = Math.max(1, op.width ?? 60)
   const depth = Math.min(op.depth, part.thickness - 1)
-  const geometry = new BoxGeometry(length, depth + 0.6, width)
-  geometry.translate(
-    toX(op, part) + length / 2,
-    part.thickness / 2 - depth / 2 + 0.3,
-    toZ(op, part) - width / 2,
-  )
-  return geometry
+  const centreX = toX(op, part) + length / 2
+  const centreY = part.thickness / 2 - depth / 2 + 0.3
+  const centreZ = toZ(op, part) - width / 2
+  const plan = op.shape ?? 'rect'
+  if (plan === 'round' || plan === 'oval') {
+    // A round pocket is a straight cylinder into the face; an oval one is the
+    // same cylinder stretched along X. `length` runs along X and `width` along Z.
+    const geometry = new CylinderGeometry(1, 1, depth + 0.6, 48)
+    geometry.rotateX(Math.PI / 2)
+    const roundRadius = Math.min(length, width) / 2
+    geometry.scale(plan === 'round' ? roundRadius : length / 2, plan === 'round' ? roundRadius : width / 2, 1)
+    geometry.computeVertexNormals()
+    geometry.translate(centreX, centreY, centreZ)
+    return geometry
+  }
+  // A rectangular finger pull has rounded corners; the radius is honoured up to
+  // the size the pocket can take.
+  const radius = Math.min(Math.max(0, op.radius ?? 0), Math.min(length, width) / 2 - 0.01)
+  if (radius <= 0.2) {
+    const geometry = new BoxGeometry(length, depth + 0.6, width)
+    geometry.translate(centreX, centreY, centreZ)
+    return geometry
+  }
+  const halfX = length / 2
+  const halfY = width / 2
+  const shape = new Shape()
+  shape.moveTo(-halfX + radius, -halfY)
+  shape.lineTo(halfX - radius, -halfY)
+  shape.absarc(halfX - radius, -halfY + radius, radius, -Math.PI / 2, 0, false)
+  shape.lineTo(halfX, halfY - radius)
+  shape.absarc(halfX - radius, halfY - radius, radius, 0, Math.PI / 2, false)
+  shape.lineTo(-halfX + radius, halfY)
+  shape.absarc(-halfX + radius, halfY - radius, radius, Math.PI / 2, Math.PI, false)
+  shape.lineTo(-halfX, -halfY + radius)
+  shape.absarc(-halfX + radius, -halfY + radius, radius, Math.PI, Math.PI * 1.5, false)
+  // Extrude into the thickness: the section turns so the pocket opens on the
+  // top face (+Y) and the rounded plan stays the plan the shop asked for.
+  const extruded = new ExtrudeGeometry(shape, { depth: depth + 0.6, bevelEnabled: false, curveSegments: 8 })
+  extruded.rotateX(-Math.PI / 2)
+  extruded.translate(centreX, part.thickness / 2 - depth - 0.3, centreZ)
+  return extruded
 }
 
 function profileCutter(op: FurnitureOp, part: FurniturePart): BufferGeometry {

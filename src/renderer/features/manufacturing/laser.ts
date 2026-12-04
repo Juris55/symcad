@@ -222,6 +222,41 @@ export function planLaser(shapes: LaserShape[], options: LaserOptions): LaserJob
   }
 }
 
+/**
+ * Append extra operations (for example an engraved picture) to a planned job
+ * and recompute the lengths, time and pierce count, so the statistics and the
+ * simulation describe the whole program rather than only the cut contours.
+ */
+export function addLaserOps(job: LaserJob, extra: LaserOp[]): LaserJob {
+  if (!extra.length) return job
+  const ops = [...job.ops, ...extra]
+  let cutLength = 0
+  let engraveLength = 0
+  let minutes = 0
+  for (const op of ops) {
+    const length = polylineLength(op.points)
+    const passes = Math.max(1, op.passes)
+    if (op.mode === 'cut') {
+      cutLength += length
+      minutes += (length / Math.max(1, op.speed)) * passes
+    } else {
+      engraveLength += length
+      minutes += length / Math.max(1, op.speed)
+    }
+  }
+  return {
+    ...job,
+    ops,
+    stats: {
+      ...job.stats,
+      cutLength: Math.round(cutLength),
+      engraveLength: Math.round(engraveLength),
+      minutes: Math.round((minutes + ops.length * 0.6 / 60) * 10) / 10,
+      pierces: ops.length,
+    },
+  }
+}
+
 const fmt = (value: number) => (Math.round(value * 1000) / 1000).toFixed(3)
 
 /** G-code for the laser, with the power scaled to the controller range. */
@@ -260,8 +295,8 @@ export function laserGcode(job: LaserJob, name: string, post: LaserPost = 'grbl'
   return { text: `${lines.join('\n')}\n`, minutes: job.stats.minutes }
 }
 
-/** Vector preview coloured by layer. */
-export function laserPreviewSvg(job: LaserJob): string {
+/** Vector preview coloured by layer. `light` follows the day theme. */
+export function laserPreviewSvg(job: LaserJob, light = false): string {
   const all = job.ops.flatMap((op) => op.points)
   if (!all.length) return ''
   const xs = all.map(([x]) => x)
@@ -276,7 +311,9 @@ export function laserPreviewSvg(job: LaserJob): string {
   // sat exactly on the SVG border and read as an empty dark panel.
   const pad = Math.max(8, Math.max(width, height) * 0.05)
   const frame = 1.2
-  const colour: Record<LaserMode, string> = { cut: '#f87171', engrave: '#38bdf8', mark: '#facc15' }
+  const colour: Record<LaserMode, string> = light
+    ? { cut: '#dc2626', engrave: '#0369a1', mark: '#b45309' }
+    : { cut: '#f87171', engrave: '#38bdf8', mark: '#facc15' }
   const paths = job.ops.map((op) => {
     const d = op.points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${(x - minX + pad).toFixed(2)} ${(maxY - y + pad).toFixed(2)}`).join(' ')
     const strokeWidth = Math.max(1.6, width / 160)
@@ -286,17 +323,17 @@ export function laserPreviewSvg(job: LaserJob): string {
   const grid = Array.from({ length: 9 }, (_, index) => {
     const fx = pad + (width * (index + 1)) / 10
     const fy = pad + (height * (index + 1)) / 10
-    return `<line x1="${fx.toFixed(2)}" y1="${pad}" x2="${fx.toFixed(2)}" y2="${(pad + height).toFixed(2)}" stroke="#1e3a5f" stroke-width="0.4"/>`
-      + `<line x1="${pad}" y1="${fy.toFixed(2)}" x2="${(pad + width).toFixed(2)}" y2="${fy.toFixed(2)}" stroke="#1e3a5f" stroke-width="0.4"/>`
+    return `<line x1="${fx.toFixed(2)}" y1="${pad}" x2="${fx.toFixed(2)}" y2="${(pad + height).toFixed(2)}" stroke="${light ? '#dbe3ee' : '#1e3a5f'}" stroke-width="0.4"/>`
+      + `<line x1="${pad}" y1="${fy.toFixed(2)}" x2="${(pad + width).toFixed(2)}" y2="${fy.toFixed(2)}" stroke="${light ? '#dbe3ee' : '#1e3a5f'}" stroke-width="0.4"/>`
   }).join('')
   const legend = [
     { colour: colour.cut, label: 'cut' },
     { colour: colour.engrave, label: 'engrave' },
     { colour: colour.mark, label: 'mark' },
   ].map((item, index) => `<line x1="${(pad + index * 90).toFixed(2)}" y1="${(pad + height + 22).toFixed(2)}" x2="${(pad + index * 90 + 18).toFixed(2)}" y2="${(pad + height + 22).toFixed(2)}" stroke="${item.colour}" stroke-width="3" stroke-linecap="round"/>`
-    + `<text x="${(pad + index * 90 + 24).toFixed(2)}" y="${(pad + height + 26).toFixed(2)}" fill="#94a3b8" font-size="${Math.max(7, width / 70)}" font-family="Segoe UI, Arial">${item.label}</text>`).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(width + pad * 2).toFixed(2)} ${(height + pad * 2 + 34).toFixed(2)}" width="100%" style="width:100%;height:auto;max-height:320px;display:block;background:#0b1220;border-radius:6px">
-    <rect x="${pad.toFixed(2)}" y="${pad.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="#16273f" stroke="#334155" stroke-width="${frame}"/>
+    + `<text x="${(pad + index * 90 + 24).toFixed(2)}" y="${(pad + height + 26).toFixed(2)}" fill="${light ? '#475569' : '#94a3b8'}" font-size="${Math.max(7, width / 70)}" font-family="Segoe UI, Arial">${item.label}</text>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(width + pad * 2).toFixed(2)} ${(height + pad * 2 + 34).toFixed(2)}" width="100%" style="width:100%;height:auto;max-height:320px;display:block;background:${light ? '#f8fafc' : '#0b1220'};border-radius:6px">
+    <rect x="${pad.toFixed(2)}" y="${pad.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="${light ? '#ffffff' : '#16273f'}" stroke="${light ? '#94a3b8' : '#334155'}" stroke-width="${frame}"/>
     ${grid}
     ${paths}
     ${legend}

@@ -179,6 +179,9 @@ export interface ImageOpenResult {
 
 export type LogLevelName = 'error' | 'warn' | 'info' | 'debug'
 
+/** How the checked release was found. */
+export type UpdateCheckSource = 'github-api' | 'github-atom' | 'github-html' | 'manifest' | 'cache'
+
 export interface UpdateCheckResult {
   ok: boolean
   /** Version this build reports. */
@@ -196,6 +199,14 @@ export interface UpdateCheckResult {
   assets?: UpdateAsset[]
   /** The file that fits this machine, when one could be picked. */
   asset?: UpdateAsset
+  /** Which reader produced `latest` (API, feed fallback, manifest or cache). */
+  source?: UpdateCheckSource
+  /**
+   * True when every online source failed and the last known release was used.
+   * The check still reports `ok: true`, so Settings shows data instead of a
+   * permanent HTTP error.
+   */
+  cached?: boolean
 }
 
 export interface SymCadBridge {

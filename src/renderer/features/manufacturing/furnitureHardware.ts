@@ -1,6 +1,6 @@
 import type { FurnitureFeature } from './furniture'
 import type { CustomFittingLine } from './furnitureProjects'
-import { fittingFor, handleModelFor, plateModelFor } from './furnitureFittings'
+import { fittingById, fittingFor, handleModelFor, plateModelFor, type FittingKind } from './furnitureFittings'
 
 /**
  * Furniture hardware library.
@@ -299,6 +299,8 @@ export interface HardwareLine {
   detail?: string
   /** Branded model behind the line, from the fittings catalogue. */
   fittingId?: string
+  /** Fitting type, so the list can draw the model the row stands for. */
+  kind?: FittingKind
 }
 
 /** Bill of hardware for the whole project, counted from the part joinery. */
@@ -317,9 +319,24 @@ export function hardwareLines(project: {
   hingeSystem?: string
   /** Adjustable leg height, mm, shown with the leg count. */
   legHeight?: number
+  /** Plinth height, mm: a plinth stands on the same adjustable legs. */
+  plinthHeight?: number
+  /** Carcass width, mm: a wide run takes a third pair of legs. */
+  width?: number
+  /** Where the piece is fixed: a wall unit needs cabinet hangers. */
+  mount?: string
+  /** Hinged fronts, or sliding leaves on a separate running gear. */
+  doorStyle?: string
+  /** Clear width of the sliding opening, mm, so a long run orders enough 3 m rails. */
+  slidingWidth?: number
   upperDoorCount?: number
   /** Clear length of the wardrobe rail, mm; 0 or missing means none. */
   hangingRailLength?: number
+  /**
+   * How many rail segments the piece carries: a divider splits one rod into
+   * two, and each segment takes two GTV holder flanges.
+   */
+  hangingRailSegments?: number
   /** Branded fittings the shop added from another maker's catalogue. */
   customFittings?: CustomFittingLine[]
 }): HardwareLine[] {
@@ -348,12 +365,16 @@ export function hardwareLines(project: {
   const lowerFront = (role: string) => role === 'doorLeft' || role === 'doorRight' || role === 'drawerFront'
   const upperFront = (role: string) => role === 'upperDoorLeft' || role === 'upperDoorRight'
   const kind = project.handleType
-  const profileActive = (kind === 'profile' || project.longLowerHandle === true) && kind !== 'none'
-  const separateHandle = (kind === 'bar' || kind === 'knob' || kind === 'recessed')
+  const sliding = project.doorStyle === 'sliding'
+  const profileActive = !sliding && (kind === 'profile' || project.longLowerHandle === true) && kind !== 'none'
+  const separateHandle = !sliding && (kind === 'bar' || kind === 'knob' || kind === 'recessed')
   for (const part of project.parts) {
     if (separateHandle && /door|drawerFront/i.test(part.role)) {
-      // The one-piece lower strip replaces the separate handles on the base run only.
-      if (!(project.longLowerHandle && lowerFront(part.role))) add('handle', 'ui.hw_handles', part.quantity, handleDetail, handle?.id)
+      // The one-piece lower strip replaces the separate handles on the base
+      // doors only. A drawer front keeps its own horizontal pull, which is what
+      // the part features and the 3D view show.
+      const replacedByProfile = project.longLowerHandle === true && (part.role === 'doorLeft' || part.role === 'doorRight')
+      if (!replacedByProfile) add('handle', 'ui.hw_handles', part.quantity, handleDetail, handle?.id)
     }
     for (const entry of part.features) {
       // The connector tag, not a guessed diameter, says what the hole belongs to.
@@ -379,14 +400,21 @@ export function hardwareLines(project: {
     let length = 0
     for (const part of project.parts) {
       const width = part.width ?? 0
+      if (part.role === 'drawerFront' && kind !== 'profile') continue
       if (lowerFront(part.role)) length += width * part.quantity
       else if (kind === 'profile' && upperFront(part.role)) length += width * part.quantity
     }
-    const strips = Math.max(1, Math.ceil(length / spec.stripLength))
-    add('handleProfile', 'ui.hw_handle_profile', strips, `${spec.code} · ${Math.round(length)} mm`, fittingFor('profile', spec.id)?.id)
+    if (length > 0) {
+      const strips = Math.max(1, Math.ceil(length / spec.stripLength))
+      add('handleProfile', 'ui.hw_handle_profile', strips, `${spec.code} · ${Math.round(length)} mm`, fittingFor('profile', spec.id)?.id)
+    }
   }
   if (project.hangingRailLength && project.hangingRailLength > 0) {
-    add('hangingRail', 'ui.hw_hanging_rail', 1, `Ø25 · ${Math.round(project.hangingRailLength)} mm`, 'hafele-rail-25')
+    const segments = Math.max(1, Math.round(project.hangingRailSegments ?? 1))
+    // One tube per bay, and each bay end is a GTV F466 holder: the flange the
+    // CNC already drilled the pilot holes for.
+    add('hangingRail', 'ui.hw_hanging_rail', segments, `Ø25 · ${Math.round(project.hangingRailLength)} mm`, 'hafele-rail-25')
+    add('railHolder', 'ui.hw_rail_holder', segments * 2, '25 mm', 'gtv-rail-holder-f466')
   }
   if (project.liftSystem && project.liftSystem !== 'none') add('lift', `ui.hw_lift_${project.liftSystem === 'aventosHF' ? 'aventos_hf' : project.liftSystem === 'aventosHL' ? 'aventos_hl' : 'aventos_hk'}`, 1, '', fittingFor('lift', project.liftSystem)?.id)
   if (project.drawerSystem) {
@@ -395,16 +423,99 @@ export function hardwareLines(project: {
     add('slide', 'ui.hw_slides', fronts * 2, '', runner)
   }
   // Adjustable legs are bought fittings; wooden table legs are cut from board
-  // and already sit in the bill of parts, so only the legHeight makes a line.
-  if (project.legHeight && project.legHeight > 0) {
-    const legs = project.parts.filter((part) => part.role === 'leg').reduce((sum, part) => sum + part.quantity, 0)
-    add('leg', 'ui.hw_legs', legs || 4, `${Math.round(project.legHeight)} mm`, 'hafele-leg-50')
+  // and already sit in the bill of parts, so only the raised carcass makes a
+  // line. A plinth stands on the same black Ø30 feet as a unit on legs.
+  const lift = Math.max(project.legHeight ?? 0, project.plinthHeight ?? 0)
+  if (lift > 0) {
+    const wooden = project.parts.filter((part) => part.role === 'leg').reduce((sum, part) => sum + part.quantity, 0)
+    // Two rows under the carcass, a third column on a run wider than 1200 mm.
+    const columns = (project.width ?? 800) > 1200 ? 3 : 2
+    add('leg', 'ui.hw_legs', wooden || columns * 2, `${Math.round(lift)} mm`, 'hafele-leg-30-80')
+  }
+  // Two plinth boards meet in a corner, and the shop clips them with a Volpato
+  // inner corner instead of leaving an open joint.
+  if (project.parts.some((part) => part.role === 'plinth')) {
+    add('plinthCorner', 'ui.hw_plinth_corner', 2, '100 mm', 'volpato-plinth-corner-100')
+  }
+  // A wall unit does not stand on the floor: it hangs on a pair of cabinet
+  // hangers, one left and one right. The Blum 48N0510 pair carries 130 kg and
+  // adjusts in three directions, so the shop orders the two halves separately.
+  const hasUpperRow = project.parts.some((part) => part.role.startsWith('upper'))
+  const wallMounted = project.mount === 'wall' && project.parts.some((part) => part.role === 'top')
+  if (hasUpperRow || wallMounted) {
+    const pairs = Math.max(1, project.parts
+      .filter((part) => part.role === 'upperSideLeft')
+      .reduce((sum, part) => sum + part.quantity, 0))
+    add('wallBracketLeft', 'ui.hw_wall_bracket_left', pairs, '130 kg · 3D', 'blum-uzkar-48n0510-03')
+    add('wallBracketRight', 'ui.hw_wall_bracket_right', pairs, '130 kg · 3D', 'blum-uzkar-48n0510-04')
+  }
+  // Sliding fronts run inside the carcass on two pairs of grooves. The plastic
+  // Häfele 404.14.31x guide (12 × 10 mm) is pressed into the top and bottom
+  // grooves, so the leaves need no outside track or hanging carriage; each leaf
+  // also carries a vertical recessed pull.
+  if (sliding) {
+    // A kitchen run can slide in both rows, so the wall leaves of the same piece
+    // are part of the same order.
+    const leaves = project.parts
+      .filter((part) => part.role === 'doorLeft' || part.role === 'doorRight'
+        || part.role === 'upperDoorLeft' || part.role === 'upperDoorRight')
+      .reduce((sum, part) => sum + part.quantity, 0)
+    const width = project.slidingWidth ?? 3000
+    // Two grooves in each top panel and two in each bottom panel: four guide runs
+    // per row, so the line counts how many 3 m lengths of the Häfele 404.14.31x
+    // stock the cabinet needs, not four strips however short the cabinet is.
+    const rows = project.parts.some((part) => part.role === 'upperDoorLeft' || part.role === 'upperDoorRight') ? 2 : 1
+    const lengths = Math.max(1, Math.ceil((4 * rows * width) / 3000))
+    add('slidingGuide', 'ui.hw_sliding_guide', lengths, '3000 mm · 12 × 10', 'hafele-sliding-guide-4041431')
+    // Every leaf hangs on two top fixators (404.19.320) and runs on two bottom
+    // rollers (404.20.340), so the leaf cannot lift out or jump the groove.
+    add('slidingTop', 'ui.hw_sliding_top', 2 * leaves, '404.19.320 · 12 kg', 'hafele-sliding-top-40419320')
+    add('slidingBottom', 'ui.hw_sliding_bottom', 2 * leaves, '404.20.340 · 12 kg', 'hafele-sliding-bottom-40420340')
+    add('slidingHandle', 'ui.hw_handles', Math.max(1, leaves), '40 × 300 mm', undefined)
   }
   // Fittings the shop added itself are ordered like any other: the maker, the
   // model and the sizes travel on the line, so the list and the saved piece
   // never depend on the catalogue entry still existing.
   for (const entry of project.customFittings ?? []) {
-    add(`custom-${entry.id}`, 'ui.hw_custom', Math.max(1, Math.round(entry.quantity)), entry.size, entry.id)
+    const key = `custom-${entry.id}`
+    add(key, 'ui.hw_custom', Math.max(1, Math.round(entry.quantity)), entry.size, entry.id)
+    const line = lines.get(key)
+    // A shop's own model carries its type on the line, so its row is drawn even
+    // after the catalogue entry it came from is gone.
+    if (line) line.kind = entry.kind
+  }
+  // Every row knows its type: the article names it, and lines counted straight
+  // from the parts (a slide, a rail, a holder) fall back to the type their key
+  // belongs to. The list draws each row from this, never from the label text.
+  for (const line of lines.values()) {
+    if (line.kind) continue
+    line.kind = (line.fittingId ? fittingById(line.fittingId)?.kind : undefined) ?? LINE_KINDS[line.key]
   }
   return [...lines.values()]
+}
+
+/** The type a row belongs to when no catalogue article names it. */
+const LINE_KINDS: Record<string, FittingKind> = {
+  handle: 'handleBar',
+  slide: 'runnerBall',
+  drawerSystem: 'drawerSystem',
+  hinge: 'hinge',
+  plate: 'hingePlate',
+  minifix: 'connectorCam',
+  genifix: 'connectorPlate',
+  cabineo: 'connectorCorner',
+  confirmat: 'connectorScrew',
+  dowel: 'dowel',
+  shelfPin: 'shelfPin',
+  handleProfile: 'handleProfile',
+  hangingRail: 'rail',
+  railHolder: 'railHolder',
+  lift: 'lift',
+  leg: 'leg',
+  plinthCorner: 'plinthCorner',
+  wallBracketLeft: 'wallBracket',
+  wallBracketRight: 'wallBracket',
+  slidingTop: 'slidingTop',
+  slidingBottom: 'slidingBottom',
+  slidingGuide: 'slidingGuide',
 }

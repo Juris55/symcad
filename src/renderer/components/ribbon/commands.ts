@@ -255,6 +255,7 @@ export const TAB_GROUPS: Record<RibbonTab, RibbonGroupDef[]> = {
         w('advanced', 'manufacturing', 'Manufacturing', Box, 'file'),
         w('advanced', 'manufacturingProject', 'Furniture project', Box, 'file'),
         w('advanced', 'manufacturingLabels', 'Part labels', QrCode, 'file'),
+        w('advanced', 'manufacturingLaser', 'Laser', Crop, 'file'),
       ],
     },
   ],

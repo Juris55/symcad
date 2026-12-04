@@ -149,11 +149,11 @@ export function flatPatternDxf(pattern: FlatPattern): string {
 }
 
 /** Preview of the flat pattern with its bend lines. */
-export function flatPatternSvg(pattern: FlatPattern): string {
+export function flatPatternSvg(pattern: FlatPattern, light = false): string {
   const pad = Math.max(6, pattern.totalLength * 0.04)
-  const fold = pattern.bends.map((bend) => `<line x1="${(bend.position + pad).toFixed(2)}" y1="${pad.toFixed(2)}" x2="${(bend.position + pad).toFixed(2)}" y2="${(pattern.width + pad).toFixed(2)}" stroke="#f59e0b" stroke-width="${Math.max(0.4, pattern.width / 120)}" stroke-dasharray="6 4"/>`).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(pattern.totalLength + pad * 2).toFixed(2)} ${(pattern.width + pad * 2).toFixed(2)}" style="background:#0b1220">`
-    + `<rect x="${pad}" y="${pad}" width="${pattern.totalLength.toFixed(2)}" height="${pattern.width.toFixed(2)}" fill="rgba(56,189,248,0.12)" stroke="#38bdf8" stroke-width="0.8"/>`
+  const fold = pattern.bends.map((bend) => `<line x1="${(bend.position + pad).toFixed(2)}" y1="${pad.toFixed(2)}" x2="${(bend.position + pad).toFixed(2)}" y2="${(pattern.width + pad).toFixed(2)}" stroke="${light ? '#b45309' : '#f59e0b'}" stroke-width="${Math.max(0.4, pattern.width / 120)}" stroke-dasharray="6 4"/>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(pattern.totalLength + pad * 2).toFixed(2)} ${(pattern.width + pad * 2).toFixed(2)}" style="background:${light ? '#f8fafc' : '#0b1220'}">`
+    + `<rect x="${pad}" y="${pad}" width="${pattern.totalLength.toFixed(2)}" height="${pattern.width.toFixed(2)}" fill="${light ? 'rgba(2,132,199,0.10)' : 'rgba(56,189,248,0.12)'}" stroke="${light ? '#0284c7' : '#38bdf8'}" stroke-width="0.8"/>`
     + fold
     + '</svg>'
 }

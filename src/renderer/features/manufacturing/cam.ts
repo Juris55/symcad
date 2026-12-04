@@ -1,5 +1,6 @@
 import type { BufferGeometry } from 'three'
 import { recognizeSurfaces } from './brep'
+import { customTools, type ToolSpec } from './toolLibrary'
 
 /**
  * 2.5D milling: facing, contour and drilling, with a G-code writer for the
@@ -27,6 +28,23 @@ export const CAM_TOOLS: CamTool[] = [
   { id: 'drill5', name: 'Ø5 drill', diameter: 5, flutes: 2, kind: 'drill' },
   { id: 'drill8', name: 'Ø8 drill', diameter: 8, flutes: 2, kind: 'drill' },
 ]
+
+/** A shop-made furniture cutter, presented as a CAM tool. */
+export function camToolFromSpec(spec: ToolSpec): CamTool {
+  const drilling = spec.kind === 'drill' || spec.kind === 'hinge' || spec.kind === 'countersink'
+  return {
+    id: spec.id,
+    name: spec.name,
+    diameter: Math.max(0.1, spec.diameter),
+    flutes: Math.max(1, Math.round(spec.flutes)),
+    kind: spec.kind === 'ballnose' ? 'ball' : drilling ? 'drill' : 'flat',
+  }
+}
+
+/** Built-in CAM tools plus the cutters added in the settings tab. */
+export function allCamTools(): CamTool[] {
+  return [...CAM_TOOLS, ...customTools().map(camToolFromSpec)]
+}
 
 export interface CamMaterial {
   id: string
@@ -214,7 +232,7 @@ export function detectHoles(geometry: BufferGeometry, stock: CamStock): CamHole[
   return holes
 }
 
-const toolById = (id: string) => CAM_TOOLS.find((tool) => tool.id === id) ?? CAM_TOOLS[1]
+const toolById = (id: string) => allCamTools().find((tool) => tool.id === id) ?? CAM_TOOLS[1]
 const materialById = (id: string) => CAM_MATERIALS.find((entry) => entry.id === id) ?? CAM_MATERIALS[0]
 
 /** Spindle speed and feed from the material, the tool and the radial depth. */
@@ -345,7 +363,7 @@ export function toGcode(job: CamJob, post: PostKind, name = 'SYMCAD'): { text: s
 }
 
 /** Backplot of the toolpath as SVG, with rapids dashed. */
-export function toolpathSvg(job: CamJob): string {
+export function toolpathSvg(job: CamJob, light = false): string {
   const points = job.ops.flatMap((op) => op.moves)
   if (!points.length) return ''
   const xs = points.map((point) => point.x)
@@ -357,10 +375,10 @@ export function toolpathSvg(job: CamJob): string {
   const paths = job.ops.map((op) => {
     const cut = op.moves.filter((move) => !move.rapid)
     const d = cut.map((move, index) => `${index === 0 ? 'M' : 'L'}${(move.x - minX).toFixed(2)} ${(maxY - move.y).toFixed(2)}`).join(' ')
-    const colour = op.kind === 'contour' ? '#f97316' : op.kind === 'drill' ? '#a855f7' : '#22d3ee'
+    const colour = op.kind === 'contour' ? (light ? '#c2410c' : '#f97316') : op.kind === 'drill' ? (light ? '#7e22ce' : '#a855f7') : (light ? '#0e7490' : '#22d3ee')
     return `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${Math.max(0.15, width / 500)}"/>`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" style="background:#0b1220">${paths}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(2)} ${height.toFixed(2)}" style="background:${light ? '#f8fafc' : '#0b1220'}">${paths}</svg>`
 }
 
 export const CAM_RAD = RAD
