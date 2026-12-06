@@ -11,19 +11,17 @@
  *   node scripts/bump-site-asset-version.mjs              # 1.2.48 -> 1.2.49
  *   node scripts/bump-site-asset-version.mjs --to 1.3.0
  *   node scripts/bump-site-asset-version.mjs --dry-run
- *   node scripts/bump-site-asset-version.mjs --file ../site/views/layout.js --no-upload
+ *   node scripts/bump-site-asset-version.mjs --file ../site/views/layout.js   # writes that file, no upload
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ASSET_VERSION_LINE as LINE, assetVersion, compareVersions as compare, hasFlag, flagValue } from './site-version.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-const has = (name) => args.includes(name)
-const arg = (name, fallback) => {
-  const index = args.indexOf(name)
-  return index >= 0 && args[index + 1] ? args[index + 1] : fallback
-}
+const has = (name) => hasFlag(args, name)
+const arg = (name, fallback) => flagValue(args, name, fallback)
 
 const BASE = arg('--url', 'https://symcad.id.lv').replace(/\/+$/, '')
 const FILE = arg('--file', null)
@@ -32,16 +30,6 @@ const TO = arg('--to', null)
 const DRY = has('--dry-run')
 const UPLOAD = !has('--no-upload') && !FILE
 
-const LINE = /export const ASSET_VERSION = '([0-9]+(?:\.[0-9]+)*)'/
-const compare = (a, b) => {
-  const left = a.split('.').map(Number)
-  const right = b.split('.').map(Number)
-  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0)
-    if (diff) return diff
-  }
-  return 0
-}
 const nextPatch = (version) => {
   const parts = version.split('.').map(Number)
   parts[parts.length - 1] += 1
@@ -84,7 +72,7 @@ const fail = (message) => {
 
 async function main() {
   const source = await readSource()
-  const current = (source.content.match(LINE) ?? [])[1]
+  const current = assetVersion(source.content)
   if (!current) return fail('views/layout.js: ASSET_VERSION nav atrasts.')
 
   const target = TO ?? nextPatch(current)
