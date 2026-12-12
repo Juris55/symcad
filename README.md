@@ -67,7 +67,7 @@ The full list is in `docs/release-0.13.74.md`.
 
 ## Download
 
-When builds are published, they are attached to **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
+When builds are published, they are attached to **[GitHub Releases](https://github.com/Juris55/symcad/releases)**.
 
 | System | Package |
 | --- | --- |

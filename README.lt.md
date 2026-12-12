@@ -71,7 +71,7 @@ Visas sąrašas yra `docs/release-0.13.74.md`.
 
 ## Atsisiuntimas
 
-Kai versijos bus paskelbtos, jos bus **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
+Kai versijos bus paskelbtos, jos bus **[GitHub Releases](https://github.com/Juris55/symcad/releases)**.
 
 | Sistema | Paketas |
 | --- | --- |

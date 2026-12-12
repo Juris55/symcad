@@ -70,7 +70,7 @@ Die vollständige Liste steht in `docs/release-0.13.74.md`.
 
 ## Download
 
-Sobald Builds veröffentlicht sind, findest du sie unter **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
+Sobald Builds veröffentlicht sind, findest du sie unter **[GitHub Releases](https://github.com/Juris55/symcad/releases)**.
 
 | System | Paket |
 | --- | --- |

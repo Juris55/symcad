@@ -68,7 +68,7 @@ Täielik nimekiri on failis `docs/release-0.13.74.md`.
 
 ## Allalaadimine
 
-Kui buildid on avaldatud, leiad need **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)** alt.
+Kui buildid on avaldatud, leiad need **[GitHub Releases](https://github.com/Juris55/symcad/releases)** alt.
 
 | Süsteem | Pakett |
 | --- | --- |

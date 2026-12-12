@@ -70,7 +70,7 @@ SymCad — настільне CAD-середовище для механічни
 
 ## Завантаження
 
-Коли збірки будуть опубліковані, вони з'являться в **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
+Коли збірки будуть опубліковані, вони з'являться в **[GitHub Releases](https://github.com/Juris55/symcad/releases)**.
 
 | Система | Пакет |
 | --- | --- |

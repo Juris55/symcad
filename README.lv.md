@@ -69,7 +69,7 @@ Pilns saraksts ir failā `docs/release-0.13.74.md`.
 
 ## Lejupielāde
 
-Kad būvējumi būs publicēti, tie būs pieejami **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
+Kad būvējumi būs publicēti, tie būs pieejami **[GitHub Releases](https://github.com/Juris55/symcad/releases)**.
 
 | Sistēma | Pakotne |
 | --- | --- |
