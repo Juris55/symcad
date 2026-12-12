@@ -60,6 +60,15 @@ Kūrimo versija. SymCad tinka realiam darbui, bet vis dar yra alfa:
 - **Kalbos** — latvių, rusų, anglų, ukrainiečių, vokiečių, lietuvių, estų ir
   kazachų.
 
+## Kas nauja 0.13.74
+
+- **Langas nebe lieka baltas.** Po 6 sekundžių pasirodo nedidelis skydelis „SymCad dirba“. Po 45 sekundžių langą galima įkelti iš naujo, o projektas išlieka.
+- **Diegimo programa be administratoriaus teisių.** Nauja vieno naudotojo NSIS programa rašo tik į profilį, todėl atrodo kaip įprasta programa.
+- **Išstūmimo pradžios aukštis.** Antras kūnas gali prasidėti virš eskizo plokštumos. Pavyzdžiui, pagrindas 110 × 40 × 10 mm ir blokas 80 × 40 × 20 mm virš jo duoda vieną 30 mm aukščio detalę.
+- **Saugesnis pirmas paleidimas Windows.** Scenarijus įtraukia SymCad aplanką ir `electron.exe` / `SymCad.exe` į Microsoft Defender išimtis.
+
+Visas sąrašas yra `docs/release-0.13.74.md`.
+
 ## Atsisiuntimas
 
 Kai versijos bus paskelbtos, jos bus **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
@@ -109,4 +118,4 @@ licencijos išvardytos [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.73** · vietinė CAD aplinka
+**SymCad 0.13.74** · vietinė CAD aplinka

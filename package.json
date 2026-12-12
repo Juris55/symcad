@@ -1,6 +1,6 @@
 {
   "name": "symcad",
-  "version": "0.13.73",
+  "version": "0.13.74",
   "private": true,
   "description": "A local, extensible CAD workspace with AI-assisted design tools.",
   "homepage": "https://symcad.id.lv",
@@ -47,6 +47,8 @@
     "test:manufacturing-pro": "node scripts/e2e/manufacturing-pro-check.mjs",
     "test:furniture-catalog-handles": "node scripts/e2e/catalog-sweep.mjs",
     "check:site-version": "node scripts/check-site-asset-version.mjs",
+    "check:seo": "node scripts/check-seo.mjs",
+    "submit:indexnow": "node scripts/submit-indexnow.mjs",
     "bump:site-version": "node scripts/bump-site-asset-version.mjs"
   },
   "dependencies": {
@@ -95,7 +97,14 @@
     ],
     "win": {
       "icon": "build/icon.ico",
+      "requestedExecutionLevel": "asInvoker",
       "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
         {
           "target": "portable",
           "arch": [
@@ -116,6 +125,8 @@
     "nsis": {
       "artifactName": "${productName}-${version}-setup-${arch}.${ext}",
       "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,

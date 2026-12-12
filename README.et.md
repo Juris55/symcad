@@ -57,6 +57,15 @@ Arendusversioon. SymCad sobib päris tööks, kuid on veel alfa:
   OpenAI-ühilduva endpointi kaudu, mille ise seadistad.
 - **Keeled** — läti, vene, inglise, ukraina, saksa, leedu, eesti ja kasahhi.
 
+## Mis on uus versioonis 0.13.74
+
+- **Aken ei muutu enam valgeks.** 6 sekundi pärast ilmub väike paneel „SymCad töötab“. 45 sekundi pärast saab akna uuesti laadida ja kavand jääb alles.
+- **Paigaldaja ilma administraatoriõigusteta.** Uus ühe kasutaja NSIS-paigaldaja kirjutab ainult profiili ja näeb seetõttu välja nagu tavaline programm.
+- **Väljasurumise alguskõrgus.** Teine keha võib alata sketsi tasapinnast kõrgemal. Näiteks alus 110 × 40 × 10 mm ja plokk 80 × 40 × 20 mm selle peal annavad ühe 30 mm kõrguse detaili.
+- **Turvalisem esimene käivitus Windowsis.** Skript lisab SymCadi kausta ja `electron.exe` / `SymCad.exe` Microsoft Defendri eranditesse.
+
+Täielik nimekiri on failis `docs/release-0.13.74.md`.
+
 ## Allalaadimine
 
 Kui buildid on avaldatud, leiad need **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)** alt.
@@ -107,4 +116,4 @@ komponente. Nende litsentsid on loetletud
 
 ---
 
-**SymCad 0.13.73** · kohalik CAD-keskkond
+**SymCad 0.13.74** · kohalik CAD-keskkond

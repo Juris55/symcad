@@ -76,6 +76,8 @@ interface SketchPadProps {
 export interface SketchSolidMeta {
   operation: SketchSolidOperation
   depth: number
+  /** Height above the sketch plane where the extrusion starts (mm). */
+  start: number
   angle: number
   axis: 'x' | 'y'
   symmetric: boolean
@@ -1111,6 +1113,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     if (!operation) return
     const result = buildSketchSolid(state.entities, state.plane, state.offset, operation, {
       depth: state.depth,
+      start: state.start,
       angle: state.angle,
       axis: state.axis,
       symmetric: state.symmetric,
@@ -1129,6 +1132,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     onSolid(result.geometry, t(`ui.sk_op_${operation}`), {
       operation,
       depth: state.depth,
+      start: state.start,
       angle: state.angle,
       axis: state.axis,
       symmetric: state.symmetric,
@@ -1531,10 +1535,17 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                 ))}
               </div>
               {sketch.solidOp === 'extrude' && (
-                <label className="sketch-solid-field">{t('ui.sk_depth')}
-                  <input type="number" step={1} value={toDisplay(sketch.depth)} onChange={(event) => sketch.setOption('depth', Math.max(0.2, (Number(event.currentTarget.value) || 1) * (MM_PER_UNIT[unit] || 1)))} />
-                  <small>{unit}</small>
-                </label>
+                <>
+                  <label className="sketch-solid-field">{t('ui.sk_depth')}
+                    <input type="number" step={1} value={toDisplay(sketch.depth)} onChange={(event) => sketch.setOption('depth', Math.max(0.2, (Number(event.currentTarget.value) || 1) * (MM_PER_UNIT[unit] || 1)))} />
+                    <small>{unit}</small>
+                  </label>
+                  <label className="sketch-solid-field">{t('ui.sk_start')}
+                    <input type="number" step={1} value={toDisplay(sketch.start)} onChange={(event) => sketch.setOption('start', (Number(event.currentTarget.value) || 0) * (MM_PER_UNIT[unit] || 1))} />
+                    <small>{unit}</small>
+                  </label>
+                  <p className="sketch-solid-note">{t('ui.sk_start_hint')}</p>
+                </>
               )}
               {sketch.solidOp === 'revolve' && (
                 <>

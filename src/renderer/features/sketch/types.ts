@@ -168,6 +168,8 @@ export type SketchSolidOperation = 'extrude' | 'revolve' | 'sweep' | 'loft'
 
 export interface SketchSolidOptions {
   depth: number
+  /** Height above the sketch plane where an extrusion starts, in mm. */
+  start?: number
   angle: number
   axis: 'x' | 'y'
   symmetric: boolean

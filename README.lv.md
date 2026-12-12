@@ -58,6 +58,15 @@ Izstrādes versija. SymCad ir lietojams reālam darbam, bet joprojām ir alfa:
 - **Valodas** — latviešu, krievu, angļu, ukraiņu, vācu, lietuviešu, igauņu un
   kazahu.
 
+## Kas jauns versijā 0.13.74
+
+- **Logs vairs nepaliek balts.** Pēc 6 sekundēm parādās maziņš panelis “SymCad strādā”. Pēc 45 sekundēm logu var pārlādēt, un dizains paliek.
+- **Instalators bez administratora tiesībām.** Jaunais NSIS instalators vienam lietotājam raksta tikai profila mapē, tāpēc tas izskatās pēc parastas programmas.
+- **Sākuma augstums izspiešanai.** Otrais ķermenis var sākties virs skices plaknes. Piemēram, pamatne 110 × 40 × 10 mm un virs tās bloks 80 × 40 × 20 mm dod vienu detaļu 30 mm augstumā.
+- **Drošāka pirmā palaišana uz Windows.** Skripts pievieno SymCad mapi un `electron.exe` / `SymCad.exe` Microsoft Defender izņēmumiem.
+
+Pilns saraksts ir failā `docs/release-0.13.74.md`.
+
 ## Lejupielāde
 
 Kad būvējumi būs publicēti, tie būs pieejami **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
@@ -107,4 +116,4 @@ licences ir uzskaitītas [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.73** · lokāla CAD darbvide
+**SymCad 0.13.74** · lokāla CAD darbvide

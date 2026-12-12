@@ -56,6 +56,15 @@ A development build. SymCad is usable for real work, but it is still an alpha:
 - **Languages** — Latvian, Russian, English, Ukrainian, German, Lithuanian,
   Estonian and Kazakh.
 
+## What is new in 0.13.74
+
+- **No more white, frozen window.** After 6 seconds a small "SymCad is working" panel appears. After 45 seconds you can reload the window and keep your design.
+- **An installer without administrator rights.** The new single-user NSIS installer writes only to your profile, so it looks like a normal application to antivirus software.
+- **Start height for extrusions.** A second body can begin above the sketch plane. For example, a 110 × 40 × 10 mm base and an 80 × 40 × 20 mm block on top give one part 30 mm high.
+- **Safer first launch on Windows.** A script adds the SymCad folder and `electron.exe` / `SymCad.exe` to Microsoft Defender exclusions.
+
+The full list is in `docs/release-0.13.74.md`.
+
 ## Download
 
 When builds are published, they are attached to **[GitHub Releases](https://github.com/Juris55/symcad-downloads/releases)**.
@@ -105,4 +114,4 @@ licences are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.73** · local-first CAD for the desktop
+**SymCad 0.13.74** · local-first CAD for the desktop

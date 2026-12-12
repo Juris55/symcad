@@ -23,6 +23,8 @@ export interface SketchOptions {
   mirrorCount: number
   /** Extrude depth (mm). */
   depth: number
+  /** Height above the sketch plane where the extrusion starts (mm). */
+  start: number
   /** Revolve angle (degrees). */
   angle: number
   axis: 'x' | 'y'
@@ -102,6 +104,7 @@ const initialOptions: SketchOptions = {
   patternCount: 6,
   mirrorCount: 0,
   depth: 20,
+  start: 0,
   angle: 360,
   axis: 'y',
   symmetric: false,
@@ -142,6 +145,9 @@ export const useSketchStore = create<SketchState>((set, get) => ({
     tool,
     plane: plane ?? state.plane,
     selection: [],
+    // A new sketch starts on its own plane; the last part's start height must
+    // not silently lift the next body.
+    start: 0,
   })),
   close: () => {
     get().saveActive()

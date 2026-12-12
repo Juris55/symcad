@@ -458,6 +458,127 @@ function showSplash(): BrowserWindow | null {
   }
 }
 
+/**
+ * A long geometry build can block the renderer: a 300-hole plate, a nest of CNC
+ * parts or a whole furniture project. Chromium then reports the page as
+ * "unresponsive" and Windows paints the window white, which is what "SymCad
+ * hung" looks like. SymCad must never show a dead window, so a small panel says
+ * that work is running, and if the window stays stuck the user can reload it
+ * without losing the design (the autosave already holds it).
+ */
+const FREEZE_NOTICE_MS = 6000
+const FREEZE_PROMPT_MS = 45000
+let busyWindow: BrowserWindow | null = null
+let frozenSince = 0
+let freezePromptOpen = false
+
+function busyHtml(): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    html,body{margin:0;height:100%;background:#0b1117;font-family:'Segoe UI',system-ui,sans-serif;color:#e8eaf0}
+    .card{height:100%;box-sizing:border-box;padding:18px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:linear-gradient(160deg,#16222b,#0a1117 72%)}
+    .name{font-size:15px;font-weight:600;letter-spacing:.03em}
+    .text{font-size:12px;line-height:1.5;color:#9fb0bf;max-width:300px}
+    .bar{width:120px;height:3px;border-radius:99px;background:#1d2932;overflow:hidden;margin-top:6px}
+    .bar i{display:block;width:42%;height:100%;background:linear-gradient(90deg,#8de8d1,#36a98f);animation:slide 1.15s ease-in-out infinite}
+    @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
+  </style></head><body><div class="card"><div class="name">SymCad str\u0101d\u0101</div><div class="text">Notiek liela \u0121eometrijas b\u016bve \u2014 skice, deta\u013ca, mont\u0101\u017ea vai CNC. Logs atbild\u0113s, tikl\u012bdz darbs b\u016bs pabeigts. Dizains tiek autom\u0101tiski saglab\u0101ts.</div><div class="bar"><i></i></div></div></body></html>`
+}
+
+function showBusyWindow(): void {
+  // Transparent/always-on-top windows are a known Chromium CHECK crash source
+  // when GPU compositing is off, so the panel is used only in hardware mode.
+  if (gpuMode !== 'hardware' || busyWindow) return
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  try {
+    const panel = new BrowserWindow({
+      width: 360,
+      height: 190,
+      frame: false,
+      resizable: false,
+      movable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      show: false,
+      parent: mainWindow,
+      backgroundColor: '#0b1117',
+      webPreferences: { sandbox: false },
+    })
+    busyWindow = panel
+    void panel.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(busyHtml())}`)
+    panel.once('ready-to-show', () => panel.show())
+    panel.on('closed', () => { if (busyWindow === panel) busyWindow = null })
+  } catch (error) {
+    logger.warn('The busy panel could not be shown', error)
+    busyWindow = null
+  }
+}
+
+function closeBusyWindow(): void {
+  const panel = busyWindow
+  busyWindow = null
+  if (!panel || panel.isDestroyed()) return
+  try { panel.close() } catch { /* the panel is already gone */ }
+}
+
+/** After a long freeze, let the user reload the view instead of restarting. */
+async function askAfterFreeze(window: BrowserWindow): Promise<void> {
+  if (freezePromptOpen || window.isDestroyed()) return
+  freezePromptOpen = true
+  closeBusyWindow()
+  try {
+    const answer = await dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'SymCad ir aiz\u0146emts',
+      message: 'Logs ilg\u0101k par min\u016bti neatbild',
+      detail: 'Liela deta\u013ca, mont\u0101\u017ea vai CNC ligzdo\u0161ana var pras\u012bt laiku. Ja gribi turpin\u0101t gaid\u012bt, izv\u0113lies "Gaid\u012bt v\u0113l". Ja logs paliek balts, p\u0101rl\u0101d\u0113 to: dizains jau ir autom\u0101tiskaj\u0101 kopij\u0101.',
+      buttons: ['Gaid\u012bt v\u0113l', 'P\u0101rl\u0101d\u0113t logu (dizains paliek)'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    if (answer.response === 1) {
+      logger.warn('Reloading the renderer because it stayed unresponsive', {
+        frozenMs: frozenSince ? Date.now() - frozenSince : null,
+      })
+      window.webContents.reload()
+    }
+  } catch (error) {
+    logger.warn('The freeze prompt could not be shown', error)
+  } finally {
+    freezePromptOpen = false
+  }
+}
+
+/** Watch one window for a frozen renderer and recover from it. */
+function guardAgainstFreezes(window: BrowserWindow): void {
+  let noticeTimer: NodeJS.Timeout | null = null
+  let promptTimer: NodeJS.Timeout | null = null
+  const clearTimers = () => {
+    if (noticeTimer) clearTimeout(noticeTimer)
+    if (promptTimer) clearTimeout(promptTimer)
+    noticeTimer = null
+    promptTimer = null
+  }
+  window.webContents.on('unresponsive', () => {
+    frozenSince = Date.now()
+    logger.warn('Renderer stopped responding; a long geometry build may be running', {
+      noticeAfterMs: FREEZE_NOTICE_MS,
+      promptAfterMs: FREEZE_PROMPT_MS,
+    })
+    clearTimers()
+    noticeTimer = setTimeout(showBusyWindow, FREEZE_NOTICE_MS)
+    promptTimer = setTimeout(() => { void askAfterFreeze(window) }, FREEZE_PROMPT_MS)
+  })
+  window.webContents.on('responsive', () => {
+    const frozenMs = frozenSince ? Date.now() - frozenSince : 0
+    frozenSince = 0
+    clearTimers()
+    closeBusyWindow()
+    logger.info('Renderer responds again', { frozenMs })
+  })
+  window.on('closed', () => { clearTimers(); closeBusyWindow() })
+}
+
 interface WindowState {
   width: number
   height: number
@@ -561,6 +682,7 @@ function createWindow() {
     logger.info('Renderer finished loading', { gpuMode })
     if (explicitGpuMode || readStoredGpuMode() !== gpuMode) persistGpuMode(gpuMode)
   })
+  guardAgainstFreezes(mainWindow)
   mainWindow.webContents.on('before-input-event', (_event, input) => {
     if (input.type !== 'keyDown' || !devToolsEnabled) return
     if (input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')) {

@@ -82,7 +82,7 @@ export interface ImportedMesh {
   /** Size/detail suffix kept next to the translated label. */
   detail?: string
   /** Sketch the mesh was extruded from, so its sizes can be edited in place. */
-  sketchSource?: { id: string; operation: string; depth?: number; angle?: number; axis?: string; symmetric?: boolean }
+  sketchSource?: { id: string; operation: string; depth?: number; start?: number; angle?: number; axis?: string; symmetric?: boolean }
 }
 
 function angleAtVertex(first: Coord3, vertex: Coord3, third: Coord3): number {

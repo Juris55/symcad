@@ -133,9 +133,12 @@ export function applyPlane(geometry: BufferGeometry, plane: SketchPlane, offset:
 
 function extrude(loops: SketchLoop[], options: SketchSolidOptions): BufferGeometry {
   const depth = Math.max(0.2, options.depth)
+  // A body can start above the sketch plane instead of on it, so a second
+  // extrusion sits on top of the first one (a 10 mm base gives a 30 mm part).
+  const from = (options.start ?? 0) + (options.symmetric ? -depth / 2 : 0)
   const parts = groupLoops(loops).map((group) => {
     const geometry = new ExtrudeGeometry(shapeOf(group), { depth, bevelEnabled: false, curveSegments: 1 })
-    return options.symmetric ? geometry.translate(0, 0, -depth / 2) : geometry
+    return from ? geometry.translate(0, 0, from) : geometry
   })
   return mergeGeometries(parts)
 }

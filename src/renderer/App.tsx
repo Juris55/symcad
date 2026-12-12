@@ -1208,6 +1208,7 @@ export default function App() {
             id: savedSketchId,
             operation: meta.operation,
             depth: meta.depth,
+            start: meta.start,
             angle: meta.angle,
             axis: meta.axis,
             symmetric: meta.symmetric,
@@ -1226,6 +1227,7 @@ export default function App() {
         id: savedSketchId,
         operation: meta.operation,
         depth: meta.depth,
+        start: meta.start,
         angle: meta.angle,
         axis: meta.axis,
         symmetric: meta.symmetric,
@@ -1258,7 +1260,17 @@ export default function App() {
     }
     sketchState.openSaved(id)
     useSketchStore.getState().openSolid(mesh.sketchSource.operation as SketchSolidOperation)
-    useSketchStore.setState({ solidLink: { meshId: mesh.id, operation: mesh.sketchSource.operation as SketchSolidOperation } })
+    // Reopen with the values the part was built with, so a rebuild is exact.
+    const source = mesh.sketchSource
+    const current = useSketchStore.getState()
+    useSketchStore.setState({
+      solidLink: { meshId: mesh.id, operation: source.operation as SketchSolidOperation },
+      depth: source.depth ?? current.depth,
+      start: source.start ?? 0,
+      angle: source.angle ?? current.angle,
+      axis: (source.axis as 'x' | 'y') ?? current.axis,
+      symmetric: source.symmetric === true,
+    })
     setTab('design')
     if (!useAppStore.getState().propertiesVisible) useAppStore.getState().set('propertiesVisible', true)
     setToast(t('ui.sk_edit_sketch_toast', { defaultValue: 'Edit the sketch and rebuild the part' }))
@@ -1361,6 +1373,7 @@ export default function App() {
         (source.operation as SketchSolidOperation) ?? 'extrude',
         {
           depth: source.depth ?? 10,
+          start: source.start ?? 0,
           angle: source.angle ?? 0,
           axis: (source.axis as 'x' | 'y') ?? 'y',
           symmetric: source.symmetric === true,
