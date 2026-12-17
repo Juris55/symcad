@@ -1,21 +1,18 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CheckCircle2, PlayCircle, XCircle } from 'lucide-react'
 import { runSelfTestsAsync, SELF_TEST_COUNT, type SelfTestResult } from '../../features/selfTest/suite'
-
-const text = {
-  intro: 'Pārbauda visas programmas daļas: katru ribbon pogu, skices elementus un izmērus, standarta detaļas, noapaļošanu, sķautņošanu, slīpumu, lokšņu metālu, izklājumu un DXF, montāžas pozīcijas, krāsu un malu izmēru saglabāšanos, failu formātus, dokumenta ciklu, iestatījumus un tulkojumus.',
-  run: 'Palaist testus',
-  running: 'Notiek pārbaude…',
-  again: 'Palaist vēlreiz',
-  passed: 'izturēti',
-  failed: 'neizdevās',
-  copy: 'Kopēt rezultātus',
-  copied: 'Nokopēts',
-  onlyFailed: 'Tikai kļūdas',
-  idle: `Gatavs pārbaudīt ${SELF_TEST_COUNT} pārbaudes.`,
-}
+import { selfTestText } from '../../i18n/selfTest'
+import { selfTestName } from '../../i18n/selfTestNames'
+import { selfTestDetail } from '../../i18n/selfTestDetails'
 
 export default function SelfTestPanel({ onNotify }: { onNotify: (message: string) => void }) {
+  const { i18n } = useTranslation()
+  const text = selfTestText(i18n.language)
+  // Case names and details come from the suite in Latvian; show them in the
+  // chosen language, with the measured numbers kept.
+  const nameOf = (result: SelfTestResult) => selfTestName(i18n.language, result.name)
+  const detailOf = (result: SelfTestResult) => selfTestDetail(i18n.language, result.detail)
   const [results, setResults] = useState<SelfTestResult[]>([])
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -40,14 +37,15 @@ export default function SelfTestPanel({ onNotify }: { onNotify: (message: string
   const groups = [...new Set(shown.map((result) => result.group))]
 
   const copy = async () => {
-    const lines = results.map((result) => `${result.ok ? 'OK  ' : 'FAIL'} [${result.group}] ${result.name} — ${result.detail}`)
+    const lines = results.map((result) => `${result.ok ? 'OK  ' : 'FAIL'} [${text.groups[result.group] ?? result.group}] ${nameOf(result)} — ${detailOf(result)}`)
+    const raw = results.filter((result) => result.ok).map((result) => `${result.name}: ${result.detail}`)
     const summary = `${results.length - failed}/${results.length} ${text.passed}`
     try {
-      await navigator.clipboard.writeText([...lines, '', summary].join('\n'))
+      await navigator.clipboard.writeText([...lines, '', summary, '', ...raw].join('\n'))
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     } catch {
-      onNotify('Kopēšana nav pieejama')
+      onNotify(text.copyFailed)
     }
   }
 
@@ -60,7 +58,7 @@ export default function SelfTestPanel({ onNotify }: { onNotify: (message: string
           <PlayCircle size={16} /> {running ? `${text.running} ${progress}%` : results.length ? text.again : text.run}
         </button>
         <span className="selftest-summary">
-          {results.length === 0 && !running ? text.idle : null}
+          {results.length === 0 && !running ? text.idle.replace('{{count}}', String(SELF_TEST_COUNT)) : null}
           {results.length > 0 ? (
             <>
               <strong>{results.length - failed}/{results.length}</strong> {text.passed}
@@ -83,12 +81,12 @@ export default function SelfTestPanel({ onNotify }: { onNotify: (message: string
 
       {groups.map((group) => (
         <section key={group} className="selftest-group">
-          <h4>{group} <small>{shown.filter((result) => result.group === group).filter((result) => !result.ok).length || ''}</small></h4>
+          <h4>{text.groups[group] ?? group} <small>{shown.filter((result) => result.group === group).filter((result) => !result.ok).length || ''}</small></h4>
           {shown.filter((result) => result.group === group).map((result) => (
             <div key={`${result.group}-${result.name}`} className={`selftest-row ${result.ok ? 'ok' : 'bad'}`}>
               {result.ok ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-              <span className="selftest-name">{result.name}</span>
-              <span className="selftest-detail">{result.detail}</span>
+              <span className="selftest-name">{nameOf(result)}</span>
+              <span className="selftest-detail" title={result.detail}>{detailOf(result)}</span>
               <span className="selftest-time">{result.ms.toFixed(0)} ms</span>
             </div>
           ))}

@@ -10,7 +10,7 @@ import type { FurnitureFeature } from '../../features/manufacturing/furniture'
 import type { FurnitureProject, ProjectOptions } from '../../features/manufacturing/furnitureProjects'
 import { projectBodies, projectHardwareBodies, type ProjectBody } from '../../features/manufacturing/furnitureProjectGeometry'
 import { useAppStore } from '../../store/useAppStore'
-import { bodyColor, isFrontRole, previewInfo } from '../../features/manufacturing/furniturePreview'
+import { isFrontRole, previewBodyColor, previewInfo } from '../../features/manufacturing/furniturePreview'
 import {
   buildFurnitureDimensions, formatDimension, patchDividerLayout, patchShelfLayout, placeDimensionLabels, roundDimension,
   type DimensionGroup, type DimensionLabel, type DimensionLabelAnchor, type DimensionLabelLayout, type DimensionPart,
@@ -108,6 +108,7 @@ function Rig({
 }
 
 interface SceneProps {
+  project: FurnitureProject
   bodies: ProjectBody[]
   hidden: string[]
   selected: string
@@ -116,7 +117,7 @@ interface SceneProps {
   reveal: boolean
 }
 
-function Bodies({ bodies, hidden, selected, onPick, reveal }: SceneProps) {
+function Bodies({ project, bodies, hidden, selected, onPick, reveal }: SceneProps) {
   // A pull belongs to its own front. When the shop takes the fronts off, the
   // bar, the knob or the milled pull has to go with them instead of hanging in
   // the air in front of the carcass where the door used to be.
@@ -128,7 +129,7 @@ function Bodies({ bodies, hidden, selected, onPick, reveal }: SceneProps) {
       {bodies.map((body) => {
         if (hidden.includes(body.key) || pullOfHiddenFront(body.key)) return null
         const fitting = body.role === 'hardware' || body.role === 'hardwareHidden'
-        const colour = selected === body.key ? HIGHLIGHT : body.role === 'hardwareHidden' ? HIDDEN_FITTING : bodyColor(body.role, body.material)
+        const colour = selected === body.key ? HIGHLIGHT : body.role === 'hardwareHidden' ? HIDDEN_FITTING : previewBodyColor(project, body)
         const plastic = body.material === 'plastic'
         const metal = !plastic && (body.role === 'rail' || body.role === 'profile' || fitting || body.material === 'aluminium')
         const glass = body.material === 'glass' || body.material === 'mirror'
@@ -929,7 +930,7 @@ export default function FurnitureInspect({
           <directionalLight position={[600, 900, 700]} intensity={1.15} />
           <directionalLight position={[-500, 300, -400]} intensity={0.5} />
           <ContactShadow centre={centre} size={size} />
-          <Bodies bodies={shown} hidden={hidden} selected={selected} onPick={toggle} reveal={showHiddenFittings} />
+          <Bodies project={project} bodies={shown} hidden={hidden} selected={selected} onPick={toggle} reveal={showHiddenFittings} />
           <CameraBridge cameraRef={cameraRef} />
           <Rig centre={centre} size={size} controlsRef={controlsRef} fitTick={fitTick} />
         </Canvas>

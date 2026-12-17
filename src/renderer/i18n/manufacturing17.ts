@@ -39,6 +39,16 @@ define('lv', {
   tool_remove: 'Noņemt',
   tool_count: '{{count}} darbarīki',
   cam_tool_flat: 'Plakana frēze', cam_tool_ball: 'Lodes frēze', cam_tool_drill: 'Urbis',
+  settings_reset: 'Atjaunot mašīnas iestatījumus',
+  settings_reset_done: 'Mašīnas iestatījumi atjaunoti',
+  settings_tools_clear: 'Noņemt pašu darbarīkus',
+  settings_tools_cleared: 'Pašu darbarīki noņemti',
+  macro_err_braces: 'Trūkst figūriekavu vai tās nav līdzsvarotas',
+  macro_err_parentheses: 'Trūkst iekavu vai tās nav līdzsvarotas',
+  macro_err_empty: 'Skriptā nav nevienas symcad.* darbības',
+  man_mate_same_body: 'Savienojumam izvēlieties divus dažādus ķermeņus.',
+  furn_programs: 'programmas',
+  gcode_next_blank: 'Mainiet sagatavi uz nākamo daļu',
 })
 
 define('en', {
@@ -70,6 +80,16 @@ define('en', {
   tool_remove: 'Remove',
   tool_count: '{{count}} tools',
   cam_tool_flat: 'Flat cutter', cam_tool_ball: 'Ball cutter', cam_tool_drill: 'Drill',
+  settings_reset: 'Restore machine defaults',
+  settings_reset_done: 'Machine settings restored',
+  settings_tools_clear: 'Remove custom tools',
+  settings_tools_cleared: 'Custom tools removed',
+  macro_err_braces: 'Braces are missing or unbalanced',
+  macro_err_parentheses: 'Parentheses are missing or unbalanced',
+  macro_err_empty: 'The script has no symcad.* call',
+  man_mate_same_body: 'Choose two different bodies for the mate.',
+  furn_programs: 'programs',
+  gcode_next_blank: 'Change the blank to the next part',
 })
 
 define('ru', {
@@ -101,6 +121,16 @@ define('ru', {
   tool_remove: 'Удалить',
   tool_count: 'Инструментов: {{count}}',
   cam_tool_flat: 'Плоская фреза', cam_tool_ball: 'Сферическая фреза', cam_tool_drill: 'Сверло',
+  settings_reset: 'Сбросить настройки станка',
+  settings_reset_done: 'Настройки станка сброшены',
+  settings_tools_clear: 'Удалить свои инструменты',
+  settings_tools_cleared: 'Свои инструменты удалены',
+  macro_err_braces: 'Отсутствуют или не сбалансированы фигурные скобки',
+  macro_err_parentheses: 'Отсутствуют или не сбалансированы круглые скобки',
+  macro_err_empty: 'В скрипте нет ни одного вызова symcad.*',
+  man_mate_same_body: 'Для связи выберите два разных тела.',
+  furn_programs: 'программы',
+  gcode_next_blank: 'Смените заготовку на следующую деталь',
 })
 
 define('de', {
@@ -132,6 +162,16 @@ define('de', {
   tool_remove: 'Entfernen',
   tool_count: '{{count}} Werkzeuge',
   cam_tool_flat: 'Planfräser', cam_tool_ball: 'Kugelfräser', cam_tool_drill: 'Bohrer',
+  settings_reset: 'Maschineneinstellungen zurücksetzen',
+  settings_reset_done: 'Maschineneinstellungen zurückgesetzt',
+  settings_tools_clear: 'Eigene Werkzeuge entfernen',
+  settings_tools_cleared: 'Eigene Werkzeuge entfernt',
+  macro_err_braces: 'Geschweifte Klammern fehlen oder sind unausgeglichen',
+  macro_err_parentheses: 'Runde Klammern fehlen oder sind unausgeglichen',
+  macro_err_empty: 'Das Skript enthält keinen symcad.*-Aufruf',
+  man_mate_same_body: 'Für die Verbindung zwei verschiedene Körper wählen.',
+  furn_programs: 'Programme',
+  gcode_next_blank: 'Rohteil auf das nächste Teil wechseln',
 })
 
 define('uk', {
@@ -163,6 +203,16 @@ define('uk', {
   tool_remove: 'Видалити',
   tool_count: 'Інструментів: {{count}}',
   cam_tool_flat: 'Плоска фреза', cam_tool_ball: 'Кульова фреза', cam_tool_drill: 'Свердло',
+  settings_reset: 'Скинути налаштування верстата',
+  settings_reset_done: 'Налаштування верстата скинуто',
+  settings_tools_clear: 'Видалити власні інструменти',
+  settings_tools_cleared: 'Власні інструменти видалено',
+  macro_err_braces: 'Відсутні або не збалансовані фігурні дужки',
+  macro_err_parentheses: 'Відсутні або не збалансовані круглі дужки',
+  macro_err_empty: 'У скрипті немає жодного виклику symcad.*',
+  man_mate_same_body: 'Для зв’язку виберіть два різні тіла.',
+  furn_programs: 'програми',
+  gcode_next_blank: 'Змініть заготовку на наступну деталь',
 })
 
 define('lt', {
@@ -194,6 +244,16 @@ define('lt', {
   tool_remove: 'Pašalinti',
   tool_count: 'Įrankių: {{count}}',
   cam_tool_flat: 'Plokščia freza', cam_tool_ball: 'Rutulinė freza', cam_tool_drill: 'Grąžtas',
+  settings_reset: 'Atkurti staklių nustatymus',
+  settings_reset_done: 'Staklių nustatymai atkurti',
+  settings_tools_clear: 'Pašalinti savus įrankius',
+  settings_tools_cleared: 'Savas įrankiai pašalinti',
+  macro_err_braces: 'Trūksta arba nesubalansuoti garbanotie skliaustai',
+  macro_err_parentheses: 'Trūksta arba nesubalansuoti apvalūs skliaustai',
+  macro_err_empty: 'Scenarijuje nėra nė vieno symcad.* kvietimo',
+  man_mate_same_body: 'Jungčiai pasirinkite du skirtingus kūnus.',
+  furn_programs: 'programos',
+  gcode_next_blank: 'Pakeiskite ruošinį į kitą dalį',
 })
 
 define('et', {
@@ -225,6 +285,16 @@ define('et', {
   tool_remove: 'Eemalda',
   tool_count: 'Tööriistu: {{count}}',
   cam_tool_flat: 'Lamefrees', cam_tool_ball: 'Kuulfrees', cam_tool_drill: 'Puur',
+  settings_reset: 'Lähtesta masina seaded',
+  settings_reset_done: 'Masina seaded lähtestatud',
+  settings_tools_clear: 'Eemalda omad tööriistad',
+  settings_tools_cleared: 'Omad tööriistad eemaldatud',
+  macro_err_braces: 'Lokk sulud puuduvad või on tasakaalustamata',
+  macro_err_parentheses: 'Ümarsulud puuduvad või on tasakaalustamata',
+  macro_err_empty: 'Skript ei sisalda ühtegi symcad.* kutset',
+  man_mate_same_body: 'Vali liigendile kaks erinevat keha.',
+  furn_programs: 'programmid',
+  gcode_next_blank: 'Vaheta toorik järgmise detaili vastu',
 })
 
 define('kk', {
@@ -256,6 +326,16 @@ define('kk', {
   tool_remove: 'Жою',
   tool_count: 'Құралдар: {{count}}',
   cam_tool_flat: 'Жазық фреза', cam_tool_ball: 'Шар тәрізді фреза', cam_tool_drill: 'Бұрғы',
+  settings_reset: 'Станок параметрлерін қалпына келтіру',
+  settings_reset_done: 'Станок параметрлері қалпына келтірілді',
+  settings_tools_clear: 'Өз құралдарын жою',
+  settings_tools_cleared: 'Өз құралдары жойылды',
+  macro_err_braces: 'Бұйра жақшалар жетіспейді немесе теңгерімсіз',
+  macro_err_parentheses: 'Дөңгелек жақшалар жетіспейді немесе теңгерімсіз',
+  macro_err_empty: 'Скриптте бірде-бір symcad.* шақыруы жоқ',
+  man_mate_same_body: 'Қосылыс үшін екі түрлі денені таңдаңыз.',
+  furn_programs: 'бағдарламалар',
+  gcode_next_blank: 'Дайындаманы келесі бөлшекке ауыстырыңыз',
 })
 
 export const manufacturing17Resources = dictionaries as Record<SupportedLanguage, Dict>

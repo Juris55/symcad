@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import i18n from '../i18n'
-import type { SavedSketch, SketchDimension, SketchEntity, SketchPlane, SketchSolidOperation, SketchTool } from '../features/sketch/types'
+import type { SavedSketch, SketchDimension, SketchEntity, SketchPicture, SketchPlane, SketchSolidOperation, SketchTool } from '../features/sketch/types'
 
 export interface SketchOptions {
   /** Polygon side count. */
@@ -19,6 +19,8 @@ export interface SketchOptions {
   allCorners: boolean
   /** Copies of the circular sketch pattern (including the original). */
   patternCount: number
+  /** Spacing between copies of the linear sketch pattern (mm). */
+  patternSpacing: number
   /** Mirror: how many selected holes to mirror; 0 mirrors the whole selection. */
   mirrorCount: number
   /** Extrude depth (mm). */
@@ -47,6 +49,8 @@ interface SketchState extends SketchOptions {
   tool: SketchTool
   entities: SketchEntity[]
   dimensions: SketchDimension[]
+  /** Reference picture under the open sketch; saved with the sketch. */
+  picture: SketchPicture | null
   selection: string[]
   /** When set, new entities become construction geometry. */
   construction: boolean
@@ -66,6 +70,7 @@ interface SketchState extends SketchOptions {
   deleteSaved: (id: string) => void
   setSavedSketches: (list: SavedSketch[]) => void
   setTool: (tool: SketchTool) => void
+  setPicture: (picture: SketchPicture | null) => void
   setPlane: (plane: SketchPlane) => void
   setOffset: (offset: number) => void
   setOption: <Key extends keyof SketchOptions>(key: Key, value: SketchOptions[Key]) => void
@@ -82,6 +87,8 @@ interface SketchState extends SketchOptions {
   undo: () => void
   redo: () => void
   clearSketch: () => void
+  /** Delete every saved sketch and discard the open sketch without saving it. */
+  clearAll: () => void
   openSolid: (operation: SketchSolidOperation) => void
   closeSolid: () => void
   /** Monotonic zoom request counter: +1 zoom in, -1 zoom out. */
@@ -102,6 +109,7 @@ const initialOptions: SketchOptions = {
   filletSide: 'outer',
   allCorners: false,
   patternCount: 6,
+  patternSpacing: 20,
   mirrorCount: 0,
   depth: 20,
   start: 0,
@@ -128,6 +136,7 @@ export const useSketchStore = create<SketchState>((set, get) => ({
   tool: 'select',
   entities: [],
   dimensions: [],
+  picture: null,
   selection: [],
   construction: false,
   solidOp: null,
@@ -145,29 +154,32 @@ export const useSketchStore = create<SketchState>((set, get) => ({
     tool,
     plane: plane ?? state.plane,
     selection: [],
-    // A new sketch starts on its own plane; the last part's start height must
-    // not silently lift the next body.
+    picture: null,
+    // A new sketch starts on its own plane and on the bed; the last part's
+    // start height and plane offset must not silently lift the next body.
     start: 0,
+    offset: 0,
   })),
   close: () => {
     get().saveActive()
     set({
       active: false, tool: 'select', selection: [], solidOp: null, solidLink: null,
-      entities: [], dimensions: [], activeId: null, past: [], future: [],
+      entities: [], dimensions: [], picture: null, activeId: null, past: [], future: [],
     })
   },
 
   saveActive: () => {
     const state = get()
-    if (!state.entities.length && !state.dimensions.length) return
+    if (!state.entities.length && !state.dimensions.length && !state.picture) return
     const snapshot = {
       plane: state.plane,
       offset: state.offset,
       entities: state.entities.map((entity) => ({ ...entity })),
       dimensions: state.dimensions.map((dimension) => ({ ...dimension })),
+      ...(state.picture ? { picture: { ...state.picture } } : {}),
     }
     if (state.activeId && state.saved.some((entry) => entry.id === state.activeId)) {
-      set({ saved: state.saved.map((entry) => (entry.id === state.activeId ? { ...entry, ...snapshot } : entry)) })
+      set({ saved: state.saved.map((entry) => (entry.id === state.activeId ? { ...entry, ...snapshot, picture: snapshot.picture } : entry)) })
       return
     }
     const id = `sk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -189,6 +201,7 @@ export const useSketchStore = create<SketchState>((set, get) => ({
       offset: entry.offset,
       entities: entry.entities.map((entity) => ({ ...entity })),
       dimensions: entry.dimensions.map((dimension) => ({ ...dimension })),
+      picture: entry.picture ? { ...entry.picture } : null,
       tool: 'select',
       selection: [],
       solidOp: null,
@@ -205,6 +218,7 @@ export const useSketchStore = create<SketchState>((set, get) => ({
   setSavedSketches: (list) => set({ saved: list, activeId: null }),
   // Keep the selection: modify tools act on what was picked with Select.
   setTool: (tool) => set({ tool }),
+  setPicture: (picture) => set({ picture }),
   setPlane: (plane) => set({ plane }),
   setOffset: (offset) => set({ offset }),
   setOption: (key, value) => set({ [key]: value } as Pick<SketchState, typeof key>),
@@ -295,6 +309,22 @@ export const useSketchStore = create<SketchState>((set, get) => ({
     past: [...state.past, snapshotOf(state)].slice(-HISTORY_LIMIT),
     future: [],
   })),
+
+  clearAll: () => set({
+    active: false,
+    activeId: null,
+    tool: 'select',
+    selection: [],
+    construction: false,
+    solidOp: null,
+    solidLink: null,
+    entities: [],
+    dimensions: [],
+    picture: null,
+    saved: [],
+    past: [],
+    future: [],
+  }),
 
   openSolid: (operation) => set({ active: true, solidOp: operation }),
   closeSolid: () => set({ solidOp: null }),

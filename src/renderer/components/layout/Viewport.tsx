@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { GizmoHelper, GizmoViewport, Html, Line, OrbitControls } from '@react-three/drei'
 import { useTranslation } from 'react-i18next'
@@ -10,9 +10,14 @@ import { useAppStore, type MouseButtonName } from '../../store/useAppStore'
 import { usePartStore } from '../../features/geometry/partStore'
 import { useMeshStore, useToolStore, type Coord3, type ImportedMesh, type ViewKind } from '../../store/useToolStore'
 import { useSolidFeatureStore, rimOffFor } from '../../store/useSolidFeatureStore'
+import { useSplitStore } from '../../store/useSplitStore'
+import { BED_LEVEL } from '../../features/mesh/ground'
+import { worldBoundsOf } from '../../features/mesh/boolean'
+import { snapMeasurePoint } from '../../features/mesh/measureSnap'
 import { useThreadStore } from '../../store/useThreadStore'
 import { buildMountingPlate } from '../../features/geometry/operations'
 import { materialPreset } from '../../features/geometry/materials'
+import { solidColorOf } from '../../features/geometry/solidColors'
 
 const cameraAngles: Record<Exclude<ViewKind, 'fit' | 'home' | 'zoomIn' | 'zoomOut'>, [number, number]> = {
   front: [0, Math.PI / 2], back: [Math.PI, Math.PI / 2], left: [-Math.PI / 2, Math.PI / 2],
@@ -50,7 +55,7 @@ function ParametricPart() {
   return <primitive object={group} rotation={[0.2, -0.55, 0]} />
 }
 
-function ImportedMesh({ mesh, register, selected, onSelect }: { mesh: ImportedMesh; register: (object: THREE.Object3D) => () => void; selected: boolean; onSelect: (id: string) => void }) {
+function ImportedMesh({ mesh, register, onSelect }: { mesh: ImportedMesh; register: (object: THREE.Object3D) => () => void; onSelect: (id: string) => void }) {
   const ref = useRef<ThreeMesh>(null)
   const rotation = mesh.rotation.map((degrees) => (degrees * Math.PI) / 180) as Coord3
   const activeMeshId = useSolidFeatureStore((state) => state.meshId)
@@ -74,9 +79,35 @@ function ImportedMesh({ mesh, register, selected, onSelect }: { mesh: ImportedMe
   const threadBores = useThreadStore((state) => state.bores)
   const toggleThread = useThreadStore((state) => state.toggle)
   const threadMode = threadMeshId === mesh.id
+  const mateMode = useToolStore((state) => state.mateMode)
+  const altHidden = useToolStore((state) => state.altHidden)
+  const setHoveredMeshId = useToolStore((state) => state.setHoveredMeshId)
+  const breakViewEnabled = useToolStore((state) => state.breakViewEnabled)
+  const breakViewAxis = useToolStore((state) => state.breakViewAxis)
+  // Two clipping planes around the middle of the body. With clipIntersection
+  // only the region clipped by both planes (the middle band) is discarded, so
+  // the model is really cut open instead of just covered by an overlay.
+  const breakPlanes = useMemo(() => {
+    if (!breakViewEnabled) return null
+    const box = worldBoundsOf(mesh)
+    if (!box) return null
+    const min = box.min[breakViewAxis]
+    const max = box.max[breakViewAxis]
+    const span = max - min
+    if (!(span > 1e-6)) return null
+    const half = span * 0.08
+    const middle = (min + max) / 2
+    const normal = new THREE.Vector3()
+    normal[breakViewAxis] = 1
+    return [
+      new THREE.Plane(normal.clone().negate(), middle - half),
+      new THREE.Plane(normal, -(middle + half)),
+    ]
+  }, [mesh, breakViewEnabled, breakViewAxis])
   const geometry = (picking || (holeMode && activeMeshId === mesh.id)) && preview ? preview : mesh.geometry
   useEffect(() => {
     if (!ref.current) return
+    ref.current.userData.symcadMeshId = mesh.id
     const unregister = register(ref.current)
     return unregister
   }, [register, mesh.id])
@@ -207,13 +238,25 @@ function ImportedMesh({ mesh, register, selected, onSelect }: { mesh: ImportedMe
         : cameraY !== null
           ? (cameraY >= midY ? 'top' : 'bottom')
           : (local.y >= midY ? 'top' : 'bottom'))
+    const midX = (box.min.x + box.max.x) / 2
+    const midZ = (box.min.z + box.max.z) / 2
     let best: { bore: (typeof threadBores)[number]; distance: number } | null = null
     for (const bore of threadBores) {
-      if ((bore.side ?? 'top') !== face) continue
-      const cx = (box.min.x + box.max.x) / 2 + bore.x * perMm
-      const cz = (box.min.z + box.max.z) / 2 + bore.z * perMm
-      const distance = Math.hypot(local.x - cx, local.z - cz)
-      const reach = (bore.radius + 8) * perMm
+      const axis = bore.axis ?? 'y'
+      const cx = midX + bore.x * perMm
+      const cy = midY + (bore.y ?? 0) * perMm
+      const cz = midZ + bore.z * perMm
+      let radial: number
+      if (axis === 'x') radial = Math.hypot(local.y - cy, local.z - cz)
+      else if (axis === 'z') radial = Math.hypot(local.x - cx, local.y - cy)
+      else {
+        if ((bore.side ?? 'top') !== face) continue
+        radial = Math.hypot(local.x - cx, local.z - cz)
+      }
+      // Pick the circle closest to the click, not the one nearest the centre:
+      // on an 80/70 ring the big bore reach used to swallow the outer wall.
+      const distance = Math.abs(radial - bore.radius * perMm)
+      const reach = Math.max(5, bore.radius * 0.12) * perMm
       if (distance <= reach && (!best || distance < best.distance)) best = { bore, distance }
     }
     return best?.bore ?? null
@@ -314,6 +357,13 @@ function ImportedMesh({ mesh, register, selected, onSelect }: { mesh: ImportedMe
     setRimOff({ ...rimOff, [owner.id]: true })
   }
   if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+  const color = solidColorOf(mesh)
+  // Selection must never change the rendered surface. A blue emissive glow
+  // made a dark selected body clearly lighter/blue next to an identical
+  // unselected body, so "one colour for all" still looked like two colours.
+  // The selected row in the tree, status bar and properties panel show which
+  // body is active; the body itself keeps the exact chosen material colour.
+  const emissive = preview && (picking || holeMode) ? '#3a3320' : '#000000'
   return (
     <>
       <mesh
@@ -322,21 +372,34 @@ function ImportedMesh({ mesh, register, selected, onSelect }: { mesh: ImportedMe
         onPointerDown={pickEdge}
         onPointerMove={(event) => { if (picking) setHovered(edgeAt(event)) }}
         onPointerLeave={() => { if (picking) setHovered(null) }}
-        visible={mesh.visible}
+        onPointerOver={(event) => { if (mateMode) { event.stopPropagation(); setHoveredMeshId(mesh.id) } }}
+        onPointerOut={() => { if (mateMode) setHoveredMeshId(null) }}
+        visible={mesh.visible && !altHidden.includes(mesh.id)}
         position={mesh.position}
         rotation={rotation}
         scale={mesh.scale}
         castShadow
       >
         <meshStandardMaterial
-          color={mesh.color ?? '#9db4d0'}
+          key={breakViewEnabled ? `break-${breakViewAxis}` : 'break-off'}
+          // Keep the real solid colour even while selected. That state used to
+          // blend 65% of the body toward the blue selection tint, so clicking a
+          // red/yellow/green swatch left the selected body looking blue and the
+          // colour control seemed broken. The chosen colour is what the user
+          // actually sees for both selected and unselected bodies.
+          color={color}
           metalness={preset?.metalness ?? 0.35}
           roughness={preset?.roughness ?? 0.45}
           // A live preview keeps the part colour, so the appearance stays editable
-          // while a fillet/chamfer/draft is being set up.
-          emissive={selected ? '#2a6ea8' : preview && (picking || holeMode) ? '#3a3320' : '#000000'}
-          emissiveIntensity={selected ? 0.35 : preview && (picking || holeMode) ? 0.5 : 0}
+          // while a fillet/chamfer/draft is being set up. Selection is a cool tint
+          // and glow instead of an edge overlay, which drew every T-junction seam
+          // and sliver as a white spider web on boolean-cut solids.
+          emissive={emissive}
+          emissiveIntensity={preview && (picking || holeMode) ? 0.5 : 0}
           side={THREE.DoubleSide}
+          clippingPlanes={breakPlanes ?? undefined}
+          clipIntersection={Boolean(breakPlanes)}
+          clipShadows
         />
       </mesh>
     </>
@@ -456,6 +519,9 @@ function ThreadMarkers() {
   const perMm = localPerMillimetre(mesh)
   const rotation = mesh.rotation.map((degrees) => (degrees * Math.PI) / 180) as Coord3
   const lift = 0.18 * perMm
+  const midX = (box.min.x + box.max.x) / 2
+  const midY = (box.min.y + box.max.y) / 2
+  const midZ = (box.min.z + box.max.z) / 2
   return (
     <group position={mesh.position} rotation={rotation} scale={mesh.scale}>
       {bores.map((bore) => {
@@ -463,15 +529,27 @@ function ThreadMarkers() {
         const on = !skipped.includes(bore.id)
         const hot = hovered === bore.id
         const radius = Math.max(0.02, (bore.radius + 2) * perMm)
-        const bottom = bore.side === 'bottom'
-        const y = (bottom ? box.min.y - lift : box.max.y + lift)
-        const cx = (box.min.x + box.max.x) / 2 + bore.x * perMm
-        const cz = (box.min.z + box.max.z) / 2 + bore.z * perMm
+        const axis = bore.axis ?? 'y'
+        const cx = midX + bore.x * perMm
+        const cy = midY + (bore.y ?? 0) * perMm
+        const cz = midZ + bore.z * perMm
+        // Mark the surface on the visible end face of its cylinder; a ring can
+        // show its bore and its outer wall at the same time on the top face.
+        const position: [number, number, number] = axis === 'x'
+          ? [box.max.x + lift, cy, cz]
+          : axis === 'z'
+            ? [cx, cy, box.max.z + lift]
+            : [cx, bore.side === 'bottom' ? box.min.y - lift : box.max.y + lift, cz]
+        const euler: [number, number, number] = axis === 'x'
+          ? [0, Math.PI / 2, 0]
+          : axis === 'z'
+            ? [0, 0, 0]
+            : [-Math.PI / 2, 0, 0]
         return (
           <mesh
             key={bore.id}
-            position={[cx, y, cz]}
-            rotation={[-Math.PI / 2, 0, 0]}
+            position={position}
+            rotation={euler}
             renderOrder={12}
             onClick={(event) => {
               event.stopPropagation()
@@ -495,7 +573,7 @@ function ThreadMarkers() {
   )
 }
 
-function ImportedMeshes({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null; onSelectMesh: (id: string) => void }) {
+function ImportedMeshes({ onSelectMesh }: { onSelectMesh: (id: string) => void }) {
   const meshes = useMeshStore((state) => state.meshes)
   const register = useToolStore((state) => state.registerSceneObject)
   return <>{meshes.map((mesh) => (
@@ -503,21 +581,257 @@ function ImportedMeshes({ selectedMeshId, onSelectMesh }: { selectedMeshId: stri
       key={mesh.id}
       mesh={mesh}
       register={register}
-      selected={selectedMeshId === mesh.id}
       onSelect={onSelectMesh}
     />
   ))}</>
 }
 
-function MeasureOverlay({ unit }: { unit: string }) {
+/**
+ * Tint the two sides of the cutting plane without cutting the mesh. Two clipped
+ * copies share the body geometry, so the colour boundary is exactly where the
+ * real cut will be and it follows the plane while it is dragged.
+ */
+function SplitPreview({ mesh, axis, at, offset }: {
+  mesh: ImportedMesh
+  axis: 'x' | 'y' | 'z'
+  at: number
+  offset: [number, number, number]
+}) {
+  const gl = useThree((state) => state.gl)
+  useEffect(() => {
+    const previous = gl.localClippingEnabled
+    gl.localClippingEnabled = true
+    return () => { gl.localClippingEnabled = previous }
+  }, [gl])
+
+  // The preview shows the same separation the cut will apply: A moves by the
+  // negative offset, B by the positive offset, both from the cut plane.
+  const shift = useMemo(
+    () => new THREE.Vector3(offset[0], offset[1], offset[2]).multiplyScalar(1 / sceneMillimetres),
+    [offset[0], offset[1], offset[2]],
+  )
+
+  // Three.js discards points with a negative signed distance. Each plane
+  // therefore points away from the half it shows: A (green) is the negative
+  // side and B (purple) the positive side, exactly as splitMeshGeometry
+  // returns them. Moving a copy shifts its clipping plane by the same amount.
+  const [aPlane, bPlane] = useMemo(() => {
+    const normal = new THREE.Vector3()
+    normal[axis] = 1
+    const along = normal.dot(shift)
+    return [
+      new THREE.Plane(normal.clone().negate(), at - along),
+      new THREE.Plane(normal.clone(), -at - along),
+    ]
+  }, [axis, at, shift])
+  const rotation = useMemo<[number, number, number]>(() => [
+    (mesh.rotation[0] * Math.PI) / 180,
+    (mesh.rotation[1] * Math.PI) / 180,
+    (mesh.rotation[2] * Math.PI) / 180,
+  ], [mesh.rotation])
+  const positionA: [number, number, number] = [
+    mesh.position[0] - shift.x,
+    mesh.position[1] - shift.y,
+    mesh.position[2] - shift.z,
+  ]
+  const positionB: [number, number, number] = [
+    mesh.position[0] + shift.x,
+    mesh.position[1] + shift.y,
+    mesh.position[2] + shift.z,
+  ]
+
+  return <>
+    <mesh geometry={mesh.geometry} position={positionA} rotation={rotation} scale={mesh.scale} renderOrder={14} dispose={null}>
+      <meshBasicMaterial
+        color="#22c55e" transparent opacity={0.34} side={THREE.DoubleSide}
+        depthWrite={false} clippingPlanes={[aPlane]} polygonOffset polygonOffsetFactor={-1}
+      />
+    </mesh>
+    <mesh geometry={mesh.geometry} position={positionB} rotation={rotation} scale={mesh.scale} renderOrder={14} dispose={null}>
+      <meshBasicMaterial
+        color="#a855f7" transparent opacity={0.36} side={THREE.DoubleSide}
+        depthWrite={false} clippingPlanes={[bPlane]} polygonOffset polygonOffsetFactor={-1}
+      />
+    </mesh>
+  </>
+}
+
+function SplitPlane() {
+  const meshId = useSplitStore((state) => state.meshId)
+  const axis = useSplitStore((state) => state.axis)
+  const ratio = useSplitStore((state) => state.ratio)
+  const offset = useSplitStore((state) => state.offset)
+  const setRatio = useSplitStore((state) => state.setRatio)
+  const meshes = useMeshStore((state) => state.meshes)
+  const { camera, size: viewSize } = useThree()
+  const controls = useThree((state) => state.controls) as OrbitControlsImpl | null
+  /** Cleanup of the active drag; non-null also means that a drag is running. */
+  const finishDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    finishDrag.current?.()
+    document.body.style.cursor = ''
+  }, [])
+  const mesh = meshes.find((entry) => entry.id === meshId)
+  // Bake the bounds exactly as the cutter does. A transformed local bounding
+  // box is too large for a rotated mesh, so the plane would show one place and
+  // the cut would happen at another.
+  const bounds = useMemo(() => (mesh ? worldBoundsOf(mesh) : null), [mesh])
+  if (!mesh || !bounds) return null
+
+  const size = bounds.getSize(new THREE.Vector3())
+  const center = bounds.getCenter(new THREE.Vector3())
+  const at = bounds.min[axis] + size[axis] * ratio
+  const position = center.clone()
+  position[axis] = at
+  const width = axis === 'x' ? size.z : size.x
+  const height = axis === 'y' ? size.z : size.y
+  const rotation: [number, number, number] = axis === 'x' ? [0, Math.PI / 2, 0] : axis === 'y' ? [-Math.PI / 2, 0, 0] : [0, 0, 0]
+  const halfW = Math.max(0.1, width) / 2 + 0.5
+  const halfH = Math.max(0.1, height) / 2 + 0.5
+  const corners: [number, number, number][] = axis === 'x'
+    ? [[at, position.y - halfH, position.z - halfW], [at, position.y - halfH, position.z + halfW], [at, position.y + halfH, position.z + halfW], [at, position.y + halfH, position.z - halfW], [at, position.y - halfH, position.z - halfW]]
+    : axis === 'y'
+      ? [[position.x - halfW, at, position.z - halfH], [position.x - halfW, at, position.z + halfH], [position.x + halfW, at, position.z + halfH], [position.x + halfW, at, position.z - halfH], [position.x - halfW, at, position.z - halfH]]
+      : [[position.x - halfW, position.y - halfH, at], [position.x - halfW, position.y + halfH, at], [position.x + halfW, position.y + halfH, at], [position.x + halfW, position.y - halfH, at], [position.x - halfW, position.y - halfH, at]]
+
+  return (
+    <group>
+      <SplitPreview mesh={mesh} axis={axis} at={at} offset={offset} />
+      <mesh
+        position={position}
+        rotation={rotation}
+        onPointerDown={(event) => {
+          if (event.nativeEvent.button !== 0 || finishDrag.current) return
+          event.stopPropagation()
+          // Project both ends of the axis to the screen: the pointer delta along
+          // that line maps one-to-one to the plane position.
+          const low = center.clone(); low[axis] = bounds.min[axis]
+          const high = center.clone(); high[axis] = bounds.max[axis]
+          low.project(camera)
+          high.project(camera)
+          const ax = ((low.x + 1) / 2) * viewSize.width
+          const ay = ((1 - low.y) / 2) * viewSize.height
+          const bx = ((high.x + 1) / 2) * viewSize.width
+          const by = ((1 - high.y) / 2) * viewSize.height
+          const length = Math.hypot(bx - ax, by - ay) || 1
+          const ux = (bx - ax) / length
+          const uy = (by - ay) / length
+          const startX = event.nativeEvent.clientX
+          const startY = event.nativeEvent.clientY
+          const startRatio = ratio
+          const controlsEnabled = controls?.enabled ?? true
+          const pointerId = event.nativeEvent.pointerId
+          const target = event.nativeEvent.target instanceof Element ? event.nativeEvent.target : null
+
+          // The pointer belongs to the plane until the button is released. Turn
+          // the camera off and listen on the window, so leaving the plane (or
+          // the canvas) does not stop the drag or orbit the model.
+          if (controls) controls.enabled = false
+          document.body.style.cursor = 'grabbing'
+
+          function move(native: PointerEvent) {
+            if (native.pointerId !== pointerId) return
+            const dx = native.clientX - startX
+            const dy = native.clientY - startY
+            setRatio(startRatio + (dx * ux + dy * uy) / Math.max(1, length))
+          }
+          function finish() {
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', up)
+            window.removeEventListener('pointercancel', up)
+            try { target?.releasePointerCapture?.(pointerId) } catch { /* already released */ }
+            if (controls) controls.enabled = controlsEnabled
+            document.body.style.cursor = ''
+            finishDrag.current = null
+          }
+          function up(native: PointerEvent) {
+            if (native.pointerId === pointerId) finish()
+          }
+          finishDrag.current = finish
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', up)
+          window.addEventListener('pointercancel', up)
+          try { target?.setPointerCapture?.(pointerId) } catch { /* synthetic pointer */ }
+        }}
+        onPointerOver={() => { if (!finishDrag.current) document.body.style.cursor = 'grab' }}
+        onPointerOut={() => { if (!finishDrag.current) document.body.style.cursor = '' }}
+      >
+        <planeGeometry args={[Math.max(0.2, width) + 1, Math.max(0.2, height) + 1]} />
+        <meshBasicMaterial color="#4fd1c5" transparent opacity={0.1} side={THREE.DoubleSide} depthWrite={false} />
+      </mesh>
+      <Line points={corners} color="#4fd1c5" lineWidth={1.6} />
+      <Html position={position} center zIndexRange={[60, 0]} style={{ pointerEvents: 'none' }}>
+        <div
+          className="split-plane-badge"
+          data-split-axis={axis}
+          data-split-at={at}
+          data-split-min={bounds.min[axis]}
+          data-split-max={bounds.max[axis]}
+        >
+          {axis.toUpperCase()} · {Math.round(ratio * 100)}%
+        </div>
+      </Html>
+    </group>
+  )
+}
+
+/** Twelve dashed edges around a measured body, so the size badge has a box. */
+function MeasureBoxLines({ box }: { box: THREE.Box3 }) {
+  const { min, max } = box
+  const corners = [
+    new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z),
+    new Vector3(max.x, max.y, min.z), new Vector3(min.x, max.y, min.z),
+    new Vector3(min.x, min.y, max.z), new Vector3(max.x, min.y, max.z),
+    new Vector3(max.x, max.y, max.z), new Vector3(min.x, max.y, max.z),
+  ]
+  const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]
+  return <>
+    {edges.map(([a, b], index) => (
+      <Line key={index} points={[corners[a], corners[b]]} color="#ffd166" lineWidth={1.2} dashed dashSize={0.08} gapSize={0.06} transparent opacity={0.85} />
+    ))}
+  </>
+}
+
+function MeasureOverlay({ unit, selectedMeshId }: { unit: string; selectedMeshId: string | null }) {
   const { t } = useTranslation()
   const points = useToolStore((state) => state.measurePoints)
   const distance = useToolStore((state) => state.measureDistance)
   const angle = useToolStore((state) => state.measureAngle)
   const radius = useToolStore((state) => state.measureRadius)
   const mode = useToolStore((state) => state.measureMode)
+  const active = useToolStore((state) => state.tool) === 'measure'
+  const sceneObjects = useToolStore((state) => state.sceneObjects)
+  const meshes = useMeshStore((state) => state.meshes)
   const decimals = useAppStore((state) => state.decimals)
   const angleDecimals = useAppStore((state) => state.angleDecimals)
+  const selectedMesh = selectedMeshId ? meshes.find((mesh) => mesh.id === selectedMeshId) ?? null : null
+  const sizeBox = useMemo(() => {
+    if (mode !== 'size') return null
+    if (selectedMesh) return worldBoundsOf(selectedMesh)
+    const box = new THREE.Box3()
+    for (const object of sceneObjects) if (object.visible) box.expandByObject(object)
+    return box.isEmpty() ? null : box
+  }, [mode, selectedMesh, sceneObjects])
+
+  if (mode === 'size') {
+    if (!active) return null
+    const size = sizeBox?.getSize(new Vector3()) ?? null
+    const toUnit = (value: number) => (value * sceneMillimetres) / (unitFactor[unit] || 1)
+    const label = size
+      ? `X ${toUnit(size.x).toFixed(decimals)} · Y ${toUnit(size.y).toFixed(decimals)} · Z ${toUnit(size.z).toFixed(decimals)} ${unit}`
+      : t('ui.measure_size_hint')
+    const center = sizeBox?.getCenter(new Vector3()) ?? new Vector3()
+    return <>
+      {sizeBox && <MeasureBoxLines box={sizeBox} />}
+      <Html position={center} center zIndexRange={[60, 0]} style={{ pointerEvents: 'none' }}>
+        <div className="measure-badge">
+          {label}
+          <small>{selectedMesh ? t('ui.measure_size_selected') : t('ui.measure_size_all')}</small>
+        </div>
+      </Html>
+    </>
+  }
+
   if (!points.length) return null
   const vectors = points.map((point) => new Vector3(...point))
 
@@ -661,7 +975,79 @@ function GroundGrid({ divisions }: { divisions: number }) {
   useFrame(({ camera }) => {
     if (ref.current) ref.current.visible = camera.position.y > -0.35
   })
-  return <gridHelper ref={ref} args={[20, divisions, '#414850', '#292e35']} position={[0, -0.4, 0]} />
+  return <gridHelper ref={ref} args={[20, divisions, '#414850', '#292e35']} position={[0, BED_LEVEL, 0]} />
+}
+
+/**
+ * Crease edges of a tessellated solid for the see-through view modes. A plain
+ * EdgesGeometry draws every open seam left by CSG and repair, which turns a
+ * flat wall into a web of diagonals. Only edges shared by two or more faces
+ * and meeting at a real angle are structural; those outline walls, cavities
+ * and holes without the triangulation noise.
+ */
+function structuralEdges(geometry: THREE.BufferGeometry, thresholdDeg: number): THREE.BufferGeometry {
+  const position = geometry.getAttribute('position')
+  if (!position) return new THREE.BufferGeometry()
+  const index = geometry.getIndex()
+  const slotCount = index ? index.count : position.count
+  const vertexCount = position.count
+  const vertexIds = new Map<string, number>()
+  const canonical = new Int32Array(vertexCount)
+  const coords: number[] = []
+  let unique = 0
+  for (let i = 0; i < vertexCount; i += 1) {
+    const key = `${Math.round(position.getX(i) * 1000)},${Math.round(position.getY(i) * 1000)},${Math.round(position.getZ(i) * 1000)}`
+    let id = vertexIds.get(key)
+    if (id === undefined) {
+      id = unique
+      unique += 1
+      vertexIds.set(key, id)
+      coords.push(position.getX(i), position.getY(i), position.getZ(i))
+    }
+    canonical[i] = id
+  }
+  const cos = Math.cos((thresholdDeg * Math.PI) / 180)
+  interface EdgeRecord { u: number; v: number; nx: number; ny: number; nz: number; count: number; differ: boolean }
+  const edges = new Map<string, EdgeRecord>()
+  const at = (slot: number) => index ? index.getX(slot) : slot
+  for (let t = 0; t + 2 < slotCount; t += 3) {
+    const a = canonical[at(t)]
+    const b = canonical[at(t + 1)]
+    const c = canonical[at(t + 2)]
+    if (a === b || b === c || c === a) continue
+    const ax = coords[a * 3]; const ay = coords[a * 3 + 1]; const az = coords[a * 3 + 2]
+    const bx = coords[b * 3]; const by = coords[b * 3 + 1]; const bz = coords[b * 3 + 2]
+    const cx = coords[c * 3]; const cy = coords[c * 3 + 1]; const cz = coords[c * 3 + 2]
+    let nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay)
+    let ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
+    let nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    const length = Math.hypot(nx, ny, nz)
+    if (length < 1e-12) continue
+    nx /= length; ny /= length; nz /= length
+    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+      const u = p < q ? p : q
+      const v = p < q ? q : p
+      const key = `${u}_${v}`
+      const existing = edges.get(key)
+      if (existing) {
+        existing.count += 1
+        if (!existing.differ && existing.nx * nx + existing.ny * ny + existing.nz * nz < cos) existing.differ = true
+      } else {
+        edges.set(key, { u, v, nx, ny, nz, count: 1, differ: false })
+      }
+    }
+  }
+  const out: number[] = []
+  for (const edge of edges.values()) {
+    if (edge.count < 2 || !edge.differ) continue
+    out.push(
+      coords[edge.u * 3], coords[edge.u * 3 + 1], coords[edge.u * 3 + 2],
+      coords[edge.v * 3], coords[edge.v * 3 + 1], coords[edge.v * 3 + 2],
+    )
+  }
+  const result = new THREE.BufferGeometry()
+  result.setAttribute('position', new THREE.Float32BufferAttribute(out, 3))
+  return result
 }
 
 function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null; onSelectMesh: (id: string) => void }) {
@@ -669,17 +1055,32 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
   const viewRequest = useToolStore((state) => state.viewRequest)
   const tool = useToolStore((state) => state.tool)
   const setCoords = useToolStore((state) => state.setCoords)
+  const splitOpen = useSplitStore((state) => Boolean(state.meshId))
   const addMeasurePoint = useToolStore((state) => state.addMeasurePoint)
   const viewportMode = useToolStore((state) => state.viewportMode)
+  const lightTheme = useAppStore((state) => state.theme === 'light')
   const sceneObjects = useToolStore((state) => state.sceneObjects)
   const zoomDirection = useAppStore((state) => state.zoomDirection)
   const zoomToCursor = useAppStore((state) => state.zoomToCursor)
   const orbitSensitivity = useAppStore((state) => state.orbitSensitivity)
   const orbitButton = useAppStore((state) => state.orbitButton)
   const panButton = useAppStore((state) => state.panButton)
-  const { camera } = useThree()
+  const { camera, gl } = useThree()
   const controlsRef = useRef<OrbitControlsImpl>(null)
   const handledView = useRef(0)
+
+  // Headless checks read the camera pose to prove that dragging a cutting
+  // plane does not orbit the model. Inert for normal use.
+  useEffect(() => {
+    const target = window as unknown as {
+      symcadDebugView?: () => { position: number[]; target: number[] | null }
+    }
+    target.symcadDebugView = () => ({
+      position: camera.position.toArray(),
+      target: controlsRef.current?.target.toArray() ?? null,
+    })
+    return () => { delete target.symcadDebugView }
+  }, [camera])
 
   // Large assemblies (trucks, 6 m castings) sit far beyond the default 2000 mm
   // far plane. Force a roomy projection once, independent of Canvas defaults.
@@ -695,19 +1096,109 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
     // run again so a freshly inserted part is actually framed. This was why
     // large imports (trucks, 6 m castings) sometimes opened to a blank view.
     if (viewRequest?.kind === 'fit') handledView.current = 0
+    const showEdges = viewportMode === 'xray' || viewportMode === 'skeleton'
+    const overlays: Array<{ parent: THREE.Object3D; lines: THREE.LineSegments; edges: THREE.BufferGeometry; lineMaterial: THREE.LineBasicMaterial }> = []
     for (const object of sceneObjects) {
+      // Drop the previous skeleton overlay before drawing a new variant.
+      const stale: THREE.Object3D[] = []
+      object.traverse((child) => { if (child.name === '__skeletonEdges') stale.push(child) })
+      for (const old of stale) {
+        old.parent?.remove(old)
+        const line = old as THREE.LineSegments
+        line.geometry.dispose()
+        ;(line.material as THREE.Material).dispose()
+      }
       object.traverse((child) => {
         if (!(child instanceof THREE.Mesh)) return
         const material = child.material as THREE.MeshStandardMaterial | undefined
         if (!material) return
-        material.wireframe = viewportMode === 'wireframe'
         const ghost = viewportMode === 'ghost'
-        material.transparent = ghost
-        material.opacity = ghost ? 0.45 : 1
-        material.needsUpdate = false
+        const xray = viewportMode === 'xray'
+        const skeleton = viewportMode === 'skeleton'
+        material.wireframe = viewportMode === 'wireframe'
+        material.transparent = ghost || xray || skeleton
+        // Ghost is meant for reading shapes through the part. At 0.45 the
+        // overlapping front and back skins made it look almost opaque; 0.28
+        // keeps the silhouette while letting the inner walls show through.
+        material.opacity = ghost ? 0.28 : xray ? 0.18 : skeleton ? 0.06 : 1
+        material.depthWrite = !(xray || skeleton || ghost)
+        material.needsUpdate = true
+        if (!showEdges) return
+        const edges = structuralEdges(child.geometry, skeleton ? 10 : 30)
+        const lineMaterial = new THREE.LineBasicMaterial({
+          color: lightTheme
+            ? (skeleton ? '#0369a1' : '#0f766e')
+            : (skeleton ? '#bae6fd' : '#5eead4'),
+          transparent: true,
+          opacity: skeleton ? 1 : 0.86,
+          depthWrite: false,
+        })
+        const lines = new THREE.LineSegments(edges, lineMaterial)
+        lines.name = '__skeletonEdges'
+        lines.raycast = () => {}
+        child.add(lines)
+        overlays.push({ parent: child, lines, edges, lineMaterial })
       })
     }
-  }, [sceneObjects, viewportMode, viewRequest])
+    const debugTarget = window as unknown as {
+      symcadDebugSkeleton?: () => unknown
+      symcadDebugSolidMaterials?: () => unknown
+    }
+    debugTarget.symcadDebugSkeleton = () => {
+      let transparent = false
+      let wireframe = false
+      let opacity = 1
+      let edgeCount = 0
+      let edgeVertexCount = 0
+      let meshCount = 0
+      for (const object of sceneObjects) {
+        object.traverse((child) => {
+          if (child.name === '__skeletonEdges') {
+            edgeCount += 1
+            const geo = (child as THREE.LineSegments).geometry as THREE.BufferGeometry | undefined
+            edgeVertexCount += geo?.getAttribute('position')?.count ?? 0
+          }
+          if (!(child instanceof THREE.Mesh)) return
+          meshCount += 1
+          const material = child.material as THREE.MeshStandardMaterial | undefined
+          if (!material) return
+          transparent = material.transparent
+          wireframe = material.wireframe
+          opacity = material.opacity
+        })
+      }
+      return { mode: viewportMode, meshCount, edgeCount, edgeVertexCount, transparent, wireframe, opacity }
+    }
+    // Inert read-only hook for the solid-colour regression check: the stored
+    // mesh colour can be right while the material still shows a selection tint.
+    debugTarget.symcadDebugSolidMaterials = () => {
+      const materials: Array<{ id: string; color: string; emissive: string; emissiveIntensity: number }> = []
+      for (const object of sceneObjects) {
+        object.traverse((child) => {
+          if (!(child instanceof THREE.Mesh)) return
+          const id = child.userData.symcadMeshId
+          const material = child.material as THREE.MeshStandardMaterial | undefined
+          if (typeof id !== 'string' || !material?.color) return
+          materials.push({
+            id,
+            color: `#${material.color.getHexString()}`,
+            emissive: `#${material.emissive.getHexString()}`,
+            emissiveIntensity: material.emissiveIntensity,
+          })
+        })
+      }
+      return materials
+    }
+    return () => {
+      for (const entry of overlays) {
+        entry.parent.remove(entry.lines)
+        entry.edges.dispose()
+        entry.lineMaterial.dispose()
+      }
+      delete debugTarget.symcadDebugSkeleton
+      delete debugTarget.symcadDebugSolidMaterials
+    }
+  }, [sceneObjects, viewportMode, viewRequest, lightTheme])
 
   useEffect(() => {
     if (!viewRequest || viewRequest.n === handledView.current || !controlsRef.current) return
@@ -775,10 +1266,25 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
   const pick = (event: ThreeEvent<PointerEvent>) => {
     if (tool !== 'measure') return
     event.stopPropagation()
-    addMeasurePoint([event.point.x, event.point.y, event.point.z])
+    const pointer = event.nativeEvent
+    const rect = gl.domElement.getBoundingClientRect()
+    const snapped = snapMeasurePoint(
+      event.point,
+      sceneObjects,
+      camera,
+      rect.width || gl.domElement.clientWidth,
+      rect.height || gl.domElement.clientHeight,
+      pointer.clientX - rect.left,
+      pointer.clientY - rect.top,
+    )
+    addMeasurePoint([snapped.x, snapped.y, snapped.z])
   }
 
   const reportCoords = (event: ThreeEvent<PointerEvent>) => {
+    // The cut dialog already shows the plane position. Updating the status
+    // coordinates on every drag move caused extra React renders and frame
+    // hitches on large meshes, so freeze them while the plane is open.
+    if (splitOpen) return
     setCoords([event.point.x, event.point.y, event.point.z])
   }
 
@@ -791,12 +1297,13 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
     </mesh>
     <group onPointerDown={pick}>
       <ParametricPart />
-      <ImportedMeshes selectedMeshId={selectedMeshId} onSelectMesh={onSelectMesh} />
+      <ImportedMeshes onSelectMesh={onSelectMesh} />
+      <SplitPlane />
       <SolidFeatureEdges />
       <HoleRimMarker />
       <ThreadMarkers />
     </group>
-    <MeasureOverlay unit={unit} />
+    <MeasureOverlay unit={unit} selectedMeshId={selectedMeshId} />
     <SectionPlane />
     <FpsReporter />
     <OrbitControls
@@ -840,14 +1347,20 @@ export default function Viewport({ selectedMeshId = null, onSelectMesh = () => u
   const background = viewportBackground !== 'theme' && backgroundOverrides[viewportBackground]
     ? backgroundOverrides[viewportBackground]
     : theme === 'custom' ? customTheme.colors.viewportBg : themeBackgrounds[theme === 'light' ? 'light' : 'dark']
+  const breakViewEnabled = useToolStore((state) => state.breakViewEnabled)
+  const breakViewAxis = useToolStore((state) => state.breakViewAxis)
+  const setBreakViewEnabled = useToolStore((state) => state.setBreakViewEnabled)
+  const setBreakViewAxis = useToolStore((state) => state.setBreakViewAxis)
   const dpr: [number, number] = graphicsQuality === 'fastest' ? [0.6, 1] : graphicsQuality === 'quality' ? [1, 2] : [1, 1.6]
   const gridStep = Math.max(0.08, gridSpacing / sceneMillimetres)
   const gridDivisions = Math.min(160, Math.max(8, Math.round(20 / gridStep)))
   const hint = tool !== 'measure'
     ? t('app.viewportHint')
-    : measureMode === 'angle'
-      ? t('ui.measure_angle_hint')
-      : measureMode === 'radius' ? t('ui.measure_radius_hint') : t('app.measureHint')
+    : measureMode === 'size'
+      ? t('ui.measure_size_hint')
+      : measureMode === 'angle'
+        ? t('ui.measure_angle_hint')
+        : measureMode === 'radius' ? t('ui.measure_radius_hint') : t('app.measureHint')
   // A lost WebGL context (for example after many instances shared the GPU) can
   // be recovered without restarting the app.
   const [viewportKey, setViewportKey] = useState(0)
@@ -872,7 +1385,7 @@ export default function Viewport({ selectedMeshId = null, onSelectMesh = () => u
 
 
   return (
-    <section className={`viewport${tool !== 'orbit' ? ' tool-measure' : ''}`} aria-label="3D viewport">
+    <section className={`viewport${tool !== 'orbit' ? ' tool-measure' : ''}`} aria-label={t('ui.viewport_label')}>
       <div className="viewport-topline">
         <span className="viewport-mode">
           <i />
@@ -912,13 +1425,26 @@ export default function Viewport({ selectedMeshId = null, onSelectMesh = () => u
         <Scene selectedMeshId={selectedMeshId} onSelectMesh={onSelectMesh} />
       </Canvas>
       <ReferenceOverlay />
+      {breakViewEnabled && (
+        <div
+          className="break-view-controls"
+          data-break-view={breakViewAxis}
+          style={{
+            position: 'absolute', top: 10, left: '50%', transform: 'translateX(-50%)',
+            display: 'flex', gap: 4, alignItems: 'center', background: 'var(--panel-raised, #1c2229)',
+            color: 'var(--text, #e6edf3)', padding: '3px 8px', borderRadius: 5, fontSize: 10,
+            border: '1px solid var(--border, #2b3440)', zIndex: 6, pointerEvents: 'auto',
+          }}
+        >
+          <span>{t('ui.break_view')}</span>
+          <button type="button" data-break-axis="x" className={breakViewAxis === 'x' ? 'on' : ''} onClick={() => setBreakViewAxis('x')}>X</button>
+          <button type="button" data-break-axis="y" className={breakViewAxis === 'y' ? 'on' : ''} onClick={() => setBreakViewAxis('y')}>Y</button>
+          <button type="button" data-break-view-exit onClick={() => setBreakViewEnabled(false)}>✕</button>
+        </div>
+      )}
       {viewCubeVisible && <div className="viewport-cube"><span>{t('app.viewCube')}</span><strong>{t('app.front').slice(0, 1)}</strong><small>{t('app.home')}</small></div>}
       <div className="viewport-compass"><span className="compass-n">Z</span><div /><span className="compass-x">X</span></div>
       <div className="viewport-bottomline"><span className="viewport-hint">{hint}</span></div>
     </section>
   )
 }
-
-
-
-

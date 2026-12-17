@@ -59,6 +59,13 @@ const dynamicKeys = [
   ...['down', 'up', 'x', 'z'].map((direction) => `fea_dir_${direction}`),
   ...['bottom', 'left', 'right'].map((fixture) => `fea_fix_${fixture}`),
   ...[...new Set(FURNITURE_PROJECTS.flatMap((entry) => assembledProjectGroups(buildFurnitureProject(entry.id)).map((group) => `project_group_${group.key}`)))],
+  // Skeleton view dialog picks its labels and descriptions by mode name.
+  ...['shaded', 'xray', 'skeleton', 'wireframe', 'ghost'].flatMap((mode) => {
+    const name = mode[0].toUpperCase() + mode.slice(1)
+    return [`app.skeleton${name}`, `app.skeleton${name}Desc`]
+  }),
+  'app.skeletonTitle', 'app.skeletonHint', 'app.skeletonClose', 'app.skeletonActive',
+  'app.viewportModeShaded', 'app.viewportModeWireframe', 'app.viewportModeGhost',
 ]
 
 const dataKeys = [
@@ -90,6 +97,24 @@ describe('Tools and Manufacturing translations', () => {
     expect(missing).toEqual([])
   })
 
+  it('does not leave English feature labels in another language', () => {
+    const keys = [
+      'ui.ft_boss', 'ui.nav_updates', 'ui.layout_panels',
+      'app.sweep', 'app.loft', 'app.surfaceSweep', 'app.surfaceLoft',
+      'app.partBuilder', 'app.recognise',
+    ]
+    const leftovers: string[] = []
+    for (const key of keys) {
+      const english = resolve('en', key)
+      for (const language of LANGUAGES) {
+        if (language === 'en') continue
+        const value = resolve(language, key)
+        if (typeof value === 'string' && value === english) leftovers.push(`${language}:${key}=${value}`)
+      }
+    }
+    expect(leftovers).toEqual([])
+  })
+
   it('reports English text left inside a translation', () => {
     const ribbonAll = RIBBON_TABS.flatMap((tab) => TAB_GROUPS[tab].flatMap((group) => [
       `app.${group.caption}`,
@@ -113,5 +138,96 @@ describe('Tools and Manufacturing translations', () => {
       }
       if (suspects.length) console.log('ENGLISH_LEFT', language, suspects.length, suspects.slice(0, 60))
     }
+  })
+
+  it('has no untranslated multi-word UI string in any of the eight languages', () => {
+    // Single words are often legitimate cognates or units, but a whole English
+    // sentence left in another language is always a packaging mistake. Only
+    // product names and the three genuine cognates below may stay identical.
+    const flatten = (node: unknown, prefix = '', out = new Map<string, string>()): Map<string, string> => {
+      if (typeof node === 'string') out.set(prefix, node)
+      else if (node && typeof node === 'object') {
+        for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+          flatten(value, prefix ? `${prefix}.${key}` : key, out)
+        }
+      }
+      return out
+    }
+    const catalogues = Object.fromEntries(
+      LANGUAGES.map((language) => [language, flatten(mergedResources[language].translation)]),
+    )
+    const allowed = new Set([
+      // Shared furniture hardware product names.
+      'ui.hw_hinge_cliptop110', 'ui.hw_hinge_cliptop71b',
+      'ui.hw_lift_aventos_hf', 'ui.hw_lift_aventos_hl', 'ui.hw_lift_aventos_hk',
+      'ui.hw_connector_cabineo',
+      // German "Position, mm" and Estonian "Mass, kg" are correct native words.
+      'ui.project_part_position', 'ui.adv_draw_mass',
+    ])
+    const multiword = /[A-Za-zÀ-ž]{3,}[\s,.;:–—-]+[A-Za-zÀ-ž]{2,}/
+    const untranslated: string[] = []
+    for (const language of LANGUAGES) {
+      if (language === 'en') continue
+      for (const [key, value] of catalogues[language]) {
+        if (allowed.has(key) || !multiword.test(value)) continue
+        if (value === catalogues.en.get(key)) untranslated.push(`${language}:${key}=${JSON.stringify(value)}`)
+      }
+    }
+    expect(untranslated).toEqual([])
+  })
+
+  it('describes every skeleton view in all eight languages', () => {
+    const catalogues = Object.fromEntries(LANGUAGES.map((language) => [
+      language,
+      mergedResources[language].translation as unknown as { app: Record<string, string> },
+    ]))
+    const keys = [
+      'skeletonTitle', 'skeletonHint', 'skeletonClose', 'skeletonActive',
+      'viewportModeXray', 'viewportModeSkeleton',
+      ...['Shaded', 'Xray', 'Skeleton', 'Wireframe', 'Ghost'].flatMap((name) => [
+        `skeleton${name}`, `skeleton${name}Desc`,
+      ]),
+    ]
+    const missing: string[] = []
+    const copiedEnglish: string[] = []
+    for (const language of LANGUAGES) {
+      for (const key of keys) {
+        const value = catalogues[language].app[key]
+        if (typeof value !== 'string' || !value.trim()) missing.push(`${language}:app.${key}`)
+        if (language !== 'en' && key.endsWith('Desc') && value === catalogues.en.app[key]) {
+          copiedEnglish.push(`${language}:app.${key}`)
+        }
+      }
+    }
+    expect(missing).toEqual([])
+    expect(copiedEnglish).toEqual([])
+    for (const language of LANGUAGES) {
+      const descriptions = ['Shaded', 'Xray', 'Skeleton', 'Wireframe', 'Ghost']
+        .map((name) => catalogues[language].app[`skeleton${name}Desc`])
+      expect(new Set(descriptions).size, language).toBe(5)
+    }
+  })
+
+  it('has no Latvian-only letters left in the other seven languages', () => {
+    const flatten = (node: unknown, prefix = '', out = new Map<string, string>()): Map<string, string> => {
+      if (typeof node === 'string') out.set(prefix, node)
+      else if (node && typeof node === 'object') {
+        for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+          flatten(value, prefix ? `${prefix}.${key}` : key, out)
+        }
+      }
+      return out
+    }
+    const latvianOnly = /[āēģīķļņ]/i
+    const leaks: string[] = []
+    for (const language of LANGUAGES) {
+      if (language === 'lv') continue
+      for (const [key, value] of flatten(mergedResources[language].translation)) {
+        // The native language name "Latviešu" is intentionally shown as-is in
+        // every language picker; every other Latvian-only spelling is a leak.
+        if (latvianOnly.test(value.replace(/Latviešu/g, ''))) leaks.push(`${language}:${key}=${JSON.stringify(value).slice(0, 160)}`)
+      }
+    }
+    expect(leaks).toEqual([])
   })
 })

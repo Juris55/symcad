@@ -7,6 +7,7 @@ import { edgeThicknessFor, railSpecs, type FurnitureProject, type HangingRailSpe
 import { PROFILE_REVEAL, profileById, type ProfileHandleSpec } from './furnitureHardware'
 import { compositionUnitProjects } from './furnitureComposition'
 import { projectGroupStyle } from './furniturePreview'
+import { partWoodColor } from './furnitureColors'
 
 /**
  * From a furniture project to bodies and programs.
@@ -578,36 +579,53 @@ export interface AssembledGroup {
 
 /** The assembled furniture split into the shop's colour groups. */
 export function assembledProjectGroups(project: FurnitureProject): AssembledGroup[] {
-  const groups: Record<AssembledGroup['key'], BufferGeometry[]> = {
-    carcass: [], fronts: [], worktop: [], plinth: [], legs: [], hardware: [],
+  type GroupKey = AssembledGroup['key']
+  // A part with its own wood colour gets its own bucket under the same group
+  // key, so the piece shows each chosen colour instead of one merged block.
+  const buckets = new Map<string, { key: GroupKey; color?: string; pieces: BufferGeometry[] }>()
+  const pushPiece = (key: GroupKey, geometry: BufferGeometry, color?: string) => {
+    const id = `${key}|${color ?? ''}`
+    const bucket = buckets.get(id) ?? { key, ...(color ? { color } : {}), pieces: [] }
+    bucket.pieces.push(geometry)
+    buckets.set(id, bucket)
+  }
+  const accentPiece = (key: GroupKey, geometry: BufferGeometry) => {
+    const id = `${key}|`
+    const bucket = buckets.get(id) ?? { key, pieces: [] }
+    bucket.pieces.push(geometry)
+    buckets.set(id, bucket)
   }
   for (const part of project.parts) {
     const geometry = boxAt(part.assembly.position, part.assembly.size, part.shape ?? 'rect')
     const role = part.role
-    if (role === 'doorLeft' || role === 'doorRight' || role === 'upperDoorLeft' || role === 'upperDoorRight' || role === 'drawerFront') groups.fronts.push(geometry)
-    else if (role === 'worktop') groups.worktop.push(geometry)
-    else if (role === 'plinth') groups.plinth.push(geometry)
-    else groups.carcass.push(geometry)
+    const chosen = partWoodColor(project.options, part)
+    if (role === 'doorLeft' || role === 'doorRight' || role === 'upperDoorLeft' || role === 'upperDoorRight' || role === 'drawerFront') pushPiece('fronts', geometry, chosen)
+    else if (role === 'worktop') pushPiece('worktop', geometry, chosen)
+    else if (role === 'plinth') pushPiece('plinth', geometry, chosen)
+    else pushPiece('carcass', geometry, chosen)
   }
-  groups.legs.push(...projectLegPieces(project))
-  groups.hardware.push(...projectHandlePieces(project))
-  for (const rail of projectRailGeometries(project)) groups.hardware.push(rail)
+  for (const geometry of projectLegPieces(project)) accentPiece('legs', geometry)
+  for (const geometry of projectHandlePieces(project)) accentPiece('hardware', geometry)
+  for (const rail of projectRailGeometries(project)) accentPiece('hardware', rail)
   const style = projectGroupStyle(project)
   const result: AssembledGroup[] = []
-  const styleKey: Record<Exclude<AssembledGroup['key'], 'legs'>, 'carcass' | 'front' | 'worktop' | 'plinth' | 'metal'> = {
+  const styleKey: Record<Exclude<GroupKey, 'legs'>, 'carcass' | 'front' | 'worktop' | 'plinth' | 'metal'> = {
     carcass: 'carcass', fronts: 'front', worktop: 'worktop', plinth: 'plinth', hardware: 'metal',
   }
-  for (const key of ['carcass', 'fronts', 'worktop', 'plinth', 'legs', 'hardware'] as const) {
-    if (!groups[key].length) continue
-    const merged = mergeGeometryList(groups[key])
-    for (const piece of groups[key]) piece.dispose()
+  const order: GroupKey[] = ['carcass', 'fronts', 'worktop', 'plinth', 'legs', 'hardware']
+  const ordered = [...buckets.values()].sort((first, second) => order.indexOf(first.key) - order.indexOf(second.key))
+  for (const bucket of ordered) {
+    const merged = mergeGeometryList(bucket.pieces)
+    for (const piece of bucket.pieces) piece.dispose()
     if (!merged) continue
     merged.computeVertexNormals()
     merged.computeBoundingBox()
     merged.computeBoundingSphere()
-    result.push(key === 'legs'
-      ? { key, geometry: merged, color: LEG_PLASTIC_COLOR, material: 'plastic' }
-      : { key, geometry: merged, ...style[styleKey[key]] })
+    result.push(bucket.key === 'legs'
+      ? { key: bucket.key, geometry: merged, color: LEG_PLASTIC_COLOR, material: 'plastic' }
+      : bucket.color
+        ? { key: bucket.key, geometry: merged, color: bucket.color, material: 'wood' }
+        : { key: bucket.key, geometry: merged, ...style[styleKey[bucket.key]] })
   }
   return result
 }
@@ -723,9 +741,9 @@ const JOINERY_NAMES: Partial<Record<string, string>> = {  hingeCup: 'ui.hw_hinge
 
 /**
  * Panel axes ordered as (feature x, feature y, panel thickness) in assembly
- * coordinates. A part's own coordinates always run width Ć— height, and the
- * assembled piece keeps that convention ā€” width along X, height along Y,
- * thickness along Z ā€” except for a side panel or a drawer side, which stands
+ * coordinates. A part's own coordinates always run width × height, and the
+ * assembled piece keeps that convention — width along X, height along Y,
+ * thickness along Z — except for a side panel or a drawer side, which stands
  * on edge: its width (depth) runs along Z and its thickness along X.
  */
 function panelAxes(part: ProjectPart): [number, number, number] {
@@ -1072,7 +1090,7 @@ export function splitProjectGeometry(project: FurnitureProject): SplitPart[] {
     geometry.computeBoundingBox()
     result.push({
       part,
-      name: `${part.code} ${part.quantity > 1 ? `Ć—${part.quantity} ` : ''}${part.width}Ć—${part.height}Ć—${part.thickness}`,
+      name: `${part.code} ${part.quantity > 1 ? `×${part.quantity} ` : ''}${part.width}×${part.height}×${part.thickness}`,
       geometry,
     })
     cursorX += width + GAP
@@ -1113,12 +1131,32 @@ export function projectPrograms(project: FurnitureProject, machine: MachineSetti
  * pauses with M0 so the operator changes the blank, and only the last program
  * ends with M30.
  */
-export function combinedProjectGcode(project: FurnitureProject, machine: MachineSettings): { text: string; programs: ProjectProgram[]; minutes: number } {
+export interface CombinedGcodeLabels {
+  projectName?: string
+  partName?: (part: FurnitureProject['parts'][number]) => string
+  parts?: string
+  programs?: string
+  part?: string
+  size?: string
+  material?: string
+  banding?: string
+  nextBlank?: string
+}
+
+export function combinedProjectGcode(project: FurnitureProject, machine: MachineSettings, labels: CombinedGcodeLabels = {}): { text: string; programs: ProjectProgram[]; minutes: number } {
   const programs = projectPrograms(project, machine)
+  const projectName = labels.projectName ?? project.nameKey.replace(/^ui\./, '').replace(/_/g, ' ')
+  const partsWord = labels.parts ?? 'parts'
+  const programsWord = labels.programs ?? 'programs'
+  const partWord = labels.part ?? 'PART'
+  const sizeWord = labels.size ?? 'size'
+  const materialWord = labels.material ?? 'material'
+  const bandingWord = labels.banding ?? 'edge banding'
+  const nextBlank = labels.nextBlank ?? 'change the blank to the next part'
   const lines: string[] = [
-    `; SymCad furniture run ā€” ${project.nameKey}`,
-    `; ${project.parts.length} parts, ${programs.length} programs, ABS ${project.edgeThickness} mm`,
-    `; project created by SymCad 0.13.73`,
+    `; SymCad ${projectName}`,
+    `; ${project.parts.length} ${partsWord}, ${programs.length} ${programsWord}, ABS ${project.edgeThickness} mm`,
+    `; SymCad 0.13.75`,
   ]
   for (const [index, entry] of programs.entries()) {
     const { part, result } = entry
@@ -1126,22 +1164,24 @@ export function combinedProjectGcode(project: FurnitureProject, machine: Machine
       .map((edge) => `${edge[0].toUpperCase()} ${edgeThicknessFor(part, edge)}`)
       .join(' ')
     lines.push('', '; ============================================================',
-      `; PART ${part.code}  ${part.nameKey.replace('ui.', '')}`,
-      `; size ${part.width} Ć— ${part.height} Ć— ${part.thickness} mm  material ${part.material}`,
-      `; edge banding ${edges}`,
+      `; ${partWord} ${part.code}  ${labels.partName?.(part) ?? part.nameKey.replace(/^ui\./, '')}`,
+      `; ${sizeWord} ${part.width} × ${part.height} × ${part.thickness} mm  ${materialWord} ${part.material}`,
+      `; ${bandingWord} ${edges}`,
       '; ============================================================')
     const body = result.text.replace(/M30\s*$/, '').trimEnd()
     lines.push(body)
-    if (index < programs.length - 1) lines.push('', 'M5', `G0 Z${machine.safeZ}`, 'G0 X0 Y0', 'M0', `; change the blank to the next part`)
+    if (index < programs.length - 1) lines.push('', 'M5', `G0 Z${machine.safeZ}`, 'G0 X0 Y0', 'M0', `; ${nextBlank}`)
   }
   lines.push('', 'M5', `G0 Z${machine.safeZ}`, 'G0 X0 Y0', 'M30')
   const minutes = Math.round(programs.reduce((sum, entry) => sum + entry.result.minutes, 0) * 10) / 10
   return { text: `${lines.join('\n')}\n`, programs, minutes }
 }
 
-export function projectProgramsSummary(programs: ProjectProgram[]): string {
+export interface ProjectSummaryLabels { programs?: string; setups?: string; toolChanges?: string }
+
+export function projectProgramsSummary(programs: ProjectProgram[], labels: ProjectSummaryLabels = {}): string {
   const setups = programs.reduce((sum, entry) => sum + entry.result.setups.length, 0)
   const changes = programs.reduce((sum, entry) => sum + entry.result.toolChanges, 0)
-  return `${programs.length} programs Ā· ${setups} setups Ā· ${changes} tool changes`
+  return `${programs.length} ${labels.programs ?? 'programs'} · ${setups} ${labels.setups ?? 'setups'} · ${changes} ${labels.toolChanges ?? 'tool changes'}`
 }
 

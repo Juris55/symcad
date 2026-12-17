@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mergedResources } from '../src/renderer/i18n'
+import { translationCoverage } from '../src/renderer/i18n/aliases'
 import type { SupportedLanguage } from '../src/renderer/i18n/resources'
 
 const languages: SupportedLanguage[] = ['en', 'lv', 'ru', 'de', 'uk', 'lt', 'et', 'kk']
@@ -26,6 +27,12 @@ describe('i18n complete coverage', () => {
       if (missing.length) gaps.push(`${language}: ${missing.slice(0, 10).join(', ')}`)
     }
     expect(gaps).toEqual([])
+  })
+
+  it('reports 100% for every language after technical names and brands are excluded', () => {
+    for (const language of languages) {
+      expect(translationCoverage(language), language).toBe(100)
+    }
   })
 
   it('every key the renderer asks for is in the catalogue', () => {

@@ -3,6 +3,7 @@ import type { FurnitureProject, ProjectPart } from './furnitureProjects'
 import { railSpecs } from './furnitureProjects'
 import { hardwareBoxes, profileRailBoxes } from './furnitureProjectGeometry'
 import { materialColor } from './materials'
+import { normalizeWoodColor, partWoodColor, woodColorMode } from './furnitureColors'
 
 /**
  * Small pictures and plain-language notes for a finished piece.
@@ -67,8 +68,18 @@ export function bodyColor(role: string, material: string): string {
   return base
 }
 
-export function partColor(part: ProjectPart): string {
+export function partColor(part: ProjectPart, project?: FurnitureProject): string {
+  if (project) {
+    const chosen = partWoodColor(project.options, part)
+    if (chosen) return chosen
+  }
   return bodyColor(part.role, part.material)
+}
+
+/** The colour of one body in the 3D review, honouring wood colour overrides. */
+export function previewBodyColor(project: FurnitureProject, body: { key: string; role: string; material: string }): string {
+  const chosen = partWoodColor(project.options, { code: body.key, material: body.material })
+  return chosen ?? bodyColor(body.role, body.material)
 }
 
 /** The colours the assembled view uses for its five merged bodies. */
@@ -76,11 +87,15 @@ export function projectGroupStyle(project: FurnitureProject): Record<PreviewGrou
   const carcass = materialColor(project.options.material, GROUP_COLORS.carcass)
   const front = materialColor(project.options.doorMaterial || project.options.material, GROUP_COLORS.front)
   const worktop = materialColor(project.options.worktopMaterial, GROUP_COLORS.worktop)
+  // One chosen colour paints every wooden group; metal stays metal.
+  const single = woodColorMode(project.options) === 'single'
+    ? normalizeWoodColor(project.options.woodColor)
+    : undefined
   return {
-    carcass: { color: carcass, material: 'wood' },
-    front: { color: shadeColor(front, 0.06), material: 'wood' },
-    worktop: { color: shadeColor(worktop, -0.04), material: 'wood' },
-    plinth: { color: shadeColor(carcass, -0.24), material: 'wood' },
+    carcass: { color: single ?? carcass, material: 'wood' },
+    front: { color: single ?? shadeColor(front, 0.06), material: 'wood' },
+    worktop: { color: single ?? shadeColor(worktop, -0.04), material: 'wood' },
+    plinth: { color: single ?? shadeColor(carcass, -0.24), material: 'wood' },
     metal: { color: GROUP_COLORS.metal, material: 'steel' },
   }
 }
@@ -116,7 +131,7 @@ export function previewBoxes(project: FurnitureProject): PreviewBox[] {
     key: part.code,
     role: part.role,
     group: partGroup(part.role),
-    color: partColor(part),
+    color: partColor(part, project),
     position: [part.assembly.position[0], part.assembly.position[1], part.assembly.position[2]] as [number, number, number],
     size: [...part.assembly.size] as [number, number, number],
     shape: part.shape ?? 'rect',

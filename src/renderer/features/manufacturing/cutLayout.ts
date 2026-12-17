@@ -1,3 +1,4 @@
+import i18n from '../../i18n'
 import { formatDimension, roundDimension } from './furnitureDimensions'
 import type { CutServiceEdge, CutServicePart } from './cutService'
 import { edgeMark } from './cutService'
@@ -628,7 +629,7 @@ export function cutPlanHtml(
   material: (id: string) => string = (id) => id,
 ): string {
   if (!plan.sheets.length) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>${xml(texts.title)}</title></head><body><h1>${xml(texts.title)}</h1><p>${xml(texts.oversize)}</p></body></html>`
+    return `<!doctype html><html lang="${i18n.language || 'en'}"><head><meta charset="utf-8"><title>${xml(texts.title)}</title></head><body><h1>${xml(texts.title)}</h1><p>${xml(texts.oversize)}</p></body></html>`
   }
   const absHead = texts.abs ?? texts.edge ?? 'ABS'
   const pages = plan.sheets.map((sheet) => {
@@ -664,7 +665,7 @@ export function cutPlanHtml(
       + `</section>`
   }).join('')
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${xml(texts.title)}</title><style>`
+  return `<!doctype html><html lang="${i18n.language || 'en'}"><head><meta charset="utf-8"><title>${xml(texts.title)}</title><style>`
     + `@page{size:A4 landscape;margin:7mm}html,body{background:#fff;color:#0f172a}`
     + `body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}`
     + `h1{font-size:12pt;margin:0 0 1mm}h2{font-size:8.5pt;margin:1mm 0}p{font-size:7.5pt;margin:0.4mm 0}`

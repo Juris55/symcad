@@ -3,6 +3,7 @@ import { toolById } from './toolLibrary'
 import { SETUP_NOTES, type FurnitureOp, type FurnitureSetup } from './furniture'
 import type { MachineSettings } from './toolpath'
 import type { LaserJob } from './laser'
+import type { CamJob } from './cam'
 
 /**
  * Machine simulation before the G-code leaves the office.
@@ -16,7 +17,7 @@ import type { LaserJob } from './laser'
  */
 export type SimKind = 'setup' | 'tool' | 'rapid' | 'plunge' | 'cut' | 'retract' | 'laser'
 
-export type SimSetup = FurnitureSetup | 'laser'
+export type SimSetup = FurnitureSetup | 'laser' | 'cam'
 
 /** Which machine does the work: a drill, a milling cutter or a laser head. */
 export type SimProcess = 'drill' | 'mill' | 'laser'
@@ -274,6 +275,52 @@ export function simulateFurniture(ops: FurnitureOp[], machine: MachineSettings, 
   }
 }
 
+/** Timeline of an imported or planned CNC milling program. */
+export function simulateCam(job: CamJob): SimTimeline {
+  const state: Builder = { steps: [], cutLength: 0, rapidLength: 0, seconds: 0, clock: 0, toolChanges: 0, setups: [], warnings: [] }
+  const safeZ = job.stock.top + 5
+  let cursor: SimPoint = { x: 0, y: 0, z: safeZ }
+  state.setups.push({ setup: 'cam', rotation: 0, steps: 0, ops: job.ops.length })
+  push(state, {
+    kind: 'setup', process: 'mill', setup: 'cam', toolId: 'cam', labelKey: 'ui.furn_setup_top',
+    from: cursor, to: cursor, feed: 0, diameter: job.tool.diameter, opIndex: 0, duration: 450,
+  })
+  if (job.ops.length) {
+    state.toolChanges = 1
+    push(state, {
+      kind: 'tool', process: 'mill', setup: 'cam', toolId: 'cam', labelKey: 'ui.sim_step_tool',
+      from: cursor, to: cursor, feed: 0, diameter: job.tool.diameter, opIndex: 0, duration: 500,
+    })
+  }
+  for (const [opIndex, op] of job.ops.entries()) {
+    for (const move of op.moves) {
+      const kind: SimKind = move.rapid
+        ? 'rapid'
+        : (Math.abs(move.z - cursor.z) > 1e-6 && Math.hypot(move.x - cursor.x, move.y - cursor.y) < 1e-6 ? 'plunge' : 'cut')
+      push(state, {
+        kind, process: 'mill', setup: 'cam', toolId: 'cam', labelKey: `ui.sim_step_${kind}`,
+        from: cursor, to: { x: move.x, y: move.y, z: move.z },
+        feed: job.feed, diameter: job.tool.diameter, opIndex: opIndex + 1,
+      })
+      cursor = { x: move.x, y: move.y, z: move.z }
+    }
+  }
+  const info = state.setups[0]
+  info.steps = state.steps.length
+  return {
+    steps: state.steps,
+    width: job.stock.width,
+    height: job.stock.depth,
+    thickness: Math.max(0.1, job.stock.top - job.stock.bottom),
+    minutes: job.stats.minutes,
+    cutLength: Math.round(job.stats.cutLength),
+    rapidLength: Math.round(job.stats.rapidLength),
+    setups: state.setups,
+    toolChanges: job.ops.length ? 1 : 0,
+    warnings: [],
+  }
+}
+
 /** Timeline of a laser job: pierce, cut and engrave segments. */
 export function simulateLaser(job: LaserJob): SimTimeline {
   const all = job.ops.flatMap((op) => op.points)
@@ -404,8 +451,8 @@ export function simulationSvg(timeline: SimTimeline, stepIndex: number, tx: (key
   const stripY = height + pad * 2 + depth
   const scale = Math.min(1, 900 / viewWidth)
   const steps = timeline.steps.slice(0, Math.max(0, Math.min(stepIndex + 1, timeline.steps.length)))
-  const edge = steps.filter((step) => step.setup !== 'top' && step.setup !== 'laser')
-  const face = steps.filter((step) => step.setup === 'top' || step.setup === 'laser')
+  const edge = steps.filter((step) => step.setup !== 'top' && step.setup !== 'laser' && step.setup !== 'cam')
+  const face = steps.filter((step) => step.setup === 'top' || step.setup === 'laser' || step.setup === 'cam')
   const current = timeline.steps[Math.min(stepIndex, Math.max(0, timeline.steps.length - 1))]
   const total = Math.max(1, timeline.steps.length)
   const progress = Math.max(0, Math.min(1, (stepIndex + 1) / total))
@@ -439,7 +486,7 @@ export function simulationSvg(timeline: SimTimeline, stepIndex: number, tx: (key
 
   const head = (() => {
     if (!current || current.kind === 'setup' || current.kind === 'tool') return ''
-    const onFace = current.setup === 'top' || current.setup === 'laser'
+    const onFace = current.setup === 'top' || current.setup === 'laser' || current.setup === 'cam'
     const point = onFace ? toFace(current.to) : toEdge(current.to)
     const colour = PROCESS_COLOUR[current.process]
     const radius = Math.max(2.2, current.diameter / 2)

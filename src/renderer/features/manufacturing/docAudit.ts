@@ -84,7 +84,13 @@ export function diffBodies(before: BodySnapshot[], after: BodySnapshot[]): BodyC
   const current = new Map(after.map((body) => [body.id, body]))
   for (const body of after) {
     const old = previous.get(body.id)
-    if (!old) { changes.push({ id: body.id, name: body.name, kind: 'added', detail: 'added' }); continue }
+    if (!old) {
+      changes.push({
+        id: body.id, name: body.name, kind: 'added',
+        detail: `+${body.fingerprint.volume} mm³, +${body.fingerprint.triangles} △, ${body.fingerprint.hash}`,
+      })
+      continue
+    }
     if (old.fingerprint.hash === body.fingerprint.hash) continue
     const volume = body.fingerprint.volume - old.fingerprint.volume
     const triangles = body.fingerprint.triangles - old.fingerprint.triangles
@@ -96,7 +102,12 @@ export function diffBodies(before: BodySnapshot[], after: BodySnapshot[]): BodyC
     })
   }
   for (const body of before) {
-    if (!current.has(body.id)) changes.push({ id: body.id, name: body.name, kind: 'removed', detail: 'removed' })
+    if (!current.has(body.id)) {
+      changes.push({
+        id: body.id, name: body.name, kind: 'removed',
+        detail: `−${body.fingerprint.volume} mm³, −${body.fingerprint.triangles} △, ${body.fingerprint.hash}`,
+      })
+    }
   }
   return changes
 }

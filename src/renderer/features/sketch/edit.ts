@@ -8,7 +8,8 @@
  */
 
 import type { DimensionRef, Pt, SketchDimension, SketchEntity } from './types'
-import { angleOf, dist, mid, pointAtAngle, toRadians, translateEntity } from './geometry'
+import { angleOf, arcSweep, dist, mid, pointAtAngle, toRadians, translateEntity } from './geometry'
+import { entityLength, scaleEntityLength } from './videoTools'
 
 /** Fields the selection inspector can edit, per entity kind. */
 export type EntityField = 'length' | 'angle' | 'diameter' | 'width' | 'height' | 'x' | 'y'
@@ -62,7 +63,7 @@ export function entityFieldValue(entity: SketchEntity, field: EntityField): numb
     case 'length': return entity.kind === 'line' ? dist(entity.a, entity.b) : 0
     // An arc's "angle" is its sweep: the field used to report the start angle,
     // so typing a new sweep appeared to be ignored.
-    case 'angle': return entity.kind === 'line' ? angleOf(entity.a, entity.b) : entity.kind === 'arc' ? entity.endAngle - entity.startAngle : 0
+    case 'angle': return entity.kind === 'line' ? angleOf(entity.a, entity.b) : entity.kind === 'arc' ? arcSweep(entity.startAngle, entity.endAngle) : 0
     case 'diameter': return entity.kind === 'circle' || entity.kind === 'arc' ? entity.radius * 2 : 0
     case 'width':
       if (entity.kind === 'ellipse') return entity.rx * 2
@@ -129,8 +130,9 @@ export function setEntityField(entity: SketchEntity, field: EntityField, value: 
     case 'arc':
       if (field === 'diameter') return safe < 0.02 ? null : { ...entity, radius: safe / 2 }
       if (field === 'angle') {
-        const sweep = entity.endAngle - entity.startAngle
-        return { ...entity, endAngle: entity.startAngle + (sweep === 0 ? value : Math.sign(sweep) * Math.abs(value)) }
+        // Arcs are always counter-clockwise from start to end, so a new sweep
+        // simply moves the end angle forward from the start.
+        return { ...entity, endAngle: entity.startAngle + safe }
       }
       return null
     case 'ellipse':
@@ -308,6 +310,17 @@ export function applyDimension(
 ): { entities: SketchEntity[]; dimension: SketchDimension } {
   const updated: SketchDimension = { ...dimension, value }
 
+  // Path length: scale the whole entity so its length matches the typed value.
+  if (dimension.kind === 'path') {
+    const ref = dimension.refs?.[0]
+    if (!ref) return { entities, dimension: updated }
+    const entity = entities.find((entry) => entry.id === ref.entity)
+    if (!entity) return { entities, dimension: updated }
+    const scaled = scaleEntityLength(entity, value)
+    if (!scaled) return { entities, dimension: updated }
+    return { entities: entities.map((entry) => (entry.id === entity.id ? scaled : entry)), dimension: updated }
+  }
+
   if (dimension.kind === 'radius' || dimension.kind === 'diameter') {
     const target = dimension.points[0]
     if (!target) return { entities, dimension: updated }
@@ -338,20 +351,37 @@ export function applyDimension(
     if (refs?.length === 2) {
       const boundStart = refPoint(entities, refs[0])
       const boundEnd = refPoint(entities, refs[1])
-      const current = boundStart && boundEnd ? dist(boundStart, boundEnd) : 0
+      const rawDx = boundStart && boundEnd ? boundEnd.x - boundStart.x : 0
+      const rawDy = boundStart && boundEnd ? boundEnd.y - boundStart.y : 0
+      const lock = dimension.orientLock
+      let current = boundStart && boundEnd ? dist(boundStart, boundEnd) : 0
+      let dirX = current > 0.0001 ? rawDx / current : 0
+      let dirY = current > 0.0001 ? rawDy / current : 0
+      let target = boundStart && boundEnd && current > 0.0001
+        ? { x: boundStart.x + rawDx * (value / current), y: boundStart.y + rawDy * (value / current) }
+        : { x: 0, y: 0 }
+      if (boundStart && boundEnd && lock) {
+        if (lock === 'horizontal') {
+          current = Math.abs(rawDx)
+          dirX = rawDx >= 0 ? 1 : -1
+          dirY = 0
+          target = { x: boundStart.x + dirX * value, y: boundEnd.y }
+        } else {
+          current = Math.abs(rawDy)
+          dirX = 0
+          dirY = rawDy >= 0 ? 1 : -1
+          target = { x: boundEnd.x, y: boundStart.y + dirY * value }
+        }
+      }
       if (boundStart && boundEnd && current > 0.01 && value > 0.001) {
         const factor = value / current
-        const target = {
-          x: boundStart.x + (boundEnd.x - boundStart.x) * factor,
-          y: boundStart.y + (boundEnd.y - boundStart.y) * factor,
-        }
         // Both ends on the same polyline/rectangle: stretch the whole profile
         // along the measured direction instead of skewing a single corner.
         if (refs[0].entity === refs[1].entity) {
           const shared = entities.find((entity) => entity.id === refs[0].entity)
           if (shared && (shared.kind === 'polyline' || shared.kind === 'spline')) {
-            const ux = (boundEnd.x - boundStart.x) / current
-            const uy = (boundEnd.y - boundStart.y) / current
+            const ux = dirX
+            const uy = dirY
             // A rectangle created from its centre grows/shrinks around that
             // centre, so typing a size never moves it off the origin.
             const polylinePoints = shared.kind === 'polyline' ? shared.points : []
@@ -374,8 +404,8 @@ export function applyDimension(
           }
           // A line measured edge-to-edge: stretch it along the dimension axis.
           if (shared && shared.kind === 'line') {
-            const ux = (boundEnd.x - boundStart.x) / current
-            const uy = (boundEnd.y - boundStart.y) / current
+            const ux = dirX
+            const uy = dirY
             const stretch = (vertex: Pt): Pt => {
               const along = (vertex.x - boundStart.x) * ux + (vertex.y - boundStart.y) * uy
               const shift = along * factor - along
@@ -405,7 +435,8 @@ export function applyDimension(
             // diagonally (which also keeps the rectangle centred).
             const dx = moving.x - fixed.x
             const dy = moving.y - fixed.y
-            const targetPoint = Math.abs(dx) >= Math.abs(dy)
+            const useHorizontal = lock ? lock === 'horizontal' : Math.abs(dx) >= Math.abs(dy)
+            const targetPoint = useHorizontal
               ? { x: fixed.x + Math.sign(dx || 1) * value, y: fixed.y }
               : { x: fixed.x, y: fixed.y + Math.sign(dy || 1) * value }
             const adjusted = moveReference(entities, refs[circular.index], targetPoint)
@@ -419,8 +450,8 @@ export function applyDimension(
               }
             }
           }
-          const ux = (boundEnd.x - boundStart.x) / current
-          const uy = (boundEnd.y - boundStart.y) / current
+          const ux = dirX
+          const uy = dirY
           const shift = value - current
           const shifted = entities.map((entity) => entity.id === refs[1].entity
             ? translateEntity(entity, { x: ux * shift, y: uy * shift })
@@ -434,10 +465,16 @@ export function applyDimension(
     }
     const [start, end] = dimension.points
     if (!start || !end) return { entities, dimension: updated }
-    const current = dist(start, end)
+    const lock = dimension.orientLock
+    const current = lock === 'horizontal' ? Math.abs(end.x - start.x)
+      : lock === 'vertical' ? Math.abs(end.y - start.y) : dist(start, end)
     if (!(current > 0.01) || !(value > 0.001)) return { entities, dimension: updated }
     const factor = value / current
-    const scaled: Pt = { x: start.x + (end.x - start.x) * factor, y: start.y + (end.y - start.y) * factor }
+    const scaled: Pt = lock === 'horizontal'
+      ? { x: start.x + Math.sign(end.x - start.x || 1) * value, y: start.y }
+      : lock === 'vertical'
+        ? { x: start.x, y: start.y + Math.sign(end.y - start.y || 1) * value }
+        : { x: start.x + (end.x - start.x) * factor, y: start.y + (end.y - start.y) * factor }
     const line = entities.find((entity): entity is Extract<SketchEntity, { kind: 'line' }> =>
       entity.kind === 'line' && (near(entity.a, start) && near(entity.b, end) || near(entity.a, end) && near(entity.b, start)))
     if (line) {
@@ -454,6 +491,26 @@ export function applyDimension(
   // Angle: rotate the third point around the vertex to the requested opening.
   // refs = [vertex, third] when the dimension was bound to geometry.
   const angleRefs = dimension.refs
+  // Angle to the horizontal axis: refs = [line]. The line turns about the
+  // vertex so its angle from +X matches the typed value (half angle when doubled).
+  if (dimension.kind === 'angle' && angleRefs?.length === 1) {
+    const entity = entities.find((entry) => entry.id === angleRefs[0].entity)
+    if (entity?.kind === 'line') {
+      const vertex = dimension.points[1] ?? entity.a
+      const other = near(vertex, entity.a) ? entity.b : entity.a
+      const length = dist(vertex, other)
+      if (length > 0.01) {
+        const target = toRadians(Math.abs(value))
+        const moved = { x: vertex.x + Math.cos(target) * length, y: vertex.y + Math.sin(target) * length }
+        const updatedLine = near(entity.a, vertex) ? { ...entity, b: moved } : { ...entity, a: moved }
+        const axis = { x: vertex.x + length, y: vertex.y }
+        return {
+          entities: entities.map((entry) => (entry.id === entity.id ? updatedLine : entry)),
+          dimension: { ...updated, points: [axis, vertex, moved] },
+        }
+      }
+    }
+  }
   if (angleRefs?.length === 2) {
     const boundVertex = refPoint(entities, angleRefs[0])
     const boundThird = refPoint(entities, angleRefs[1])
@@ -549,6 +606,7 @@ function dimensionCircularEntity(
 /** Endpoints used when a dimension label is placed, for hit testing on screen. */
 export function dimensionAnchor(dimension: SketchDimension): Pt | null {
   if (dimension.kind === 'angle') return dimension.points[1] ?? null
+  if (dimension.kind === 'path') return dimension.points[0] ?? null
   const [start, end] = dimension.points
   if (!start || !end) return null
   return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
@@ -559,6 +617,20 @@ export function measureDimension(dimension: SketchDimension, entities: SketchEnt
   // Bound dimensions re-measure their own geometry, so the label stays true.
   const refs = dimension.refs
   if (refs?.length) {
+    if (dimension.kind === 'path') {
+      const entity = entities.find((entry) => entry.id === refs[0].entity)
+      if (entity) return { ...dimension, value: entityLength(entity) }
+    }
+    if (dimension.kind === 'angle' && refs.length === 1) {
+      const entity = entities.find((entry) => entry.id === refs[0].entity)
+      if (entity?.kind === 'line') {
+        const vertex = dimension.points[1] ?? entity.a
+        const other = near(vertex, entity.a) ? entity.b : entity.a
+        const length = dist(vertex, other)
+        const axis = { x: vertex.x + length, y: vertex.y }
+        return { ...dimension, value: Math.abs(angleOf(vertex, other)), points: [axis, vertex, other] }
+      }
+    }
     if (dimension.kind === 'radius' || dimension.kind === 'diameter') {
       const entity = entities.find((entry) => entry.id === refs[0].entity)
       if (entity && (entity.kind === 'circle' || entity.kind === 'arc')) {
@@ -572,7 +644,17 @@ export function measureDimension(dimension: SketchDimension, entities: SketchEnt
     if (dimension.kind === 'linear' && refs.length === 2) {
       const start = refPoint(entities, refs[0])
       const end = refPoint(entities, refs[1])
-      if (start && end) return { ...dimension, value: dist(start, end), points: [start, end] }
+      if (start && end) {
+        if (dimension.orientLock) {
+          const horizontal = dimension.orientLock === 'horizontal'
+          const value = Math.abs(horizontal ? end.x - start.x : end.y - start.y)
+          const projected = horizontal
+            ? [{ x: start.x, y: start.y }, { x: end.x, y: start.y }]
+            : [{ x: start.x, y: start.y }, { x: start.x, y: end.y }]
+          return { ...dimension, value, points: projected }
+        }
+        return { ...dimension, value: dist(start, end), points: [start, end] }
+      }
     }
     if (dimension.kind === 'angle' && refs.length === 2) {
       const vertex = refPoint(entities, refs[0])

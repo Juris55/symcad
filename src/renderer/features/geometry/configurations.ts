@@ -60,9 +60,9 @@ export function configurationDiff(first: PartConfiguration, second: PartConfigur
 }
 
 /** CSV design table; numbers use a dot so any spreadsheet can read it back. */
-export function designTableCsv(configurations: PartConfiguration[]): string {
+export function designTableCsv(configurations: PartConfiguration[], nameHeader = 'name'): string {
   const keys = [...new Set(configurations.flatMap((configuration) => Object.keys(configuration.params)))].sort()
-  const header = ['name', ...keys].join(',')
+  const header = [nameHeader, ...keys].join(',')
   const rows = configurations.map((configuration) => [
     `"${configuration.name.replace(/"/g, '""')}"`,
     ...keys.map((key) => String(configuration.params[key] ?? '')),

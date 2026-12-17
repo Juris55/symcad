@@ -1,12 +1,13 @@
-import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LANGUAGES } from './i18n/languages'
 import {
   Activity, Box, Camera, ChevronDown, ChevronRight, Circle, Command, Copy, Crosshair, Cuboid, Eye, EyeOff,
-  Bug, FilePlus2, FolderOpen, Grid2X2, HelpCircle, Keyboard, QrCode, Layers3, Maximize2, Minimize2, Minus, MoreHorizontal, Move3D, Package, BookOpen, Download,
-  PanelLeftClose, PanelRightClose, Pencil, Plus, Power, Redo2, Rocket, Rotate3D, Ruler, Save, Search, Settings2, GitBranch, Trash2, Undo2, X,
+  Bug, FilePlus2, FolderOpen, Grid2X2, HelpCircle, Keyboard, Magnet, QrCode, Layers3, Maximize2, Minimize2, Minus, MoreHorizontal, Move3D, Package, BookOpen, Download,
+  PanelLeftClose, PanelRightClose, Pencil, Plus, Power, Redo2, Rocket, Rotate3D, Ruler, Save, Scissors, Search, Settings2, GitBranch, Trash2, Undo2, X, Sparkles,
 } from 'lucide-react'
 import { changeLanguage } from './i18n'
+import { defaultThemeNames } from './i18n/ribbon'
 import { translatedAliases } from './i18n/aliases'
 import { viewportModeKey } from './i18n/labels'
 import symcadLogo from '../../assets/icons/symcad.svg'
@@ -17,6 +18,7 @@ import SketchPad, { type SketchSolidMeta } from './components/sketch/SketchPad'
 import { useSketchStore } from './store/useSketchStore'
 import { SKETCH_TEXT_COLORS, type SketchSolidOperation, type SketchTool } from './features/sketch/types'
 import { buildSketchSolid } from './features/sketch/solid'
+import { partTopMillimetres } from './features/sketch/plane'
 import { entityFieldValue, entityFields, measureDimension, setEntityField, type EntityField } from './features/sketch/edit'
 import { dimensionLabel as formatDimension } from './features/sketch/geometry'
 import Ribbon, { runRibbonEntry, type RibbonActions, type RibbonTab } from './components/ribbon/Ribbon'
@@ -25,58 +27,89 @@ import SettingsDialog, { SETTINGS_SECTIONS, type SettingsSection } from './compo
 import CommandPalette, { type PaletteCommand } from './components/palette/CommandPalette'
 import { TUTORIAL_TOPICS } from './features/tutorial/topics'
 import ShortcutsDialog from './components/shortcuts/ShortcutsDialog'
+import ExportPlaneDialog from './components/export/ExportPlaneDialog'
+import type { PrintPlane } from './features/mesh/meshIo'
 import AiDialog, { type AiDialogMode } from './features/ai/AiDialog'
 import { useAiJobStore, subscribeAiJob } from './features/ai/useAiJobStore'
 import LibraryDialog from './components/library/LibraryDialog'
+import AssemblyKitsDialog from './components/assembly/AssemblyKitsDialog'
+import AssemblyToolsDialog, { type AssemblyDialogMode } from './components/assembly/AssemblyToolsDialog'
+import { magneticSnap, mirrorTransform, withoutSubassembly, type AssemblyAxis } from './features/assembly/tools'
+import { assemblyKitById } from './features/assembly/kits'
 import type { LibraryItem } from '../shared/ipc'
 import { defaultPart, parseSymCadDocument, serializeSymCadDocument, SymCadDocumentError, type PartDimension } from './features/geometry/model'
 import { buildMountingPlate } from './features/geometry/operations'
 import { COLOR_SWATCHES, MATERIALS, materialPreset } from './features/geometry/materials'
+import { WOOD_COLOR_PRESETS } from './features/manufacturing/furnitureColors'
 import { hingeEdgeMount, type MountSide } from './features/geometry/hingeMount'
 import { HINGE_TYPES } from './features/geometry/hingeParts'
-import { buildGeneratedPart, GENERATED_DEFAULTS, GENERATED_PARAM_KEYS, PARAM_LABEL_KEYS, prismFromPlan, prismPlan, treatPrismPlan, type GeneratedPartKind, type GeneratedSpec } from './features/geometry/standardParts'
+import { buildGeneratedPart, generatedLabelKey, GENERATED_DEFAULTS, GENERATED_PARAM_KEYS, PARAM_LABEL_KEYS, prismFromPlan, prismPlan, treatPrismPlan, type GeneratedPartKind, type GeneratedSpec } from './features/geometry/standardParts'
+import { printedBoxSpec } from './features/geometry/printedEnclosure'
 import { sheetMetalDxf } from './features/geometry/sheetMetal'
-import { rebuildFromFeatures, FEATURE_TREE_PRESETS, featureTreeForGenerator, gearTreeFeatures, pulleyTreeFeatures, importedModelFeature, registerImportedModel, type FeatureOp, type FeatureTreePreset } from './features/geometry/featureTree'
+import { rebuildFromFeatures, FEATURE_TREE_PRESETS, featureTreeForGenerator, gearTreeFeatures, pulleyTreeFeatures, importedModelFeature, importedGeometryFeature, updateImportedFeatureGeometry, registerImportedModel, type FeatureOp, type FeatureTreePreset } from './features/geometry/featureTree'
 import FeatureTreePanel from './components/solid/FeatureTreePanel'
-import TutorialCenter from './components/tutorial/TutorialCenter'
+import SolidColorsPanel from './components/solid/SolidColorsPanel'
+import SkeletonViewDialog from './components/solid/SkeletonViewDialog'
+import SurfaceToolsDialog from './components/solid/SurfaceToolsDialog'
+import SheetToolsDialog from './components/solid/SheetToolsDialog'
+import { applySurfaceOp, type SurfaceOpKind, type SurfaceOpParams } from './features/geometry/surfaceOps'
+import { applyTabAndSlot, cutVent, type SheetApplyParams, type SheetToolKind } from './features/geometry/sheetTools'
+import { solidColorOf, type SolidColorMode } from './features/geometry/solidColors'
+// The tutorial, advanced tools and manufacturing panels are large and used
+// rarely. Loading them on first open keeps the first window responsive.
+const TutorialCenter = lazy(() => import('./components/tutorial/TutorialCenter'))
 import ProblemReportDialog from './components/report/ProblemReportDialog'
 import UpdateBanner from './components/update/UpdateBanner'
 import WebsiteDialog from './components/website/WebsiteDialog'
 import { buildSteps } from './features/geometry/buildSteps'
-import type { DrawingPartKind } from './features/geometry/drawingParts'
+import { DRAWING_PARTS, type DrawingPartKind } from './features/geometry/drawingParts'
 import type { GearPresetKind } from './features/geometry/gearParts'
 import type { PulleyPresetKind } from './features/geometry/pulleyPresets'
 import PartBuilderDialog from './components/parts/PartBuilderDialog'
 import StartScreen from './components/start/StartScreen'
 import SolidFeatureDialog from './components/solid/SolidFeatureDialog'
+import TextOnBodyDialog from './components/solid/TextOnBodyDialog'
+import SplitMeshDialog from './components/solid/SplitMeshDialog'
+import { applyTextOnBody, type TextOnBodyOptions } from './features/solid/textOnBody'
 import { ThreadDialog } from './components/solid/ThreadDialog'
-import type { ThreadBore, ThreadRequest } from './features/thread/types'
+import type { ThreadAxis, ThreadBore, ThreadRequest } from './features/thread/types'
+import { applyThreadSurfaces, detectThreadBores } from './features/solid/threadSurfaces'
 import { useThreadStore } from './store/useThreadStore'
 import { applyMeshFeature, customEdgeOptions, relieveHoleRim, relieveHoleRims, type DraftFace, type HoleSpec, type SolidFeatureKind, type SolidFeatureOptions } from './features/solid/features'
 import { applyEdgeFeatures, detectEdges, type EdgeFeaturePath, type EdgeSide, type MeshEdge } from './features/solid/edges'
 import type { EdgeTreat } from './features/solid/boxRounding'
 import { plainBoxBounds, inferHollowBox } from './features/solid/boxRounding'
 import { useSolidFeatureStore } from './store/useSolidFeatureStore'
+import { useSplitStore } from './store/useSplitStore'
 import { usePartStore } from './features/geometry/partStore'
 import { Vector2, Vector3, type BufferGeometry } from 'three'
 import { mergeVertices, toCreasedNormals } from 'three-stdlib'
-import { createImportedMesh, createMeshFromGeometry, exportGlbBase64, exportObjText, exportStlBase64, fromBase64, meshFormat, meshToBase64, meshToSaved, parseMeshFile, parseMeshFileAsync, savedToMesh } from './features/mesh/meshIo'
+import { createImportedMesh, createMeshFromGeometry, exportGlbBase64, exportObjText, exportStlBase64, fromBase64, meshFormat, meshToBase64, meshToSaved, MILLIMETRES_PER_UNIT, parseMeshFile, parseMeshFileAsync, savedToMesh } from './features/mesh/meshIo'
 import { repairForExport, repairStats } from './features/mesh/repair'
 import { clampSeatRequests, seatHoleRims, seatSkipped } from './features/solid/seats'
 import { groundPlacement, mirrorRowCentres, worldXBounds } from './features/mesh/transforms'
 import { exportPlyText } from './features/mesh/ply'
-import { bakeGeometry, booleanMeshes, splitMeshGeometry } from './features/mesh/boolean'
+import { bakeGeometry, booleanMeshes, splitMeshGeometry, worldBoundsOf } from './features/mesh/boolean'
+import { splitGeometryIntoParts } from './features/mesh/splitParts'
+import { recognizeMesh, rebuildRecognized, type MeshRecognition } from './features/mesh/recognize'
 import { CommandGlyph, listLoadedIconThemes, registerIconThemeAssets } from './icons/registry'
 import { useLibraryStore } from './store/useLibraryStore'
 import { useMeshStore, useToolStore, type ImportedMesh, type MeasureMode } from './store/useToolStore'
-import AdvancedToolsDialog from './components/advanced/AdvancedToolsDialog'
-import ManufacturingDialog from './components/manufacturing/ManufacturingDialog'
+const AdvancedToolsDialog = lazy(() => import('./components/advanced/AdvancedToolsDialog'))
+const ManufacturingDialog = lazy(() => import('./components/manufacturing/ManufacturingDialog'))
 import { configurationOps, type PartConfiguration } from './features/geometry/configurations'
 import { importStep } from './features/exchange/step'
 import { importIges } from './features/exchange/iges'
 
 const millimetersPerUnit: Record<MeasurementUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 }
 const sceneMillimetres = 25
+const SURFACE_DONE_KEYS: Record<SurfaceOpKind, string> = {
+  deleteFace: 'ui.srf_delete_done',
+  replaceFace: 'ui.srf_replace_done',
+  moveFace: 'ui.srf_move_done',
+  flatten: 'ui.srf_flatten_done',
+  trim: 'ui.srf_trim_done',
+}
 
 /**
  * Millimetres per geometry unit. Sketch solids live in scene units (1/25 mm).
@@ -229,10 +262,10 @@ function NumberRow({ label, value, onChange, step = 0.1, unit, live = false, pro
   const apply = (next: number) => { if (Number.isFinite(next)) onChange(next) }
   // Live parameters rebuild geometry; debounce so fast typing never blocks on a rebuild.
   const schedule = (next: number) => {
-    if (!Number.isFinite(next)) return
+    if (!Number.isFinite(next) || next === value) return
     if (!live) { apply(next); return }
     if (timer.current) window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => apply(next), 140)
+    timer.current = window.setTimeout(() => { timer.current = null; apply(next) }, 140)
   }
   const bump = (delta: number) => {
     const current = Number.isFinite(parse(draft)) ? parse(draft) : value
@@ -257,7 +290,13 @@ function NumberRow({ label, value, onChange, step = 0.1, unit, live = false, pro
             setDraft(next)
             if (live) schedule(parse(next))
           }}
-          onBlur={(event) => { setEditing(false); apply(parse(event.currentTarget.value)) }}
+          onBlur={(event) => {
+            setEditing(false)
+            // The live timer would apply the same value again and add a second
+            // undo step for one edit.
+            if (timer.current) { window.clearTimeout(timer.current); timer.current = null }
+            apply(parse(event.currentTarget.value))
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') { apply(parse(event.currentTarget.value)); event.currentTarget.blur() }
             else if (event.key === 'ArrowUp') { event.preventDefault(); bump(event.shiftKey ? step * 10 : step) }
@@ -397,6 +436,8 @@ function FpsReadout() {
 
 export default function App() {
   const { t, i18n } = useTranslation()
+  /** The built-in part name is stored in English, so show it translated. */
+  const partDisplayName = (name: string) => name === defaultPart.name ? t('ui.default_part_name') : name
   const store = useAppStore()
   const [tab, setTab] = useState<RibbonTab>('design')
   const [selection, setSelection] = useState<Selection>({ kind: 'body' })
@@ -408,6 +449,14 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  /** Emboss/engrave dialog; the body it writes to is fixed when it opens. */
+  const [textOnBodyOpen, setTextOnBodyOpen] = useState(false)
+  const [textTargetId, setTextTargetId] = useState<string | null>(null)
+  /** Mesh waiting for a cutting plane; the plane lives in the viewport. */
+  const splitMeshId = useSplitStore((state) => state.meshId)
+  /** STL export asks for the bed plane before the save dialog opens. */
+  const [stlPlaneOpen, setStlPlaneOpen] = useState(false)
+  const [stlPlane, setStlPlane] = useState<PrintPlane>('xz')
   /** "Report a problem" form; the project snapshot is taken when it opens. */
   const [reportOpen, setReportOpen] = useState(false)
   /** "SymCad website" dialog with the QR code. */
@@ -415,6 +464,14 @@ export default function App() {
   const [reportProject, setReportProject] = useState<string | null>(null)
   const [aiMode, setAiMode] = useState<AiDialogMode | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  /** Solid part colours section in the properties panel, opened from the ribbon. */
+  const [solidColorMode, setSolidColorMode] = useState<SolidColorMode>('single')
+  const [assemblyKitsOpen, setAssemblyKitsOpen] = useState(false)
+  const [assemblyKitInitial, setAssemblyKitInitial] = useState<string | null>(null)
+  const [assemblyDialog, setAssemblyDialog] = useState<AssemblyDialogMode | null>(null)
+  const [skeletonOpen, setSkeletonOpen] = useState(false)
+  const [surfaceTool, setSurfaceTool] = useState<SurfaceOpKind | null>(null)
+  const [sheetTool, setSheetTool] = useState<SheetToolKind | null>(null)
   /** Extended tools: STEP/IGES, drawings, kinematics, FEA, standards, fits, AI, configurations, surfacing, scripting, history, TNP. */
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [advancedTab, setAdvancedTab] = useState<string | null>(null)
@@ -489,6 +546,18 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [patternPrompt])
+
+  // Escape cancels the cutting plane without changing the model.
+  useEffect(() => {
+    if (!splitMeshId) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      useSplitStore.getState().close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [splitMeshId])
   /** Right-click menu position; null when closed. */
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const [version, setVersion] = useState('0.1.0')
@@ -526,6 +595,8 @@ export default function App() {
   }, [documentName, store.language, setDocumentName, i18n])
 
   const meshes = useMeshStore((state) => state.meshes)
+  const altHidden = useToolStore((state) => state.altHidden)
+  const mateMode = useToolStore((state) => state.mateMode)
   const addMesh = useMeshStore((state) => state.addMesh)
   const updateMesh = useMeshStore((state) => state.updateMesh)
   const removeMesh = useMeshStore((state) => state.removeMesh)
@@ -589,6 +660,16 @@ export default function App() {
   useEffect(() => { applyTheme(store.theme, store.customTheme) }, [store.theme, store.customTheme])
   useEffect(() => { applyIconAccent(store.iconColor) }, [store.iconColor])
   useEffect(() => { void changeLanguage(store.language) }, [store.language])
+  // The default theme name is a UI label, not user data. Keep it in the active
+  // language until the user types a name of their own.
+  useEffect(() => {
+    const state = useAppStore.getState()
+    const current = state.customTheme.name.trim()
+    if (current && !defaultThemeNames.has(current)) return
+    const localized = t('ui.appearance_theme_default_name')
+    if (!localized || localized === state.customTheme.name) return
+    state.setCustomTheme({ ...state.customTheme, name: localized })
+  }, [store.language, t])
   useEffect(() => { void window.symcad.getAppVersion().then(setVersion).catch(() => undefined) }, [])
   useEffect(() => {
     const root = document.documentElement
@@ -639,12 +720,31 @@ export default function App() {
   }, [t])
 
   const selectedMesh = selection.kind === 'mesh' ? meshes.find((mesh) => mesh.id === selection.id) ?? null : null
+  // Real world size of the selected body, so a cut half shows 40 x 20 x 60 mm
+  // straight in the Properties panel instead of only in the measure tool.
+  const selectedMeshSize = useMemo(() => {
+    if (!selectedMesh) return null
+    const box = worldBoundsOf(selectedMesh)
+    if (!box || box.isEmpty()) return null
+    const size = box.getSize(new Vector3())
+    const factor = millimetersPerUnit[store.measurementUnit] || 1
+    return {
+      x: (size.x * sceneMillimetres) / factor,
+      y: (size.y * sceneMillimetres) / factor,
+      z: (size.z * sceneMillimetres) / factor,
+    }
+    // Geometry and transform arrays keep identity until a real edit happens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedMesh?.geometry, selectedMesh?.position, selectedMesh?.rotation, selectedMesh?.scale, store.measurementUnit])
   /**
    * Part the open solid-command dialog works on. The command sets this when it
    * opens, so the dialog shows the saved feature even though `setSelection` has
    * not landed yet (reading the selection there lost the screw-head seat).
    */
   const solidTarget = (solidTargetId ? meshes.find((mesh) => mesh.id === solidTargetId) : null) ?? selectedMesh
+  /** Body a solid command works on: the selected one, or the only body. */
+  const commandBody = selectedMesh ?? (meshes.length === 1 ? meshes[0] : null)
+  const textTarget = (textTargetId ? meshes.find((mesh) => mesh.id === textTargetId) : null) ?? selectedMesh
   const notify = (message?: string) => setToast(message || t('app.upcoming', { defaultValue: 'Coming soon' }))
 
   const openSettings = (section: SettingsSection = 'general') => { setSettingsSection(section); setSettingsOpen(true) }
@@ -780,7 +880,10 @@ export default function App() {
         return {
           id: mesh.id,
           name: mesh.name,
+          color: mesh.color ?? null,
+          material: mesh.material ?? null,
           visible: mesh.visible,
+          assemblyInfo: mesh.assemblyInfo ?? null,
           sketchSource: mesh.sketchSource?.id ?? null,
           position: mesh.position,
           rotation: mesh.rotation,
@@ -788,6 +891,9 @@ export default function App() {
           size: bounds ? [bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, bounds.max.z - bounds.min.z] : null,
           min: bounds ? [bounds.min.x, bounds.min.y, bounds.min.z] : null,
           vertices: mesh.geometry.getAttribute('position')?.count ?? 0,
+          triangles: mesh.geometry.index ? mesh.geometry.index.count / 3 : (mesh.geometry.getAttribute('position')?.count ?? 0) / 3,
+          features: mesh.features?.map((op) => ({ kind: op.kind, params: { ...op.params }, model: op.model ?? null, enabled: op.enabled !== false })) ?? null,
+          recognition: mesh.recognition ? mesh.recognition.features.length : null,
         generator: mesh.generator ? { kind: mesh.generator.kind, params: mesh.generator.params, meta: mesh.generator.meta } : null,
         holeFeature: mesh.holeFeature
           ? {
@@ -818,6 +924,14 @@ export default function App() {
           }
           : null,
         solidFeature: mesh.solidFeature?.kind ?? null,
+        threadFeature: mesh.threadFeature
+          ? {
+            threaded: mesh.threadFeature.surfaces.filter((surface) => surface.threaded).length,
+            surfaces: mesh.threadFeature.surfaces.length,
+            pitch: mesh.threadFeature.pitch ?? null,
+            standard: mesh.threadFeature.standard ?? null,
+          }
+          : null,
         }
       })
       // The open solid dialog lives in its own store; the seat switches are the
@@ -840,13 +954,29 @@ export default function App() {
           name: entry.name,
           plane: entry.plane,
           own: meshes.some((mesh) => mesh.sketchSource === entry.id),
+          hasPicture: Boolean(entry.picture),
+          pictureWidth: entry.picture?.mmWidth ?? null,
           entities: entry.entities.map((entity) => ({
             kind: entity.kind,
             construction: Boolean(entity.construction),
             ...(entity.kind === 'circle' ? { x: entity.center.x, y: entity.center.y, r: entity.radius } : {}),
             ...(entity.kind === 'point' ? { x: entity.at.x, y: entity.at.y } : {}),
           })),
+          dimensions: entry.dimensions.map((dimension) => ({
+            id: dimension.id, kind: dimension.kind, value: dimension.value, orientLock: dimension.orientLock ?? null,
+          })),
         })),
+        activeSketch: sketches.active ? {
+          tool: sketches.tool,
+          entities: sketches.entities.length,
+          entityIds: sketches.entities.map((entity) => entity.id),
+          traceLines: sketches.entities.filter((entity) => entity.id.startsWith('trace-')).length,
+          hasPicture: Boolean(sketches.picture),
+          pictureWidth: sketches.picture?.mmWidth ?? null,
+          dimensions: sketches.dimensions.map((dimension) => ({
+            id: dimension.id, kind: dimension.kind, value: dimension.value, orientLock: dimension.orientLock ?? null,
+          })),
+        } : null,
       })
     }
     return () => { delete target.symcadDebugOpen; delete target.symcadDebugSave; delete target.symcadDebugState }
@@ -922,6 +1052,11 @@ export default function App() {
     useAppStore.getState().set('propertiesVisible', true)
     setToast(t('app.newAssembly', { defaultValue: 'Izveidota jauna montāža' }))
     setMenuOpen(false)
+    // Offer the ready-made assembly kits right away; the library stays one
+    // click away for single parts.
+    setLibraryOpen(false)
+    setAssemblyKitInitial(null)
+    setAssemblyKitsOpen(true)
   }
 
   /** Rebuild the stage from the most recent autosave (start screen "Atjaunot"). */
@@ -945,6 +1080,13 @@ export default function App() {
 
   const dismissStartScreen = () => setStartScreenVisible(false)
 
+  /** Give an imported STL body its own editable tree: size X/Y/Z, position, and room for more steps. */
+  const attachImportedTree = <T extends ImportedMesh>(mesh: T): T => {
+    const key = `stl-${mesh.id}`
+    registerImportedModel(key, mesh.geometry)
+    return { ...mesh, features: [importedGeometryFeature(key)] }
+  }
+
   const importMesh = async () => {
     try {
       const result = await window.symcad.openMeshFile()
@@ -952,17 +1094,37 @@ export default function App() {
       const name = result.fileName || result.filePath?.split(/[\\/]/).pop() || 'mesh.stl'
       if (!meshFormat(name)) throw new Error(`Unsupported file type: ${name}`)
       const geometry = await parseMeshFileAsync(name, fromBase64(result.dataBase64))
-      const mesh = createImportedMesh(name, geometry)
       const triangles = Math.round((geometry.getAttribute('position')?.count ?? 0) / 3)
-      addMesh(mesh)
+      // An STL can hold a whole set of bodies. Put each loose shell in the tree
+      // as its own editable mesh, instead of one frozen lump that cannot be
+      // moved or changed part by part.
+      const parts = splitGeometryIntoParts(geometry)
+      // A single body can carry a plate, holes and round pockets. Recognize them
+      // once here, then let the properties panel drive a parametric rebuild.
+      let recognition: MeshRecognition | null = null
+      if (parts.length === 1) {
+        try { recognition = recognizeMesh(geometry) } catch (error) { console.warn('SymCad recognition failed', error) }
+      }
+      const base = createImportedMesh(name, geometry, { centerOnBed: true })
+      const imported = parts.length > 1
+        ? parts.map((part, index) => attachImportedTree({
+          ...createMeshFromGeometry(`${base.name} ${index + 1}`, part),
+          position: [...base.position] as [number, number, number],
+          scale: [...base.scale] as [number, number, number],
+        }))
+        : [attachImportedTree(recognition ? { ...base, geometry: recognition.base, recognition } : base)]
+      useMeshStore.getState().setMeshes([...useMeshStore.getState().meshes, ...imported])
       setPartVisible(false)
-      setSelection({ kind: 'mesh', id: mesh.id })
+      setSelection({ kind: 'mesh', id: imported[0].id })
       // The imported body is editable in the Insert tab, with its size fields
       // in the Properties panel — land there instead of a bare viewport.
       setTab('insert')
       useAppStore.getState().set('propertiesVisible', true)
       window.setTimeout(() => requestView('fit'), 150)
-      setToast(`${t('ui.toast_import_ok')}: ${mesh.name} · ${triangles} tris`)
+      const recognized = recognition ? ` · ${t('ui.recognition_done', { count: recognition.features.length, defaultValue: `${recognition.features.length} features recognized` })}` : ''
+      setToast(imported.length > 1
+        ? `${t('ui.import_parts_done', { name: base.name, count: imported.length, defaultValue: `Imported: ${base.name} · ${imported.length} parts` })} · ${t('ui.ft_imported_parts_tree_ready', { defaultValue: 'each part has its own feature tree' })}`
+        : `${t('ui.toast_import_ok')}: ${base.name} · ${triangles} tris${recognized} · ${t('ui.ft_imported_tree_ready', { defaultValue: 'feature tree ready' })}`)
       return true
     } catch (error) {
       console.error('SymCad mesh import failed', error)
@@ -973,7 +1135,14 @@ export default function App() {
 
   const clearAll = () => {
     if (!window.confirm(t('ui.library_clear_confirm'))) return
+    // Delete the whole document content: every sketch tree, solid tree,
+    // generated/imported body and the open sketch, with no undo history left.
+    setPart({ ...defaultPart }, { history: false })
     useMeshStore.getState().setMeshes([])
+    useMeshStore.getState().clearHistory()
+    useSketchStore.getState().clearAll()
+    useToolStore.getState().clearMeasure()
+    useToolStore.getState().clearAltHidden()
     setPartVisible(false)
     setSelection({ kind: 'document' })
     setToast(t('ui.library_cleared'))
@@ -1021,7 +1190,7 @@ export default function App() {
       if (result.canceled || !result.dataBase64) return
       const name = result.fileName || 'Part'
       if (!meshFormat(name)) throw new Error(`Unsupported file type: ${name}`)
-      const parsed = createImportedMesh(name, await parseMeshFileAsync(name, fromBase64(result.dataBase64)))
+      const parsed = createImportedMesh(name, await parseMeshFileAsync(name, fromBase64(result.dataBase64)), { centerOnBed: true })
       useLibraryStore.getState().addItem(parsed.name, categoryId, meshToBase64(parsed))
       setToast(t('ui.library_saved'))
     } catch (error) {
@@ -1070,7 +1239,7 @@ export default function App() {
         return
       }
       const geometry = parseMeshFile('library.stl', fromBase64(item.dataBase64))
-      const mesh = createImportedMesh(displayName, geometry)
+      const mesh = attachImportedTree(createImportedMesh(displayName, geometry, { centerOnBed: true }))
       addMesh(mesh)
       setPartVisible(false)
       setSelection({ kind: 'mesh', id: mesh.id })
@@ -1084,7 +1253,8 @@ export default function App() {
   }
 
   /** Ribbon commands open the builder so every size can be typed before the geometry is built. */
-  const openPartBuilder = (kind: GeneratedPartKind, editId?: string) => {    setBuilderEditId(editId ?? null)
+  const openPartBuilder = (kind: GeneratedPartKind, editId?: string) => {
+    setBuilderEditId(editId ?? null)
     setBuilderKind(kind)
   }
 
@@ -1095,15 +1265,41 @@ export default function App() {
 
   const createGeneratedPart = (spec: GeneratedSpec) => {
     try {
-      const labelKey = spec.kind === 'bolt' || spec.kind === 'threadedCylinder'
-        ? 'thread'
-        : spec.kind === 'sheetMetalBracket' ? 'sheet' : spec.kind
-      const label = t(`app.${labelKey}`, { defaultValue: spec.kind })
+      // The same key the part builder shows in its navigation. Most names live
+      // under app.*, but primitives, gear presets and the sheet-metal bracket
+      // live under ui.* — looking in both keeps the tree from showing "box"
+      // or "bevelGear". Drawing parts use their own ui.drawing_* keys.
+      const drawing = (DRAWING_PARTS as readonly string[]).includes(spec.kind)
+      const labelKey = drawing ? `drawing_${spec.kind}` : generatedLabelKey(spec.kind)
+      const uiLabel = t(`ui.${labelKey}`, { defaultValue: '' })
+      const label = uiLabel || t(`app.${labelKey}`, { defaultValue: spec.kind })
+      const labelNamespace = uiLabel ? 'ui' : 'app'
       const geometry = buildGeneratedPart(spec.kind, spec.params, spec.meta)
       const generator = { kind: spec.kind, params: { ...spec.params }, meta: { ...(spec.meta ?? {}) } }
+      // Base height lifts any part above the bed, in scene units (25 mm = 1).
+      // A printed-box lid's local origin is the clip-tab tip, 4.4 mm below the
+      // plate; when stacked on a body its seating face must land on the base
+      // height, not the tab tips, otherwise the lid floats above the body.
+      const placementBase = (kind: string, params: GeneratedSpec['params'], meta: GeneratedSpec['meta']) => {
+        if (kind === 'sketch') return 0
+        const mm = Number(params.base ?? 0)
+        if (kind === 'printedBox' && meta?.part === 'lid' && mm > 0.01) {
+          const spec = printedBoxSpec(params)
+          return Math.max(0, mm - (spec.clipDrop + spec.lipHeight)) / 25
+        }
+        return mm / 25
+      }
+      const base = (value: GeneratedSpec) => placementBase(value.kind, value.params, value.meta)
       const editing = builderEditId ? useMeshStore.getState().meshes.find((mesh) => mesh.id === builderEditId) : undefined
       if (editing) {
-        updateMesh(editing.id, { geometry, generator })
+        // Shift by the change of the base height, so the part keeps its place.
+        const previous = placementBase(
+          editing.generator?.kind ?? spec.kind,
+          editing.generator?.params ?? spec.params,
+          editing.generator?.meta ?? spec.meta,
+        )
+        const position = [editing.position[0], editing.position[1] - previous + base(spec), editing.position[2]] as [number, number, number]
+        updateMesh(editing.id, { geometry, generator, position })
         setSelection({ kind: 'mesh', id: editing.id })
         closePartBuilder()
         window.setTimeout(() => requestView('fit'), 120)
@@ -1111,9 +1307,11 @@ export default function App() {
         return
       }
       const mesh = createImportedMesh(`${label}.stl`, geometry)
+      // A part with a base height starts that far above the bed, not on it.
+      mesh.position[1] += base(spec)
       mesh.generator = generator
       // Keep the built-in label so the tree renames the part on language switch.
-      mesh.labelKey = `app.${labelKey}`
+      mesh.labelKey = `${labelNamespace}.${labelKey}`
       addMesh(mesh)
       // The demo mounting plate sits at the same origin and has the same
       // default size as a new box/cylinder. Leaving it visible made the new
@@ -1128,6 +1326,58 @@ export default function App() {
       setToast(`${t('ui.toast_import_ok')}: ${mesh.name} · ${t('ui.props_name')}/${t('app.dimensions')}`)
     } catch (error) {
       console.error('SymCad generated part failed', error)
+      reportError(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
+    }
+  }
+
+  const openAssemblyKits = (kitId?: string) => {
+    setAssemblyKitInitial(kitId ?? null)
+    setAssemblyKitsOpen(true)
+  }
+
+  /**
+   * Build every component of a kit as its own mesh in one undo step. Each mesh
+   * keeps its parametric generator and label key, so it stays editable and
+   * follows the interface language like any other built-in part.
+   */
+  const createAssemblyKit = (kitId: string, params: Record<string, number>, options: { replace: boolean }) => {
+    try {
+      const kit = assemblyKitById(kitId)
+      if (!kit) return
+      const parts = kit.build(params)
+      if (!parts.length) throw new Error('empty assembly')
+      const built = parts.map((part) => {
+        const geometry = part.spec
+          ? buildGeneratedPart(part.spec.kind, part.spec.params, part.spec.meta ?? {})
+          : part.geometry
+        if (!geometry || (geometry.getAttribute('position')?.count ?? 0) === 0) throw new Error('empty geometry')
+        const label = t(part.labelKey, { defaultValue: part.labelKey })
+        const mesh = createImportedMesh(`${label}.stl`, geometry)
+        if (part.spec) {
+          mesh.generator = { kind: part.spec.kind, params: { ...part.spec.params }, meta: { ...(part.spec.meta ?? {}) } }
+        }
+        mesh.labelKey = part.labelKey
+        mesh.position[0] += part.offset[0] / MILLIMETRES_PER_UNIT
+        mesh.position[1] += part.offset[1] / MILLIMETRES_PER_UNIT
+        mesh.position[2] += part.offset[2] / MILLIMETRES_PER_UNIT
+        if (part.rotation) mesh.rotation = [...part.rotation] as [number, number, number]
+        return mesh
+      })
+      const current = useMeshStore.getState().meshes
+      useMeshStore.getState().setMeshes(options.replace ? built : [...current, ...built])
+      setPartVisible(false)
+      setSelection({ kind: 'mesh', id: built[0].id })
+      setAssemblyKitsOpen(false)
+      setTab('insert')
+      useAppStore.getState().set('propertiesVisible', true)
+      window.setTimeout(() => requestView('fit'), 150)
+      setToast(t('ui.asm_created_toast', {
+        name: t(kit.labelKey),
+        count: built.length,
+        defaultValue: `${t(kit.labelKey)}: ${built.length}`,
+      }))
+    } catch (error) {
+      console.error('SymCad assembly kit failed', error)
       reportError(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
     }
   }
@@ -1193,13 +1443,42 @@ export default function App() {
     geometry: Parameters<typeof createMeshFromGeometry>[1],
     name: string,
     meta: SketchSolidMeta,
-  ) => {
+  ): boolean => {
     try {
       const sketchStore = useSketchStore.getState()
       // Store the sketch in the tree first, so the part keeps a link to it and
       // "Edit sketch" can reopen exactly this profile.
       sketchStore.saveActive()
       const savedSketchId = useSketchStore.getState().activeId ?? ''
+      const isCut = meta.operation === 'extrudeCut' || meta.operation === 'revolveCut' || meta.operation === 'sweepCut'
+      if (isCut) {
+        const visible = useMeshStore.getState().meshes.filter((mesh) => mesh.visible)
+        const target = selection.kind === 'mesh'
+          ? selectedMesh
+          : visible.length === 1 ? visible[0] : undefined
+        if (!target) {
+          reportError(t('ui.sk_cut_need_body'))
+          return false
+        }
+        const cutter = createMeshFromGeometry(name, geometry)
+        const result = booleanMeshes([target, cutter], 'cut')
+        if (!result) {
+          reportError(t('ui.sk_cut_failed'))
+          return false
+        }
+        const cutMesh = createMeshFromGeometry(target.name, result)
+        cutMesh.color = target.color
+        cutMesh.material = target.material
+        cutMesh.labelKey = `ui.sk_op_${meta.operation}`
+        const rest = useMeshStore.getState().meshes.filter((mesh) => mesh.id !== target.id)
+        useMeshStore.getState().setMeshes([...rest, cutMesh])
+        setSelection({ kind: 'mesh', id: cutMesh.id })
+        useSketchStore.getState().close()
+        useAppStore.getState().set('propertiesVisible', true)
+        window.setTimeout(() => requestView('fit'), 140)
+        setToast(`${t('ui.sk_cut_done')}: ${target.name}`)
+        return true
+      }
       if (meta.linkedMeshId) {
         // Reopened sketch → the solid updates in place instead of duplicating.
         updateMesh(meta.linkedMeshId, {
@@ -1219,7 +1498,7 @@ export default function App() {
         useAppStore.getState().set('propertiesVisible', true)
         window.setTimeout(() => requestView('fit'), 140)
         setToast(t('ui.sk_rebuilt', { defaultValue: 'Part rebuilt from sketch' }))
-        return
+        return true
       }
       const mesh = createMeshFromGeometry(name, geometry)
       mesh.labelKey = `ui.sk_op_${meta.operation}`
@@ -1239,9 +1518,12 @@ export default function App() {
       useAppStore.getState().set('propertiesVisible', true)
       window.setTimeout(() => requestView('fit'), 140)
       setToast(`${name}: ${t('ui.toast_import_ok')}`)
+      return true
     } catch (error) {
       console.error('SymCad sketch solid failed', error)
-      reportError(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
+      // Keep the red panel readable: the raw exception stays in the console.
+      reportError(t('ui.sk_solid_failed', { defaultValue: 'Could not create the solid' }), t(`ui.sk_op_${meta.operation}`))
+      return false
     }
   }
 
@@ -1434,12 +1716,9 @@ export default function App() {
   const openSolidFeature = (kind: SolidFeatureKind) => {
     // A single solid in the scene is the obvious target, so do not make the
     // user hunt for it in the tree first.
-    const fallback = selection.kind !== 'mesh' && meshes.length === 1 ? meshes[0] : undefined
-    if (fallback) setSelection({ kind: 'mesh', id: fallback.id })
-    const target = selection.kind === 'mesh'
-      ? meshes.find((mesh) => mesh.id === selection.id)
-      : fallback
+    const target = commandBody
     if (!target) { setToast(t('ui.solid_need_selection')); return }
+    if (selection.kind !== 'mesh') setSelection({ kind: 'mesh', id: target.id })
     // Remember the part this command works on. The dialog reads its saved
     // feature from here, not from the current selection: the selection update
     // is asynchronous, and reading it left the dialog with defaults — the seat
@@ -3245,6 +3524,8 @@ export default function App() {
         // panel and a later fillet or hole starts from the same builder.
         generator: target.generator,
         edgeFeature: undefined,
+        // A rebuilt hole solid has no thread feature geometry any more.
+        threadFeature: undefined,
         holeFeature: { base: built.base, holes: built.holes ?? [] },
       })
       window.setTimeout(() => requestView('fit'), 120)
@@ -3286,43 +3567,96 @@ export default function App() {
 
   const threadOpen = useThreadStore((state) => state.meshId !== null)
 
+  /** The plain solid a thread command starts from (without old thread ridges). */
+  const threadBaseOf = (target: ImportedMesh): BufferGeometry => {
+    if (target.threadFeature) return target.threadFeature.base.clone()
+    if (target.holeFeature?.holes?.length) {
+      // A part built with the Hole command may already carry old thread
+      // ridges baked in. Re-cut its holes plain so the new thread feature
+      // does not stack a second helical ridge on the same bore.
+      const options = storedHoleOptions(target)
+      if (options) {
+        const plainHoles = target.holeFeature.holes.map((hole) => ({ ...hole, threaded: false, pitch: undefined }))
+        const built = buildHoles(
+          { ...target, geometry: target.holeFeature.base, holeFeature: { base: target.holeFeature.base, holes: plainHoles } },
+          { ...options, holes: plainHoles, threaded: false, pitch: undefined },
+        )
+        if (built.geometry) return built.geometry.clone()
+      }
+    }
+    return cleanBaseOf(target).clone()
+  }
+
   const openThreadExisting = () => {
     const fallback = selection.kind !== 'mesh' && meshes.length === 1 ? meshes[0] : undefined
     if (fallback) setSelection({ kind: 'mesh', id: fallback.id })
     const target = selection.kind === 'mesh' ? meshes.find((mesh) => mesh.id === selection.id) : fallback
     if (!target) { setToast(t('ui.solid_need_selection')); return }
     const unit = meshUnit(target)
-    // A part built with the Hole command already knows its holes exactly; only
-    // a part whose bores came from an extruded sketch has to be scanned. Keep
-    // the stored thread flag: reopening the command is how a thread is removed.
+    const base = threadBaseOf(target)
+    // Every round cylinder face is a candidate: inner bores become internal
+    // threads, outer cylinders become external threads.
+    let bores: ThreadBore[] = detectThreadBores(base, unit)
+    // Stored holes from the Hole command keep their exact positions even when
+    // the mesh scanner splits a rim into open chains.
     const stored = target.holeFeature?.holes ?? []
-    const bores: ThreadBore[] = stored.length
-      ? stored.map((hole) => ({
-        id: hole.id,
-        x: hole.x,
-        z: hole.z,
-        radius: hole.diameter / 2,
-        side: hole.side ?? (hole.from === 'bottom' ? 'bottom' : 'top'),
-        threaded: Boolean(hole.threaded),
-        pitch: hole.pitch,
-      }))
-      : (['top', 'bottom'] as const).flatMap((side) =>
-        detectHoleMouths(cleanBaseOf(target), unit, undefined, undefined, side)
-          .map((mouth) => ({
-            id: `${side}:${mouth.id}`,
-            x: mouth.x,
-            z: mouth.z,
-            radius: mouth.radius,
-            side,
-            threaded: false,
-          })))
+    if (stored.length) {
+      if (!base.boundingBox) base.computeBoundingBox()
+      const box = base.boundingBox!
+      const extentMm = (box.max.y - box.min.y) / unit
+      for (const hole of stored) {
+        const side = hole.side
+        if (side && side !== 'top' && side !== 'bottom') continue
+        // Stored HoleSpec values are already millimetres from the part centre.
+        const x = hole.x
+        const z = hole.z
+        const radius = hole.diameter / 2
+        const found = bores.find((bore) => (bore.kind ?? 'internal') === 'internal'
+          && (bore.axis ?? 'y') === 'y'
+          && Math.hypot(bore.x - x, bore.z - z) < 0.6
+          && Math.abs(bore.radius - radius) < 0.6)
+        if (found) {
+          if (hole.threaded) found.threaded = true
+          if (hole.pitch && hole.pitch > 0) found.pitch = hole.pitch
+          continue
+        }
+        const length = hole.through ? extentMm : Math.max(0.1, hole.depth ?? extentMm)
+        bores.push({
+          id: hole.id,
+          x,
+          y: 0,
+          z,
+          radius,
+          side: hole.side ?? (hole.from === 'bottom' ? 'bottom' : 'top'),
+          kind: 'internal',
+          axis: 'y' as ThreadAxis,
+          length,
+          threaded: Boolean(hole.threaded),
+          pitch: hole.pitch && hole.pitch > 0 ? hole.pitch : undefined,
+        })
+      }
+    }
+    // Restore the saved thread feature marks and settings when reopening.
+    const saved = target.threadFeature
+    if (saved) {
+      for (const bore of bores) {
+        const match = saved.surfaces.find((entry) => entry.id === bore.id)
+        if (!match) continue
+        bore.threaded = Boolean(match.threaded)
+        if (match.pitch) bore.pitch = match.pitch
+      }
+    }
     if (!bores.length) {
-      // Nothing to retap: the command keeps its old job and builds a threaded rod.
+      // Nothing to tap: keep the old helper and build a ready threaded rod.
       setToast(t('ui.solid_thread_no_holes', { defaultValue: 'No round holes found — opening the threaded cylinder instead' }))
       openPartBuilder('threadedCylinder')
       return
     }
-    useThreadStore.getState().open(target.id, bores)
+    useThreadStore.getState().open(
+      target.id,
+      bores,
+      saved ? { pitch: saved.pitch, standard: saved.standard } : undefined,
+    )
   }
 
   const applyThreadExisting = (request: ThreadRequest) => {
@@ -3331,87 +3665,86 @@ export default function App() {
     if (!pending.meshId) return
     const target = meshes.find((mesh) => mesh.id === pending.meshId)
     if (!target) { setToast(t('ui.solid_need_selection')); return }
-    const selected = new Set(pending.bores.filter((bore) => !pending.skipped.includes(bore.id)).map((bore) => bore.id))
-    const stored = target.holeFeature?.holes ?? []
-    const head = request.style === 'simple'
-      ? {}
-      : { holeType: request.style, headDiameter: request.headDiameter, headDepth: request.headDepth }
-    let specs: HoleSpec[]
-    if (stored.length) {
-      // The hole list is the source of truth. Rebuild from its base with the
-      // new per-hole thread flag, so a later Hole pass can switch a thread off
-      // again instead of finding a baked mesh with no editable holes.
-      specs = stored.map((hole) => {
-        const on = selected.has(hole.id)
-        const bore = pending.bores.find((entry) => entry.id === hole.id)
-        return {
-          ...hole,
-          ...(bore?.side === 'top' || bore?.side === 'bottom'
-            ? { from: bore.side, side: undefined }
-            : bore?.side ? { side: bore.side } : {}),
-          threaded: on,
-          pitch: on && request.pitch > 0 ? request.pitch : undefined,
-          ...(on ? { through: request.through, depth: request.depth, ...head } : {}),
-        }
+    const unit = meshUnit(target)
+    const base = threadBaseOf(target)
+    const selected = pending.bores.filter((bore) => !pending.skipped.includes(bore.id))
+    try {
+      const result = applyThreadSurfaces(
+        base,
+        unit,
+        selected,
+        request.pitch,
+        { style: request.style, headDiameterMm: request.headDiameter, headDepthMm: request.headDepth },
+        pending.bores,
+      )
+      if (!result.geometry) { reportError(t('ui.solid_failed'), t('ui.err_thread_mark')); return }
+      const chosen = new Set(selected.map((bore) => bore.id))
+      const surfaces = pending.bores.map((bore) => ({
+        ...bore,
+        threaded: chosen.has(bore.id),
+        pitch: chosen.has(bore.id) && request.pitch > 0.05 ? request.pitch : undefined,
+      }))
+      // The hole list stays plain: the thread feature now owns the ridges, so
+      // a later edge rebuild must not merge a second copy of them.
+      const holeFeature = target.holeFeature
+        ? { ...target.holeFeature, holes: target.holeFeature.holes.map((hole) => ({ ...hole, threaded: false, pitch: undefined })) }
+        : undefined
+      updateMesh(target.id, {
+        geometry: result.geometry,
+        ...(target.holeFeature ? { holeFeature } : {}),
+        threadFeature: selected.length
+          ? {
+            base: base.clone(),
+            surfaces,
+            ...(request.pitch > 0.05 ? { pitch: request.pitch } : {}),
+            standard: request.standard,
+          }
+          : undefined,
       })
-    } else {
-      // A part whose holes came from a sketch has no stored list yet. Its
-      // current mesh is the plain part, so keep that as the base and record
-      // every detected bore, marked or not.
-      specs = pending.bores.map((bore) => {
-        const on = selected.has(bore.id)
-        return {
-          id: bore.id,
-          x: bore.x,
-          z: bore.z,
-          diameter: bore.radius * 2,
-          through: request.through,
-          depth: request.depth,
-          from: bore.side === 'bottom' ? 'bottom' : 'top',
-          side: bore.side,
-          threaded: on,
-          pitch: on && request.pitch > 0 ? request.pitch : undefined,
-          ...(on ? { holeType: request.style, headDiameter: request.headDiameter, headDepth: request.headDepth } : {}),
-        } as HoleSpec
+      window.setTimeout(() => requestView('fit'), 120)
+      setToast(`${t('ui.solid_done')}: ${t('ui.solid_thread_existing', { defaultValue: 'Thread round surfaces' })}`)
+    } catch (error) {
+      console.error('SymCad thread failed', error)
+      reportError(t('ui.solid_failed'), t('ui.err_thread_mark'))
+    }
+  }
+
+  /** Open the text dialog on the selected solid, or the only solid present. */
+  const openTextOnBody = () => {
+    const target = commandBody
+    if (!target) { setToast(t('ui.textonbody_need')); return }
+    if (selection.kind !== 'mesh') setSelection({ kind: 'mesh', id: target.id })
+    setTextTargetId(target.id)
+    setTextOnBodyOpen(true)
+  }
+
+  /** Emboss or engrave the words into the body and keep its features usable. */
+  const applyTextFeature = (options: Omit<TextOnBodyOptions, 'unit'>) => {
+    if (!textTarget) return
+    try {
+      const result = applyTextOnBody(textTarget.geometry, { ...options, unit: meshUnit(textTarget) })
+      if (!result.geometry) { setToast(t('app.error')); return }
+      void window.symcad?.log?.('Text on body applied', { mode: options.mode, placement: options.placement })
+      updateMesh(textTarget.id, {
+        geometry: result.geometry,
+        // The boolean makes the shape final, so a parametric generator can no
+        // longer rebuild it. Hole and edge features keep their lists and take
+        // the new geometry as their base.
+        generator: undefined,
+        ...(textTarget.holeFeature ? { holeFeature: { base: result.geometry, holes: textTarget.holeFeature.holes } } : {}),
+        ...(textTarget.edgeFeature ? { edgeFeature: { ...textTarget.edgeFeature, base: result.geometry } } : {}),
+        ...(textTarget.solidFeature ? { solidFeature: { ...textTarget.solidFeature, base: result.geometry } } : {}),
       })
+      setTextOnBodyOpen(false)
+      // The boolean bakes the shape, so a generated part no longer follows its
+      // width and height numbers. Say so instead of dropping the link silently.
+      setToast(textTarget.generator ? t('ui.textonbody_parametrics') : t('ui.textonbody_done'))
+    } catch (error) {
+      void window.symcad?.log?.('Text on body failed', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+      setToast(t('app.error'))
     }
-    const sample = specs[0]
-    const options: SolidFeatureOptions = {
-      size: sample?.diameter ?? 8,
-      angle: 5,
-      through: sample?.through ?? request.through,
-      depth: sample?.depth ?? request.depth,
-      from: sample?.from ?? 'top',
-      holeSide: sample?.side,
-      offsetY: sample?.offsetY ?? 0,
-      openTop: false,
-      offsetX: 0,
-      offsetZ: 0,
-      scope: 'all',
-      side: 'outer',
-      face: 'all',
-      holeType: sample?.holeType ?? 'simple',
-      headDiameter: sample?.headDiameter ?? request.headDiameter,
-      headDepth: sample?.headDepth ?? request.headDepth,
-      holeRim: false,
-      holes: specs,
-      threaded: Boolean(sample?.threaded),
-      pitch: sample?.pitch,
-    }
-    const base = target.holeFeature?.base ?? target.geometry
-    const built = buildHoles(
-      target.holeFeature ? target : { ...target, holeFeature: { base, holes: [] } },
-      options,
-    )
-    if (!built.geometry || !built.base) { setToast(t('ui.solid_failed')); return }
-    updateMesh(target.id, {
-      geometry: built.geometry,
-      generator: undefined,
-      edgeFeature: undefined,
-      holeFeature: { base: built.base, holes: built.holes ?? [] },
-    })
-    window.setTimeout(() => requestView('fit'), 120)
-    setToast(`${t('ui.solid_done')}: ${t('ui.solid_thread_existing', { defaultValue: 'Thread existing holes' })}`)
   }
 
   /**
@@ -3426,13 +3759,16 @@ export default function App() {
     setToast(fileName ? `${t('ui.toast_export_ok')}: ${fileName}` : t('ui.toast_export_ok'))
   }
 
-  const exportMesh = async (kind: 'stl' | 'obj' | 'ply' | 'glb') => {
+  const exportMesh = async (kind: 'stl' | 'obj' | 'ply' | 'glb', plane?: PrintPlane) => {
     if (!sceneObjects.length) { setToast(t('ui.toast_nothing_to_export')); return }
+    // An STL goes to a slicer, so the user picks which face lies on the bed
+    // first. Every other format keeps the scene orientation.
+    if (kind === 'stl' && !plane) { setStlPlaneOpen(true); return }
     const name = documentName || 'symcad'
-    void window.symcad?.log?.('Export requested', { kind, name, objects: sceneObjects.length })
+    void window.symcad?.log?.('Export requested', { kind, name, objects: sceneObjects.length, plane })
     try {
       if (kind === 'stl') {
-        const result = await window.symcad.exportFile({ data: exportStlBase64(sceneObjects), encoding: 'base64', suggestedName: `${name}.stl`, title: 'Export STL' })
+        const result = await window.symcad.exportFile({ data: exportStlBase64(sceneObjects, plane), encoding: 'base64', suggestedName: `${name}.stl`, title: 'Export STL' })
         if (result.canceled) void window.symcad?.log?.('Export canceled before a folder was chosen', { kind })
         reportExport(result)
       } else if (kind === 'obj') {
@@ -3675,9 +4011,9 @@ export default function App() {
         const response = await fetch(url)
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const geometry = await parseMeshFileAsync(`${piece.file}.stl`, new Uint8Array(await response.arrayBuffer()))
-        // The original STL is Z-up and uses arbitrary units; every piece gets
-        // the same transform so the split parts line up exactly.
-        geometry.rotateX(-Math.PI / 2)
+        // parseMeshFileAsync already stands the Z-up STL upright; the file uses
+        // arbitrary units, so every piece gets the same scale and shift to keep
+        // the split parts lined up exactly.
         geometry.scale(scale, scale, scale)
         geometry.translate(tx, 0, tz)
         geometry.computeBoundingBox()
@@ -3701,6 +4037,44 @@ export default function App() {
     }
   }
 
+  /** Apply one recognized-feature edit and rebuild from the untouched base. */
+  const editRecognition = (mutate: (recognition: MeshRecognition) => void) => {
+    const target = selectedMesh
+    if (!target?.recognition) return
+    const thicknessBefore = target.recognition.plate.thickness
+    const next: MeshRecognition = {
+      ...target.recognition,
+      plate: { ...target.recognition.plate },
+      features: target.recognition.features.map((feature) => ({ ...feature })),
+    }
+    mutate(next)
+    const centreX = (next.plate.minX + next.plate.maxX) / 2
+    const centreZ = (next.plate.minZ + next.plate.maxZ) / 2
+    // The plate cannot shrink past its outermost bore, or the wall would be
+    // cut away from the geometry that holds it.
+    const neededWidth = Math.max(10, ...next.features.map((feature) => 2 * (Math.abs(feature.x - centreX) + feature.diameter / 2) + 1))
+    const neededDepth = Math.max(10, ...next.features.map((feature) => 2 * (Math.abs(feature.z - centreZ) + feature.diameter / 2) + 1))
+    next.plate.width = Math.max(neededWidth, Math.min(10000, next.plate.width))
+    next.plate.depth = Math.max(neededDepth, Math.min(10000, next.plate.depth))
+    next.plate.thickness = Math.max(0.5, Math.min(10000, next.plate.thickness))
+    for (const feature of next.features) {
+      feature.diameter = Math.max(1, Math.min(Math.min(next.plate.width, next.plate.depth) * 0.9, feature.diameter))
+      if (!feature.through) feature.depth = Math.max(0.5, Math.min(feature.top - next.plate.minY - 0.5, feature.depth))
+    }
+    // The thickness grows down from the plate top; lift the body by the same
+    // amount so the part keeps standing on the bed.
+    const lift = (next.plate.thickness - thicknessBefore) * target.scale[1]
+    const rebuilt = rebuildRecognized(next)
+    const modelOp = target.features?.find((op) => op.kind === 'importedBase' && op.model)
+    const nextFeatures = modelOp?.model ? updateImportedFeatureGeometry(target.features, modelOp.model, rebuilt) : target.features
+    updateMesh(target.id, {
+      geometry: rebuilt,
+      recognition: next,
+      ...(nextFeatures && nextFeatures !== target.features ? { features: nextFeatures } : {}),
+      ...(Math.abs(lift) > 1e-6 ? { position: [target.position[0], target.position[1] + lift, target.position[2]] as [number, number, number] } : {}),
+    })
+  }
+
   const requireMesh = () => {
     if (selectedMesh) return selectedMesh
     setToast(t('ui.pb_need_mesh', { defaultValue: 'Select a mesh first' }))
@@ -3713,20 +4087,96 @@ export default function App() {
     return id
   }
 
+  /** Ask for the cutting plane; a body cannot guess where the user wants it. */
   const splitSelectedMesh = () => {
     const source = requireMesh()
     if (!source) return
+    useSplitStore.getState().open(source.id)
+  }
+
+  /** Cut the chosen mesh at the plane from the dialog. */
+  const applySplitMesh = (axis: 'x' | 'y' | 'z', ratio: number) => {
+    const splitState = useSplitStore.getState()
+    const sourceId = splitState.meshId
+    // Each half moves away from the cut plane by this distance (mm), so the
+    // two parts are visible at once instead of looking like one whole body.
+    const offset = [...splitState.offset] as [number, number, number]
+    const source = useMeshStore.getState().meshes.find((mesh) => mesh.id === sourceId)
+    splitState.close()
+    // The source can disappear while the panel is open (delete, undo). Never
+    // cut whatever happens to be selected instead.
+    if (!source) return
+    // Cutting a dense STL takes seconds. Show the progress note first, so the
+    // window does not look frozen while the boolean runs.
+    setHeavyJob(t('ui.solid_calculating', { defaultValue: 'Calculating…' }))
+    window.setTimeout(() => {
+      try {
+        const halves = splitMeshGeometry(source, axis, ratio)
+        if (!halves) { setToast(t('ui.split_failed', { defaultValue: 'Could not split this body' })); return }
+        const shift: [number, number, number] = [
+          offset[0] / sceneMillimetres,
+          offset[1] / sceneMillimetres,
+          offset[2] / sceneMillimetres,
+        ]
+        const cut = halves.map((geometry, index) => {
+          const side = index === 0 ? -1 : 1
+          return attachImportedTree({
+            ...createMeshFromGeometry(`${source.name} ${index === 0 ? 'A' : 'B'}`, geometry),
+            position: [side * shift[0], side * shift[1], side * shift[2]] as [number, number, number],
+            ...(source.color ? { color: source.color } : {}),
+            ...(source.material ? { material: source.material } : {}),
+          })
+        })
+        const rest = useMeshStore.getState().meshes.filter((mesh) => mesh.id !== source.id)
+        useMeshStore.getState().setMeshes([...rest, ...cut])
+        // The demo mounting plate must never stay visible over a cut body; its
+        // 84 x 12 x 62 mm size would be read as the size of the cut halves.
+        setPartVisible(false)
+        setSelection({ kind: 'mesh', id: cut[0].id })
+        setToast(`${t('ui.split_done', { defaultValue: 'Body split into two' })}: ${source.name}`)
+      } catch (error) {
+        console.warn('SymCad mesh split failed', error)
+        setToast(t('ui.split_failed', { defaultValue: 'Could not split this body' }))
+      } finally {
+        setHeavyJob(null)
+      }
+    }, 60)
+  }
+
+  /**
+   * Break an imported STL into the separate bodies it contains: every group of
+   * triangles that does not share a vertex with the rest becomes its own mesh,
+   * so each tree or part can be moved, recoloured and cut on its own.
+   */
+  const splitMeshParts = () => {
+    const source = requireMesh()
+    if (!source) return
     try {
-      const halves = splitMeshGeometry(source, 'x')
-      if (!halves) { setToast(t('ui.split_failed', { defaultValue: 'Could not split this body' })); return }
-      const first = createMeshFromGeometry(`${source.name} · A`, halves[0])
-      const second = createMeshFromGeometry(`${source.name} · B`, halves[1])
+      const parts = splitGeometryIntoParts(source.geometry)
+      if (parts.length < 2) {
+        // No loose parts: the body is one fused mesh. Open the cutting dialog;
+        // its note explains that the user must choose a cutting plane.
+        useSplitStore.getState().open(source.id)
+        return
+      }
+      const created = parts.map((geometry, index) => attachImportedTree({
+        ...createMeshFromGeometry(`${source.name} ${index + 1}`, geometry),
+        position: [...source.position] as [number, number, number],
+        rotation: [...source.rotation] as [number, number, number],
+        scale: [...source.scale] as [number, number, number],
+        ...(source.color ? { color: source.color } : {}),
+        ...(source.material ? { material: source.material } : {}),
+      }))
       const rest = useMeshStore.getState().meshes.filter((mesh) => mesh.id !== source.id)
-      useMeshStore.getState().setMeshes([...rest, first, second])
-      setSelection({ kind: 'mesh', id: first.id })
-      setToast(`${t('ui.split_done', { defaultValue: 'Body split into two' })}: ${source.name}`)
-    } catch {
-      setToast(t('ui.split_failed', { defaultValue: 'Could not split this body' }))
+      useMeshStore.getState().setMeshes([...rest, ...created])
+      setSelection({ kind: 'mesh', id: created[0].id })
+      setToast(t('ui.split_parts_done', {
+        count: created.length,
+        defaultValue: `Model split into ${created.length} parts`,
+      }))
+    } catch (error) {
+      console.warn('SymCad mesh part split failed', error)
+      setToast(t('ui.split_parts_failed', { defaultValue: 'Could not split this model into parts' }))
     }
   }
 
@@ -3857,12 +4307,30 @@ export default function App() {
   }
 
   const addDatum = (kind: 'axis' | 'point' | 'plane') => {
+    if (kind === 'plane') {
+      // A new sketch plane sits on top of the selected solid, so the next profile
+      // can be drawn and extruded above it (a box on top of a box). Switching
+      // the ribbon tab clears the selection, so fall back to the last part.
+      const target = selectedMesh ?? meshes[meshes.length - 1]
+      const top = target ? partTopMillimetres(target) : 0
+      const state = useSketchStore.getState()
+      // Elements of an open sketch belong to the old plane. Save that sketch in
+      // the tree and start a new, empty one on the new plane.
+      const carryOver = state.active && (state.entities.length > 0 || state.dimensions.length > 0)
+      if (carryOver) state.close()
+      state.open('select', 'xz')
+      state.setOffset(top)
+      setToast(carryOver
+        ? t('ui.pb_sketch_saved_plane', { height: top, defaultValue: `Sketch saved; new plane ${top} mm above the part` })
+        : t('ui.pb_sketch_plane_added', { height: top, defaultValue: `Sketch plane ${top} mm above the part` }))
+      return
+    }
     try {
-      const labelKey = kind === 'axis' ? 'ui.pb_datum_axis' : kind === 'plane' ? 'ui.pb_datum_plane' : 'ui.pb_datum_point'
-      const defaultLabel = kind === 'axis' ? 'Axis' : kind === 'plane' ? 'Plane' : 'Point'
+      const labelKey = kind === 'axis' ? 'ui.pb_datum_axis' : 'ui.pb_datum_point'
+      const defaultLabel = kind === 'axis' ? 'Axis' : 'Point'
       const label = t(labelKey, { defaultValue: defaultLabel })
-      const partKind = kind === 'axis' ? 'cylinder' as const : kind === 'plane' ? 'box' as const : 'sphere' as const
-      const params: Record<string, number> = kind === 'axis' ? { diameter: 1, height: 60 } : kind === 'plane' ? { width: 60, depth: 60, height: 0.2 } : { diameter: 3 }
+      const partKind = kind === 'axis' ? 'cylinder' as const : 'sphere' as const
+      const params: Record<string, number> = kind === 'axis' ? { diameter: 1, height: 60 } : { diameter: 3 }
       const geometry = buildGeneratedPart(partKind, params)
       const mesh = createImportedMesh(`${label}.stl`, geometry)
       mesh.generator = { kind: partKind, params: { ...params } }
@@ -3919,6 +4387,13 @@ export default function App() {
   const toggleSection = () => {
     const next = !useAppStore.getState().sectionEnabled
     useAppStore.getState().set('sectionEnabled', next)
+  }
+
+  const toggleBreakView = () => {
+    const tools = useToolStore.getState()
+    const next = !tools.breakViewEnabled
+    tools.setBreakViewEnabled(next)
+    setToast(t(next ? 'ui.break_view_on' : 'ui.break_view_off'))
   }
 
   const startMeasure = (mode: MeasureMode) => {
@@ -4004,7 +4479,7 @@ export default function App() {
       const name = result.fileName || (kind === 'step' ? 'model.step' : 'model.iges')
       const text = new TextDecoder().decode(fromBase64(result.dataBase64))
       const imported = kind === 'step' ? importStep(text) : importIges(text)
-      const mesh = createImportedMesh(name, imported.geometry)
+      const mesh = createImportedMesh(name, imported.geometry, { centerOnBed: true })
       addMesh(mesh)
       setSelection({ kind: 'mesh', id: mesh.id })
       setToast(t('ui.adv_import_done', { defaultValue: 'Modelis importēts' }))
@@ -4013,6 +4488,164 @@ export default function App() {
       reportError(`${t('ui.adv_export_failed', { defaultValue: 'Eksports neizdevās' })}: ${error instanceof Error ? error.message : ''}`)
     }
   }
+
+  const applySolidColorAll = (color: string) => {
+    for (const mesh of meshes) updateMesh(mesh.id, { color })
+  }
+  const applySolidColorBody = (id: string, color: string) => updateMesh(id, { color })
+  const resetSolidColors = () => {
+    for (const mesh of meshes) updateMesh(mesh.id, { color: undefined })
+  }
+
+  /** Mirror the selected component across the plane through the origin. */
+  const mirrorSelectedComponent = (axis: AssemblyAxis) => {
+    const source = requireMesh()
+    if (!source) { setToast(t('ui.asm_need_selection')); return }
+    const transform = mirrorTransform(source, axis)
+    const id = cloneMesh(source, {
+      ...transform,
+      // The copy keeps flexibility, but not the old subassembly or mate link.
+      assemblyInfo: source.assemblyInfo?.flexible ? { flexible: true } : {},
+    }, t('ui.asm_mirror_suffix'))
+    setSelection({ kind: 'mesh', id })
+    setAssemblyDialog(null)
+    setToast(t('ui.asm_mirror_done', { name: meshLabel(source, t) }))
+  }
+
+  /** Snap the selected component to the nearest visible component. */
+  const applyMagneticMate = () => {
+    const source = selectedMesh
+    if (!source) { setToast(t('ui.asm_need_selection')); return }
+    const snap = magneticSnap(source, meshes.filter((mesh) => mesh.id !== source.id && mesh.visible))
+    if (!snap) { setToast(t('ui.asm_magnetic_no_target')); return }
+    const target = meshes.find((mesh) => mesh.id === snap.targetId)
+    updateMesh(source.id, {
+      position: snap.position,
+      assemblyInfo: { ...(source.assemblyInfo ?? {}), magnetic: { targetId: snap.targetId, axis: snap.axis } },
+    })
+    useToolStore.getState().setMateMode(true)
+    setToast(t('ui.asm_magnetic_done', { target: target ? meshLabel(target, t) : '' }))
+  }
+
+  /** Toggle the selected component (or its whole subassembly) rigid / flexible. */
+  const toggleFlexibleComponent = () => {
+    const source = selectedMesh
+    if (!source) { setToast(t('ui.asm_need_selection')); return }
+    const subId = source.assemblyInfo?.subassembly?.id
+    const targets = subId ? meshes.filter((mesh) => mesh.assemblyInfo?.subassembly?.id === subId) : [source]
+    const next = !source.assemblyInfo?.flexible
+    for (const mesh of targets) {
+      updateMesh(mesh.id, { assemblyInfo: { ...(mesh.assemblyInfo ?? {}), flexible: next } })
+    }
+    setToast(t(next ? 'ui.asm_flexible_on' : 'ui.asm_flexible_off', { name: meshLabel(source, t) }))
+  }
+
+  /** Enter or leave mate mode, where Alt hides the hovered or selected face. */
+  const toggleAltFaceMode = () => {
+    const state = useToolStore.getState()
+    const next = !state.mateMode
+    state.setMateMode(next)
+    setToast(t(next ? 'ui.asm_magnetic_mode' : 'ui.asm_magnetic_exit'))
+  }
+
+  const formSubassembly = (name: string, ids: string[]) => {
+    const chosen = meshes.filter((mesh) => ids.includes(mesh.id))
+    if (!chosen.length) { setToast(t('ui.asm_sub_select')); return }
+    const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `sub-${Date.now()}`
+    const label = name.trim() || t('ui.asm_sub_default_name', { n: 1 })
+    for (const mesh of chosen) {
+      updateMesh(mesh.id, { assemblyInfo: { ...(mesh.assemblyInfo ?? {}), subassembly: { id, name: label } } })
+    }
+    setAssemblyDialog(null)
+    setSelection({ kind: 'mesh', id: chosen[0].id })
+    setToast(t('ui.asm_sub_formed', { name: label, count: chosen.length }))
+  }
+
+  /** Apply one surface tool to the selected body and close the dialog on success. */
+  const applySurfaceTool = (params: SurfaceOpParams) => {
+    const source = selectedMesh
+    const kind = surfaceTool
+    if (!source || !kind) { setToast(t('ui.srf_need_selection')); return }
+    try {
+      const geometry = applySurfaceOp(source.geometry, kind, params)
+      updateMesh(source.id, { geometry })
+      setSurfaceTool(null)
+      setToast(t(SURFACE_DONE_KEYS[kind]))
+    } catch {
+      setToast(t('ui.srf_failed'))
+    }
+  }
+
+  /** Apply Vent or Tab and Slot to the selected body (and the slot target body). */
+  const applySheetTool = (params: SheetApplyParams) => {
+    const source = selectedMesh
+    if (!source) { setToast(t('ui.sht_need_selection')); return }
+    try {
+      if (params.kind === 'vent') {
+        const geometry = cutVent(source.geometry, params)
+        updateMesh(source.id, { geometry })
+        setToast(t('ui.sht_vent_done'))
+      } else {
+        const target = params.targetId ? meshes.find((mesh) => mesh.id === params.targetId && mesh.id !== source.id) ?? null : null
+        const result = applyTabAndSlot({
+          tabGeometry: source.geometry,
+          tabFrame: { position: source.position, scale: source.scale },
+          slotGeometry: target?.geometry ?? null,
+          slotFrame: target ? { position: target.position, scale: target.scale } : null,
+          params,
+        })
+        updateMesh(source.id, { geometry: result.tab })
+        if (target && result.slot) updateMesh(target.id, { geometry: result.slot })
+        setToast(t('ui.sht_tabs_done'))
+      }
+      setSheetTool(null)
+    } catch {
+      setToast(t('ui.sht_failed'))
+    }
+  }
+
+  const dissolveSubassemblies = (ids: string[]) => {
+    const affected = meshes.filter((mesh) => {
+      const subId = mesh.assemblyInfo?.subassembly?.id
+      return Boolean(subId && ids.includes(subId))
+    })
+    if (!affected.length) { setToast(t('ui.asm_sub_none')); return }
+    const names = [...new Set(affected.map((mesh) => mesh.assemblyInfo?.subassembly?.name ?? ''))].filter(Boolean)
+    for (const mesh of affected) updateMesh(mesh.id, { assemblyInfo: withoutSubassembly(mesh.assemblyInfo) })
+    setAssemblyDialog(null)
+    setToast(t('ui.asm_sub_dissolved', { name: names.join(', ') }))
+  }
+
+  // Alt in mate mode hides the hovered (or selected) component's face;
+  // Shift+Alt shows it again and Esc restores every face.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const state = useToolStore.getState()
+      const target = event.target as HTMLElement | null
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+      if (event.key === 'Escape' && state.mateMode) {
+        state.setMateMode(false)
+        setToast(t('ui.asm_magnetic_exit'))
+        return
+      }
+      if (event.key !== 'Alt' || !state.mateMode || event.repeat) return
+      event.preventDefault()
+      if (event.shiftKey) {
+        const id = state.hoveredMeshId ?? state.lastHoveredMeshId ?? selectedMesh?.id
+        if (id && state.altHidden.includes(id)) {
+          state.showAltFace(id)
+          setToast(t('ui.asm_alt_restore_one'))
+        }
+        return
+      }
+      const id = state.hoveredMeshId ?? selectedMesh?.id
+      if (!id) return
+      state.hideAltFace(id)
+      setToast(t('ui.asm_alt_hidden', { count: state.altHidden.includes(id) ? state.altHidden.length : state.altHidden.length + 1 }))
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedMesh?.id, setToast, t])
 
   const actions: RibbonActions = {
     newDocument,
@@ -4033,10 +4666,29 @@ export default function App() {
     exportMesh: (kind) => void exportMesh(kind),
     deleteSelectedMesh,
     splitBody: splitSelectedMesh,
+    splitMeshParts,
     groundSelectedMesh,
     combineMeshes,
     toggleSection,
+    toggleBreakView,
     openLibrary: () => setLibraryOpen(true),
+    openSolidColors: () => {
+      // There is one colour section, in the properties panel. The ribbon
+      // command reveals it and scrolls to it instead of opening a second copy.
+      const appState = useAppStore.getState()
+      if (!appState.propertiesVisible) appState.toggleProperties()
+      window.setTimeout(() => {
+        document.querySelector('[data-design-solid-colors]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      }, 60)
+    },
+    openAssemblyTools: (mode) => setAssemblyDialog(mode),
+    openSkeletonView: () => setSkeletonOpen(true),
+    openSurfaceTool: (kind) => setSurfaceTool(kind),
+    openSheetTool: (kind) => setSheetTool(kind),
+    magneticMate: applyMagneticMate,
+    toggleFlexible: toggleFlexibleComponent,
+    toggleAltFaces: toggleAltFaceMode,
+    openAssemblyKits,
     addToLibrary: () => void addCurrentPartToLibrary(),
     clearAll,
     addReference: () => void addReferenceImage(),
@@ -4044,6 +4696,7 @@ export default function App() {
     openSketch,
     openSketchSolid,
     openSolidFeature,
+    openTextOnBody,
     threadExisting: openThreadExisting,
     toggleFlatPattern: toggleSheetMetalFlatPattern,
     exportDxf: () => void exportSheetMetalDxf(),
@@ -4106,6 +4759,7 @@ export default function App() {
     { id: 'manufacturing-flat', label: t('ui.man_tab_sheet'), group: t('ui.palette_group_tools'), keywords: `sheet metal flat pattern k-factor bend allowance išklotne`, run: () => openManufacturing('sheet') },
     { id: 'manufacturing-tolerance', label: t('ui.man_tab_tolerance'), group: t('ui.palette_group_tools'), keywords: `tolerance stack up worst case rss pielaides`, run: () => openManufacturing('tolerance') },
     { id: 'part-builder', label: t('ui.pb_title'), group: t('ui.palette_group_tools'), keywords: translatedAliases('ui.pb_title'), run: () => openPartBuilder('box') },
+    { id: 'assembly-kits', label: t('app.assemblyKits'), group: t('ui.palette_group_tools'), keywords: `${translatedAliases('app.assemblyKits')} assembly kit box lid bolt nut gear`, run: () => openAssemblyKits() },
     { id: 'sketch', label: t('ui.sk_title'), hint: t('ui.sk_plane'), group: t('ui.palette_group_tools'), keywords: translatedAliases('ui.sk_title'), run: () => openSketch('select') },
     { id: 'measure-distance', label: t('ui.measure_distance_mode'), hint: 'M', group: t('ui.palette_group_tools'), run: () => startMeasure('distance') },
     { id: 'measure-angle', label: t('ui.measure_angle_mode'), group: t('ui.palette_group_tools'), run: () => startMeasure('angle') },
@@ -4216,6 +4870,22 @@ export default function App() {
     return () => window.clearInterval(timer)
   }, [store.autosaveEnabled, store.autosaveMinutes])
 
+  // A body removed by undo/redo/delete must not leave the cutting panel open.
+  useEffect(() => {
+    if (splitMeshId && !meshes.some((mesh) => mesh.id === splitMeshId)) {
+      useSplitStore.getState().close()
+    }
+  }, [meshes, splitMeshId])
+
+  /** Keep the part selection valid after the mesh history moves. */
+  const restoreMeshSelection = (list: ImportedMesh[]) => {
+    setSelection((current) => (
+      current.kind === 'mesh' && list.some((mesh) => mesh.id === current.id)
+        ? current
+        : list[0] ? { kind: 'mesh', id: list[0].id } : { kind: 'body' }
+    ))
+  }
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -4232,15 +4902,26 @@ export default function App() {
       if (control && event.key.toLowerCase() === 'o') { event.preventDefault(); void openDocument(); return }
       if (control && event.key.toLowerCase() === 'z') {
         event.preventDefault()
-        if (event.shiftKey) { redo(); return }
+        if (event.shiftKey) {
+          const meshRedo = useMeshStore.getState().redo()
+          if (meshRedo) { restoreMeshSelection(meshRedo); setToast(t('app.redoMesh', { defaultValue: 'Detaļu operācija atjaunota' })); return }
+          redo()
+          return
+        }
         // Mesh features (fillets, booleans, patterns) undo first, then the
         // parametric part history: the screenshot-solid session works either way.
         const meshUndo = useMeshStore.getState().undo()
-        if (meshUndo) { setToast(t('app.undoMesh', { defaultValue: 'Detaļu operācija atmesta' })); return }
+        if (meshUndo) { restoreMeshSelection(meshUndo); setToast(t('app.undoMesh', { defaultValue: 'Detaļu operācija atmesta' })); return }
         undo()
         return
       }
-      if (control && event.key.toLowerCase() === 'y') { event.preventDefault(); redo(); return }
+      if (control && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        const meshRedo = useMeshStore.getState().redo()
+        if (meshRedo) { restoreMeshSelection(meshRedo); setToast(t('app.redoMesh', { defaultValue: 'Detaļu operācija atjaunota' })); return }
+        redo()
+        return
+      }
       if (control && event.key.toLowerCase() === 'i') { event.preventDefault(); void importMesh(); return }
       if (!control && event.key.toLowerCase() === 'f') { requestView('fit'); return }
       if (!control && event.key.toLowerCase() === 'm') { toggleMeasure(); return }
@@ -4419,17 +5100,35 @@ export default function App() {
         <div className="tree-divider" />
         <div className="tree-section-label">{t('ui.tree_meshes')}<span className="tree-count">{meshes.length}</span></div>
         {meshes.length === 0 && <div className="tree-empty">{t('ui.tree_no_meshes')}</div>}
-        {meshes.map((mesh) => {
+        {meshes.map((mesh, index) => {
           const chosen = selection.kind === 'mesh' && selection.id === mesh.id
           const features = mesh.features ?? []
           const steps = !features.length && mesh.generator
             ? buildSteps(mesh.generator.kind as GeneratedPartKind, mesh.generator.params, mesh.generator.meta ?? {})
             : []
+          const subassembly = mesh.assemblyInfo?.subassembly
+          const firstOfSubassembly = Boolean(subassembly) && !meshes.slice(0, index).some((entry) => entry.assemblyInfo?.subassembly?.id === subassembly?.id)
+          const hiddenByAlt = altHidden.includes(mesh.id)
           return (
             <Fragment key={mesh.id}>
-              <div className={`tree-row tree-child tree-mesh${chosen ? ' chosen' : ''}`} data-mesh-id={mesh.id}>
+              {firstOfSubassembly && subassembly && (
+                <div className="tree-row tree-child tree-subassembly" data-subassembly-id={subassembly.id} data-subassembly-name={subassembly.name} title={t('ui.asm_sub_label')}>
+                  <Layers3 size={14} className="tree-icon-cyan" /><span>{subassembly.name}</span>
+                  <span className="tree-count">{meshes.filter((entry) => entry.assemblyInfo?.subassembly?.id === subassembly.id).length}</span>
+                </div>
+              )}
+              <div
+                className={`tree-row tree-child tree-mesh${chosen ? ' chosen' : ''}${subassembly ? ' tree-subassembly-member' : ''}${hiddenByAlt ? ' alt-hidden' : ''}`}
+                data-mesh-id={mesh.id}
+                data-alt-hidden={hiddenByAlt ? 'true' : undefined}
+                data-flexible={mesh.assemblyInfo?.flexible ? 'true' : undefined}
+                data-magnetic-target={mesh.assemblyInfo?.magnetic?.targetId ?? undefined}
+              >
                 <button type="button" className="tree-mesh-name" title={meshLabel(mesh, t)} onClick={() => { setSelection({ kind: 'mesh', id: mesh.id }); useAppStore.getState().set('propertiesVisible', true) }}>
+                  <span className="tree-color-dot" data-tree-color={mesh.id} style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: solidColorOf(mesh), border: '1px solid rgba(0,0,0,0.25)', flex: '0 0 auto' }} />
                   <Layers3 size={14} className="tree-icon-cyan" /><span>{meshLabel(mesh, t)}</span>
+                  {mesh.assemblyInfo?.flexible && <span data-flex-marker title={t('ui.asm_flexible_label')} style={{ fontSize: 10, opacity: 0.85 }}>≈</span>}
+                  {mesh.assemblyInfo?.magnetic && <span data-magnetic-marker title={t('ui.asm_magnetic_mark')} style={{ fontSize: 10, opacity: 0.85 }}>⇄</span>}
                 </button>
                 <button type="button" className="tree-row-action" title={t('ui.props_visible')} onClick={() => updateMesh(mesh.id, { visible: !mesh.visible })}>
                   {mesh.visible ? <Eye size={13} /> : <EyeOff size={13} />}
@@ -4550,41 +5249,147 @@ export default function App() {
                 {MATERIALS.map((preset) => <option key={preset.id} value={preset.id}>{t(preset.labelKey)}</option>)}
               </select>
             </div>
-            <div className="property-row">
-              <span>{t('ui.part_color')}</span>
-              <input
-                type="color"
-                className="part-color-input"
-                aria-label={t('ui.part_color')}
-                value={selectedMesh.color ?? '#9db4d0'}
-                onChange={(event) => updateMesh(selectedMesh.id, { color: event.currentTarget.value })}
-              />
-            </div>
-            <div className="part-swatches">
-              {MATERIALS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className={`part-swatch${(selectedMesh.color || '').toLowerCase() === preset.color.toLowerCase() ? ' on' : ''}`}
-                  style={{ background: preset.color }}
-                  title={t(preset.labelKey)}
-                  aria-label={t(preset.labelKey)}
-                  onClick={() => updateMesh(selectedMesh.id, { material: preset.id, color: preset.color })}
-                />
-              ))}
-              {COLOR_SWATCHES.map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  className={`part-swatch${(selectedMesh.color || '').toLowerCase() === color.toLowerCase() ? ' on' : ''}`}
-                  style={{ background: color }}
-                  title={color}
-                  aria-label={color}
-                  onClick={() => updateMesh(selectedMesh.id, { color })}
-                />
-              ))}
-            </div>
           </div>
+          {(() => {
+            // Bounding box readout: overall size of the selected body on the Design page.
+            const geometry = selectedMesh.geometry
+            if (!geometry.boundingBox) geometry.computeBoundingBox()
+            const box = geometry.boundingBox
+            if (!box) return null
+            const size = { x: box.max.x - box.min.x, y: box.max.y - box.min.y, z: box.max.z - box.min.z }
+            const fmt = (value: number) => value.toFixed(2)
+            return (
+              <div className="property-section" data-design-bbox>
+                <div className="property-heading">{t('ui.bbox_title')}<ChevronDown size={13} /></div>
+                <div className="property-row"><span>{t('ui.bbox_x')}</span><span data-bbox-x>{fmt(size.x)} mm</span></div>
+                <div className="property-row"><span>{t('ui.bbox_y')}</span><span data-bbox-y>{fmt(size.y)} mm</span></div>
+                <div className="property-row"><span>{t('ui.bbox_z')}</span><span data-bbox-z>{fmt(size.z)} mm</span></div>
+                <div className="property-row"><span>{t('ui.bbox_volume')}</span><span data-bbox-volume>{fmt((size.x * size.y * size.z) / 1000)} cm³</span></div>
+              </div>
+            )
+          })()}
+          {(() => {
+            // Every body made of wood can take one colour at once, or each body
+            // its own colour, right here on the Design page.
+            const woodMeshes = meshes.filter((mesh) => mesh.material === 'wood')
+            if (!woodMeshes.length) return null
+            const applyAll = (color: string) => {
+              for (const mesh of woodMeshes) updateMesh(mesh.id, { color })
+            }
+            return (
+              <div className="property-section" data-design-wood-colors>
+                <div className="property-heading">{t('ui.wood_colors_title')}<ChevronDown size={13} /></div>
+                <small className="text-on-body-hint">{t('ui.wood_colors_note')}</small>
+                <div className="property-row">
+                  <span>{t('ui.wood_color_body_all')}</span>
+                  <input
+                    type="color"
+                    className="part-color-input"
+                    data-wood-body-all-color
+                    aria-label={t('ui.wood_color_body_all')}
+                    value={woodMeshes[0].color ?? materialPreset('wood').color}
+                    onChange={(event) => applyAll(event.currentTarget.value)}
+                  />
+                </div>
+                <div className="part-swatches">
+                  {WOOD_COLOR_PRESETS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className={`part-swatch${woodMeshes.every((mesh) => (mesh.color || '').toLowerCase() === color.toLowerCase()) ? ' on' : ''}`}
+                      data-wood-body-all-swatch={color}
+                      style={{ background: color }}
+                      title={color}
+                      aria-label={color}
+                      onClick={() => applyAll(color)}
+                    />
+                  ))}
+                </div>
+                <div className="property-heading" style={{ marginTop: 8 }}>{t('ui.wood_color_parts')}<ChevronDown size={13} /></div>
+                {woodMeshes.map((mesh) => (
+                  <div className="property-row" key={mesh.id} data-wood-body-row={mesh.id}>
+                    <span>{meshLabel(mesh, t)}</span>
+                    <input
+                      type="color"
+                      className="part-color-input"
+                      data-wood-body-color={mesh.id}
+                      aria-label={`${meshLabel(mesh, t)} ${t('ui.part_color')}`}
+                      value={mesh.color ?? materialPreset('wood').color}
+                      onChange={(event) => updateMesh(mesh.id, { color: event.currentTarget.value })}
+                    />
+                  </div>
+                ))}
+              </div>
+            )
+          })()}
+          {selectedMesh.recognition && !selectedMesh.generator && !selectedMesh.edgeFeature && !selectedMesh.solidFeature && !selectedMesh.holeFeature && !(selectedMesh.features ?? []).some((op) => op.kind !== 'importedBase') && (
+            <div className="property-section" data-recognition>
+              <div className="property-heading">{t('ui.recognition_title', { defaultValue: 'Parametric part' })}<ChevronDown size={13} /></div>
+              <small className="text-on-body-hint">
+                {t('ui.recognition_note', {
+                  count: selectedMesh.recognition.features.length,
+                  defaultValue: 'The STL was recognized as a plate with {{count}} holes and pockets. Change a size to rebuild it.',
+                })}
+              </small>
+              <NumberRow
+                property="recognition-width"
+                label={t('ui.recognition_width', { defaultValue: 'Plate width' })}
+                value={selectedMesh.recognition.plate.width / millimetersPerUnit[store.measurementUnit]}
+                unit={store.measurementUnit}
+                step={0.5}
+                live
+                onChange={(value) => editRecognition((rec) => { rec.plate.width = value * millimetersPerUnit[store.measurementUnit] })}
+              />
+              <NumberRow
+                property="recognition-depth"
+                label={t('ui.recognition_depth', { defaultValue: 'Plate depth' })}
+                value={selectedMesh.recognition.plate.depth / millimetersPerUnit[store.measurementUnit]}
+                unit={store.measurementUnit}
+                step={0.5}
+                live
+                onChange={(value) => editRecognition((rec) => { rec.plate.depth = value * millimetersPerUnit[store.measurementUnit] })}
+              />
+              <NumberRow
+                property="recognition-thickness"
+                label={t('ui.recognition_thickness', { defaultValue: 'Plate thickness' })}
+                value={selectedMesh.recognition.plate.thickness / millimetersPerUnit[store.measurementUnit]}
+                unit={store.measurementUnit}
+                step={0.5}
+                live
+                onChange={(value) => editRecognition((rec) => { rec.plate.thickness = value * millimetersPerUnit[store.measurementUnit] })}
+              />
+              {selectedMesh.recognition.features.map((feature, index) => (
+                <div key={feature.id}>
+                  <NumberRow
+                    property={`recognition-${feature.id}-diameter`}
+                    label={`${t(feature.kind === 'hole' ? 'ui.recognition_hole' : 'ui.recognition_pocket', { defaultValue: feature.kind === 'hole' ? 'Hole' : 'Pocket' })} ${index + 1}${feature.through ? ` · ${t('ui.recognition_through', { defaultValue: 'through' })}` : ''} · Ø`}
+                    value={feature.diameter / millimetersPerUnit[store.measurementUnit]}
+                    unit={store.measurementUnit}
+                    step={0.1}
+                    live
+                    onChange={(value) => editRecognition((rec) => {
+                      const entry = rec.features.find((item) => item.id === feature.id)
+                      if (entry) entry.diameter = value * millimetersPerUnit[store.measurementUnit]
+                    })}
+                  />
+                  {!feature.through && (
+                    <NumberRow
+                      property={`recognition-${feature.id}-depth`}
+                      label={`${t('ui.recognition_depth_label', { defaultValue: 'Pocket depth' })} ${index + 1}`}
+                      value={feature.depth / millimetersPerUnit[store.measurementUnit]}
+                      unit={store.measurementUnit}
+                      step={0.1}
+                      live
+                      onChange={(value) => editRecognition((rec) => {
+                        const entry = rec.features.find((item) => item.id === feature.id)
+                        if (entry) entry.depth = value * millimetersPerUnit[store.measurementUnit]
+                      })}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {selectedMesh.generator && (
             <div className="property-section">
               <div className="property-heading">{t('app.dimensions')}<ChevronDown size={13} /></div>
@@ -4705,6 +5510,17 @@ export default function App() {
               </button>
             </div>
           )}
+          {selectedMeshSize && (
+            <div className="property-section" data-mesh-size>
+              <div className="property-heading">{t('app.dimensions')}<ChevronDown size={13} /></div>
+              {(['x', 'y', 'z'] as const).map((axis) => (
+                <div key={axis} className="property-row" data-mesh-size-axis={axis}>
+                  <span>{axis.toUpperCase()}</span>
+                  <span className="property-value">{selectedMeshSize[axis].toFixed(store.decimals)} <small>{store.measurementUnit}</small></span>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="property-section">
             <div className="property-heading">{t('ui.props_transform')}<ChevronDown size={13} /></div>
             {(['x', 'y', 'z'] as const).map((axis, index) => (
@@ -4738,6 +5554,7 @@ export default function App() {
               />
             ))}
             <NumberRow
+              property="scale"
               label={t('ui.props_scale')}
               value={selectedMesh.scale[0] * sceneMillimetres}
               step={0.01}
@@ -4749,6 +5566,7 @@ export default function App() {
             <button type="button" className="property-action" onClick={() => updateMesh(selectedMesh.id, { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1 / sceneMillimetres, 1 / sceneMillimetres, 1 / sceneMillimetres] })}>
               <Rotate3D size={14} />{t('ui.props_reset_transform')}
             </button>
+            <button type="button" className="property-action" data-mesh-split-parts onClick={splitMeshParts}><Scissors size={14} />{t('app.splitMeshParts', { defaultValue: 'Split into parts' })}</button>
             <button type="button" className="property-action" onClick={() => duplicateSelectedMesh(selectedMesh)}><Copy size={14} />{t('ui.props_duplicate')}</button>
             <button type="button" className="property-action danger" onClick={deleteSelectedMesh}><Trash2 size={14} />{t('ui.props_delete')}</button>
           </div>
@@ -4757,7 +5575,7 @@ export default function App() {
         <>
           <div className="object-card">
             <div className="object-preview"><Cuboid size={25} strokeWidth={1.35} /></div>
-            <div><strong>{selection.kind === 'holes' ? t('app.holePattern') : part.name}</strong><span>{t('app.solidMode')}</span></div>
+            <div><strong>{selection.kind === 'holes' ? t('app.holePattern') : partDisplayName(part.name)}</strong><span>{t('app.solidMode')}</span></div>
             <button type="button" title={t('ui.props_visible')} onClick={() => setPartVisible(!partVisible)}>{partVisible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
           </div>
           <div className="property-section">
@@ -4779,7 +5597,7 @@ export default function App() {
             <input
               className="property-name-input"
               aria-label={t('ui.props_name')}
-              value={part.name}
+              value={partDisplayName(part.name)}
               onChange={(event) => setPart({ ...part, name: event.currentTarget.value }, { history: false })}
             />
           </div>
@@ -4847,7 +5665,7 @@ export default function App() {
             <div className="property-row"><span>{t('ui.tree_document')}</span><input className="property-name-input document-name-input" aria-label={t('ui.tree_document')} value={documentName} onChange={(event) => setDocumentName(event.currentTarget.value)} /></div>
             <div className="property-row"><span>{t('ui.general_units')}</span><code className="su-code">{store.measurementUnit}</code></div>
             <div className="property-row"><span>{t('ui.tree_meshes')}</span><code className="su-code">{meshes.length}</code></div>
-            <div className="property-row"><span>{t('app.body')}</span><code className="su-code">{part.name}</code></div>
+            <div className="property-row"><span>{t('app.body')}</span><code className="su-code">{partDisplayName(part.name)}</code></div>
           </div>
           <div className="property-section">
             <div className="property-heading">{t('app.modify')}<ChevronDown size={13} /></div>
@@ -4856,6 +5674,22 @@ export default function App() {
             <button type="button" className="property-action" onClick={() => setAiMode('text')}><Ruler size={14} />{t('ui.ai_text')}</button>
           </div>
         </>
+      )}
+
+      {meshes.length > 0 && (
+        <div className="property-section" data-design-solid-colors>
+          <SolidColorsPanel
+            meshes={meshes}
+            sketchCount={savedSketches.length}
+            mode={solidColorMode}
+            onModeChange={setSolidColorMode}
+            onAllColor={applySolidColorAll}
+            onBodyColor={applySolidColorBody}
+            onReset={resetSolidColors}
+            selectedMeshId={selection.kind === 'mesh' ? selection.id : null}
+            onSelectBody={(id) => setSelection({ kind: 'mesh', id })}
+          />
+        </div>
       )}
 
       <div className="properties-bottom">
@@ -4867,6 +5701,13 @@ export default function App() {
 
   const viewportColumn = (
     <div className="viewport-column">
+      {mateMode && (
+        <div className="mate-mode-banner" data-mate-mode style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px', fontSize: 12, background: 'var(--panel-raised)', borderBottom: '1px solid var(--border)' }}>
+          <Magnet size={13} />
+          <span>{t('ui.asm_magnetic_mode')}</span>
+          <button type="button" data-mate-mode-exit onClick={toggleAltFaceMode} style={{ marginLeft: 'auto' }}>{t('ui.asm_tools_close')}</button>
+        </div>
+      )}
       <div className="document-strip">
         <span className="design-icon"><Box size={14} /></span>
         <span>{documentName}</span>
@@ -4911,10 +5752,9 @@ export default function App() {
           onNewPart={() => { dismissStartScreen(); newDocument(); setTab('design') }}
           onNewAssembly={() => {
             dismissStartScreen()
+            // The assembly card starts an empty assembly and opens the kits
+            // dialog, so the first components are placed in one step.
             newAssembly()
-            // The assembly card puts you right where components are placed:
-            // the Insert tab plus the parts library to pick the first part.
-            setLibraryOpen(true)
           }}
           /* File actions only leave the launcher once the file actually
              arrived; cancelling a dialog keeps the start page, which used to
@@ -4922,13 +5762,15 @@ export default function App() {
           onOpen={() => { void openDocument().then((opened) => { if (opened) dismissStartScreen() }) }}
           onImport={() => { void importMesh().then((imported) => { if (imported) dismissStartScreen() }) }}
           onLibrary={() => { dismissStartScreen(); setLibraryOpen(true) }}
-          onTutorial={() => { dismissStartScreen(); setTutorialCenterOpen(true) }}
+          onTutorial={() => { dismissStartScreen(); setTutorialTopic(null); setTutorialCenterOpen(true) }}
+          onWhatsNew={() => { dismissStartScreen(); setTutorialTopic('whats-new'); setTutorialCenterOpen(true) }}
           onReference={() => { void addReferenceImage().then((loaded) => { if (loaded) dismissStartScreen() }) }}
           onShortcuts={() => { dismissStartScreen(); setShortcutsOpen(true) }}
           onSettings={() => { dismissStartScreen(); openSettings() }}
           onRestore={() => { void restoreAutosave() }}
           onSave={() => { void saveDocument().then((saved) => { if (saved) dismissStartScreen() }) }}
           onOpenRecent={(path) => { void openRecent(path).then((opened) => { if (opened) dismissStartScreen() }) }}
+          onTogglePinRecent={(path) => useAppStore.getState().toggleRecentPin(path)}
           onExample={(kind) => { dismissStartScreen(); setTab('solid'); openPartBuilder(kind) }}
           onCloseApp={() => { void window.symcad.closeWindow() }}
         />
@@ -4937,7 +5779,7 @@ export default function App() {
         <div className="titlebar-brand">
           <img className="brand-logo" src={symcadLogo} alt="SymCad" draggable={false} />
           <span className="brand-name">SymCad</span>
-          <span className="brand-version">{version}</span>
+          <span className="brand-version">{version} · Beta</span>
         </div>
         <div className="quick-access">
           <button type="button" title={t('app.newDesign')} onClick={newDocument}>{store.iconsEnabled ? <CommandGlyph name="new" fallback={FilePlus2} role="file" size={17} /> : <FilePlus2 size={17} />}</button>
@@ -4963,7 +5805,8 @@ export default function App() {
         </div>
         <div className="titlebar-right">
           <button type="button" className="launch-button" title={t('ui.launcher_create')} onClick={() => void createShortcut('desktop')}><Rocket size={16} /></button>
-          <button type="button" className="launch-button" title={t('tutorial.title')} onClick={() => setTutorialCenterOpen(true)}><BookOpen size={16} /></button>
+          <button type="button" className="launch-button" title={t('tutorial.title')} data-action="open-tutorial" onClick={() => { setTutorialTopic(null); setTutorialCenterOpen(true) }}><BookOpen size={16} /></button>
+          <button type="button" className="launch-button" title={t('tutorial.t_whats_new')} data-action="open-whats-new" onClick={() => { setTutorialTopic('whats-new'); setTutorialCenterOpen(true) }}><Sparkles size={16} /></button>
           <button type="button" className="launch-button" title={t('ui.shortcuts_title')} onClick={() => setShortcutsOpen(true)}><Keyboard size={16} /></button>
           <button type="button" className="avatar-button" title={t('app.settings')} onClick={() => openSettings()}><Settings2 size={17} /></button>
           <button type="button" className="window-control" onClick={() => void window.symcad.minimizeWindow()}><Minus size={15} /></button>
@@ -5081,7 +5924,11 @@ export default function App() {
         </>
       )}
 
-      {tutorialCenterOpen && <TutorialCenter initialTopic={tutorialTopic} onClose={() => { setTutorialCenterOpen(false); setTutorialTopic(null) }} />}
+      {tutorialCenterOpen && (
+        <Suspense fallback={null}>
+          <TutorialCenter initialTopic={tutorialTopic} onClose={() => { setTutorialCenterOpen(false); setTutorialTopic(null) }} />
+        </Suspense>
+      )}
 
       {patternPrompt && patternAnchor && (
         <>
@@ -5154,45 +6001,85 @@ export default function App() {
       {aiMode && <AiDialog mode={aiMode} onClose={() => setAiMode(null)} onOpenAiSettings={() => { setAiMode(null); openSettings('ai') }} />}
 
       {advancedOpen && (
-        <AdvancedToolsDialog
-          meshes={meshes}
-          selectedId={selection.kind === 'mesh' ? selection.id : undefined}
-          documentName={documentName}
-          initialTab={advancedTab ?? undefined}
-          configurations={configurations}
-          getDocumentContents={() => serializeSymCadDocument({
-            name: documentName,
-            part,
-            partVisible,
-            sketches: useSketchStore.getState().saved,
-            meshes: useMeshStore.getState().meshes.map(meshToSaved),
-            configurations: configurationsRef.current,
-            appVersion: version ?? undefined,
-          })}
-          onClose={() => setAdvancedOpen(false)}
-          onAddGeometry={addGeometryToScene}
-          onApplyOperations={applyFeatureOperations}
-          onApplyConfiguration={applyConfigurationToMesh}
-          onRestoreDocument={restoreFromHistory}
-          onPose={applyMotionPoses}
-          onExport={(request) => void window.symcad.exportFile(request)}
-          onImportExchange={(kind) => void importExchangeFile(kind)}
-          onSaveConfigurations={saveConfigurations}
-          onToast={setToast}
-        />
+        <Suspense fallback={null}>
+          <AdvancedToolsDialog
+            meshes={meshes}
+            selectedId={selection.kind === 'mesh' ? selection.id : undefined}
+            documentName={documentName}
+            initialTab={advancedTab ?? undefined}
+            configurations={configurations}
+            getDocumentContents={() => serializeSymCadDocument({
+              name: documentName,
+              part,
+              partVisible,
+              sketches: useSketchStore.getState().saved,
+              meshes: useMeshStore.getState().meshes.map(meshToSaved),
+              configurations: configurationsRef.current,
+              appVersion: version ?? undefined,
+            })}
+            onClose={() => setAdvancedOpen(false)}
+            onAddGeometry={addGeometryToScene}
+            onApplyOperations={applyFeatureOperations}
+            onApplyConfiguration={applyConfigurationToMesh}
+            onRestoreDocument={restoreFromHistory}
+            onPose={applyMotionPoses}
+            onExport={(request) => void window.symcad.exportFile(request)}
+            onImportExchange={(kind) => void importExchangeFile(kind)}
+            onSaveConfigurations={saveConfigurations}
+            onToast={setToast}
+          />
+        </Suspense>
       )}
 
       {manufacturingOpen && (
-        <ManufacturingDialog
+        <Suspense fallback={null}>
+          <ManufacturingDialog
+            meshes={meshes}
+            selectedId={selection.kind === 'mesh' ? selection.id : undefined}
+            initialTab={manufacturingTab ?? undefined}
+            onClose={() => setManufacturingOpen(false)}
+            onAddGeometry={addGeometryToScene}
+            onRemoveGeometry={(id) => removeMesh(id)}
+            onPose={applyMotionPoses}
+            onExport={(request) => void window.symcad.exportFile(request)}
+            onToast={setToast}
+          />
+        </Suspense>
+      )}
+
+      {skeletonOpen && <SkeletonViewDialog onClose={() => setSkeletonOpen(false)} />}
+
+      {assemblyDialog && (
+        <AssemblyToolsDialog
+          key={assemblyDialog}
+          mode={assemblyDialog}
           meshes={meshes}
-          selectedId={selection.kind === 'mesh' ? selection.id : undefined}
-          initialTab={manufacturingTab ?? undefined}
-          onClose={() => setManufacturingOpen(false)}
-          onAddGeometry={addGeometryToScene}
-          onRemoveGeometry={(id) => removeMesh(id)}
-          onPose={applyMotionPoses}
-          onExport={(request) => void window.symcad.exportFile(request)}
-          onToast={setToast}
+          selectedMeshId={selection.kind === 'mesh' ? selection.id : null}
+          onClose={() => setAssemblyDialog(null)}
+          onMirror={mirrorSelectedComponent}
+          onFormSubassembly={formSubassembly}
+          onDissolveSubassemblies={dissolveSubassemblies}
+        />
+      )}
+
+      {surfaceTool && (
+        <SurfaceToolsDialog
+          key={surfaceTool}
+          kind={surfaceTool}
+          mesh={selectedMesh ?? null}
+          onClose={() => setSurfaceTool(null)}
+          onApply={applySurfaceTool}
+        />
+      )}
+
+      {sheetTool && (
+        <SheetToolsDialog
+          key={sheetTool}
+          kind={sheetTool}
+          mesh={selectedMesh ?? null}
+          otherMeshes={meshes.filter((mesh) => mesh.visible && mesh.id !== selectedMesh?.id)}
+          onClose={() => setSheetTool(null)}
+          onApply={applySheetTool}
         />
       )}
 
@@ -5208,13 +6095,23 @@ export default function App() {
           onInsertPulley={insertPulleyPreset}
           onInsertFeatureTree={insertFeatureTreePreset}
           onInsertTruck={insertTruckModel}
+          onOpenAssembly={(kitId) => { setLibraryOpen(false); openAssemblyKits(kitId) }}
           onClearAll={clearAll}
+        />
+      )}
+
+      {assemblyKitsOpen && (
+        <AssemblyKitsDialog
+          initialKit={assemblyKitInitial}
+          onClose={() => setAssemblyKitsOpen(false)}
+          onCreate={createAssemblyKit}
         />
       )}
 
       {builderKind && (
         <PartBuilderDialog
           initialKind={builderKind}
+          baseHeight={selectedMesh ? partTopMillimetres(selectedMesh) : meshes.length ? partTopMillimetres(meshes[meshes.length - 1]) : 0}
           editing={(() => {
             const target = builderEditId ? meshes.find((mesh) => mesh.id === builderEditId) : undefined
             return target?.generator
@@ -5298,6 +6195,20 @@ export default function App() {
         />
       )}
 
+      {textOnBodyOpen && (
+        <TextOnBodyDialog
+          onClose={() => setTextOnBodyOpen(false)}
+          onApply={applyTextFeature}
+        />
+      )}
+
+      {splitMeshId && (
+        <SplitMeshDialog
+          onClose={() => useSplitStore.getState().close()}
+          onApply={applySplitMesh}
+        />
+      )}
+
       {threadOpen && (
         <ThreadDialog
           onClose={() => useThreadStore.getState().close()}
@@ -5307,6 +6218,14 @@ export default function App() {
 
       <CommandPalette open={paletteOpen} commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      {stlPlaneOpen && (
+        <ExportPlaneDialog
+          plane={stlPlane}
+          onPick={setStlPlane}
+          onClose={() => setStlPlaneOpen(false)}
+          onExport={() => { setStlPlaneOpen(false); void exportMesh('stl', stlPlane) }}
+        />
+      )}
 
       {contextMenu && (() => {
         const menuHeight = 790
@@ -5378,7 +6297,8 @@ export default function App() {
               title: t('ui.ctx_help'),
               items: [
                 { label: t('ui.library_title'), run: () => setLibraryOpen(true) },
-                { label: t('tutorial.title'), run: () => setTutorialCenterOpen(true) },
+                { label: t('tutorial.title'), run: () => { setTutorialTopic(null); setTutorialCenterOpen(true) } },
+                { label: t('tutorial.t_whats_new'), run: () => { setTutorialTopic('whats-new'); setTutorialCenterOpen(true) } },
                 { label: t('app.settings'), run: () => openSettings() },
               ],
             },

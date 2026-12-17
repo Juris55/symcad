@@ -30,6 +30,14 @@ const create = async (command) => {
   }
   await waitFor(() => exists('.part-builder-modal'), `${command} builder`, 15000)
   await sleep(600)
+  // Start every stress-test primitive on the bed so the bodies overlap and
+  // the boolean operations actually intersect. New parts normally stack on
+  // top of the previous one, which would leave a tangent but empty overlap.
+  await client.evaluate(`(() => {
+    const onBed = [...document.querySelectorAll('.part-builder-modal button.pb-chip')].find((b) => !b.closest('.pb-chips'))
+    onBed?.click(); return Boolean(onBed)
+  })()`)
+  await sleep(150)
   await client.evaluate(`(() => {
     const buttons = [...document.querySelectorAll('.part-builder-modal button')]
     const hit = buttons.filter((b) => /izveidot detaļu|create part/i.test(b.innerText || '')).at(-1) ?? buttons.at(-1)

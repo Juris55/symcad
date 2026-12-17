@@ -32,10 +32,15 @@ export async function connect(port) {
   })
   let seq = 0
   const pending = new Map()
+  const listeners = new Map()
   ws.onmessage = (event) => {
     let message
     try { message = JSON.parse(event.data) } catch { return }
-    if (!message.id) return
+    if (!message.id) {
+      const set = listeners.get(message.method)
+      if (set) for (const handler of set) { try { handler(message.params ?? {}) } catch { /* ignore */ } }
+      return
+    }
     const entry = pending.get(message.id)
     if (!entry) return
     pending.delete(message.id)
@@ -61,5 +66,10 @@ export async function connect(port) {
     }
     return result.result.value
   }
-  return { send, evaluate, url: target.url, close: () => ws.close() }
+  /** Subscribe to a CDP event such as Page.screencastFrame. */
+  const on = (method, handler) => {
+    if (!listeners.has(method)) listeners.set(method, new Set())
+    listeners.get(method).add(handler)
+  }
+  return { send, evaluate, on, url: target.url, close: () => ws.close() }
 }

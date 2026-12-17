@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Box, Boxes, Circle, Cog, Cone, Cylinder, Disc, Hexagon, Layers3, PencilRuler, Wrench, X,
@@ -16,82 +16,39 @@ import {
   threadSizeFor,
 } from '../../features/geometry/standards'
 import { ActionButton } from '../settings/controls'
+import QuickNumber from './QuickNumber'
 
 interface PartBuilderDialogProps {
   initialKind: GeneratedPartKind
   /** When set, the builder edits this existing part instead of creating a new one. */
   editing?: { name: string; params: GeneratedParams; meta?: GeneratedMeta }
+  /** Top of the last part in mm above the bed; pre-fills the box base height. */
+  baseHeight?: number
   onClose: () => void
   onCreate: (spec: GeneratedSpec) => void
 }
 
-const COUNT_PARAMS = ['teeth', 'sides', 'grooves', 'planets', 'holeCount', 'wheelTeeth', 'ringTeeth', 'sunTeeth', 'pinionTeeth']
+const COUNT_PARAMS = ['teeth', 'sides', 'grooves', 'planets', 'holeCount', 'wheelTeeth', 'ringTeeth', 'sunTeeth', 'pinionTeeth', 'probeCount', 'flutes', 'slotCount', 'capRibs', 'capSupportSlots']
 const ANGLE_PARAMS = ['pressureAngle', 'helixAngle']
 
 function stepFor(key: string): number {
   if (COUNT_PARAMS.includes(key)) return 1
   if (ANGLE_PARAMS.includes(key)) return 0.5
   if (key === 'module' || key === 'pitch' || key === 'borePitch' || key === 'addendum' || key === 'dedendum') return 0.05
-  if (key === 'acrossFlats' || key === 'crown') return 0.5
+  if (key === 'acrossFlats' || key === 'crown' || key === 'edgeRadius') return 0.5
   return 1
 }
 
 function minFor(key: string): number {
   if (key === 'teeth') return 3
   if (key === 'sides') return 3
+  if (['lobeWidth', 'lobeDepth', 'lipHeight', 'knobHole', 'probeCount', 'probeDiameter', 'wireHole', 'powerHole', 'flutes', 'fluteDepth', 'recessDiameter', 'recessDepth',
+    'boxLobeExtra', 'boxProbeWidth', 'boxProbeHeight', 'boxWireHole', 'boxPowerHole', 'boxScrewHole', 'boxLipInset', 'boxLipThickness', 'boxClipHole', 'boxButtonHole'].includes(key)) return 0
   if (key === 'grooves') return 1
   if (key === 'module' || key === 'pitch' || key === 'borePitch') return 0.05
+  if (key === 'edgeRadius') return 0.2
   if (key === 'bore' || key === 'topDiameter' || key === 'fillet') return 0
   return 0.1
-}
-
-function QuickNumber({ label, value, unit, step, min, onChange }: {
-  label: string
-  value: number
-  unit?: string
-  step: number
-  min: number
-  onChange: (value: number) => void
-}) {
-  const [draft, setDraft] = useState(String(Number(value.toFixed(4))))
-  const [editing, setEditing] = useState(false)
-  useEffect(() => { if (!editing) setDraft(String(Number(value.toFixed(4)))) }, [value, editing])
-  const commit = (raw: string) => {
-    const parsed = Number(raw.replace(',', '.'))
-    if (!raw.trim() || !Number.isFinite(parsed)) { setDraft(String(Number(value.toFixed(4)))); return }
-    const next = Math.max(min, parsed)
-    setDraft(String(Number(next.toFixed(4))))
-    onChange(next)
-  }
-  const bump = (delta: number) => {
-    const next = Math.max(min, Number((Number(draft.replace(',', '.')) || value) + delta))
-    setDraft(String(Number(next.toFixed(4))))
-    onChange(next)
-  }
-  return (
-    <label className="pb-field">
-      <span>{label}</span>
-      <span className="pb-field-input">
-        <button type="button" className="pb-step" aria-label={`${label} -`} onClick={() => bump(-step)}>−</button>
-        <input
-          type="text"
-          inputMode="decimal"
-          aria-label={label}
-          value={draft}
-          onFocus={(event) => { setEditing(true); event.currentTarget.select() }}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onBlur={(event) => { setEditing(false); commit(event.currentTarget.value) }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') { commit(event.currentTarget.value); event.currentTarget.blur() }
-            else if (event.key === 'ArrowUp') { event.preventDefault(); bump(event.shiftKey ? step * 10 : step) }
-            else if (event.key === 'ArrowDown') { event.preventDefault(); bump(event.shiftKey ? -step * 10 : -step) }
-          }}
-        />
-        <button type="button" className="pb-step" aria-label={`${label} +`} onClick={() => bump(step)}>+</button>
-        {unit ? <small>{unit}</small> : null}
-      </span>
-    </label>
-  )
 }
 
 function Chips<T extends string | number>({ label, options, value, onSelect }: {
@@ -156,6 +113,19 @@ const FAMILIES: { id: string; labelKey: string; icon: typeof Box; kinds: { kind:
     kinds: [{ kind: 'sheetMetalBracket', labelKey: 'pb_sheet_bracket', icon: Layers3 }],
   },
   {
+    id: 'printed', labelKey: 'pb_printed_family', icon: Boxes,
+    kinds: [
+      { kind: 'printedBox', labelKey: 'printed_box', icon: Boxes },
+      { kind: 'printedMicrophone', labelKey: 'printed_microphone', icon: Boxes },
+      { kind: 'printedTripod', labelKey: 'printed_tripod', icon: Boxes },
+      { kind: 'printedCap', labelKey: 'printed_cap', icon: Boxes },
+    ],
+  },
+  {
+    id: 'handles', labelKey: 'pb_handles_family', icon: Wrench,
+    kinds: [{ kind: 'universalHandle', labelKey: 'universal_handle', icon: Wrench }],
+  },
+  {
     id: 'drawings', labelKey: 'drawing_parts', icon: Boxes,
     kinds: DRAWING_PARTS.map((kind) => ({ kind, labelKey: `drawing_${kind}`, icon: Boxes })),
   },
@@ -190,19 +160,94 @@ function isParamVisible(kind: GeneratedPartKind, key: string, meta: GeneratedMet
     if (key === 'depth') return ['rect', 'slot', 'ellipse'].includes(meta.profile ?? 'rect')
     return true
   }
+  if (kind === 'printedMicrophone') {
+    const part = meta.part ?? 'body'
+    if (part === 'popFilter') {
+      return [
+        'bodyNoseLength', 'bodyNoseDiameter', 'popDiameter', 'popLength', 'foamDiameter',
+        'popSleeveWall', 'popSlitWidth', 'windowCorner', 'slotCount', 'slotWidth', 'slotLength',
+      ].includes(key)
+    }
+    if (part === 'tripod') {
+      return [
+        'tripodLength', 'adapterDiameter', 'adapterBore', 'adapterSlitWidth',
+        'bossDiameter', 'bossLength', 'threadDiameter', 'threadDepth', 'threadPitch',
+      ].includes(key)
+    }
+    if (part === 'foam') return ['foamDiameter', 'foamLength'].includes(key)
+    if (part === 'capsule') return ['capsuleDiameter', 'capsuleHeight'].includes(key)
+    return ['bodyDiameter', 'bodyLength', 'wall', 'bodyNoseLength', 'bodyNoseDiameter', 'tailRadius', 'capsuleDiameter', 'capsuleDepth', 'cableHole'].includes(key)
+  }
+  if (kind === 'printedTripod') {
+    const part = meta.part ?? 'housing'
+    if (part === 'leg') return ['legLength', 'legWidth', 'legThickness', 'legRibWidth', 'legRibHeight', 'hingePinDiameter'].includes(key)
+    if (part === 'foot') return ['footDiameter', 'footSocketDiameter', 'footSocketWidth'].includes(key)
+    if (part === 'pin') return [
+      'pinDiameter', 'pinLength', 'pinTabWidth', 'pinTabThickness', 'pinTabLength',
+      'pinBoreDiameter', 'pinBoreBottom', 'pinLockHole', 'pinLockHeight', 'pinPocketWidth', 'hingePinDiameter',
+    ].includes(key)
+    if (part === 'head') return [
+      'headWidth', 'headDepth', 'headBlockHeight', 'headPlateThickness', 'headEarWidth',
+      'headEarGap', 'headHingeHeight', 'headScrewHole', 'hingePinDiameter',
+    ].includes(key)
+    if (part === 'screwMount') return [
+      'headWidth', 'headDepth', 'mountThickness', 'mountWallHeight', 'mountWallRadius', 'mountCenterHole', 'mountScrewHole',
+    ].includes(key)
+    if (part === 'screw') return [
+      'threadDiameter', 'threadLength', 'threadPitch', 'knobDiameter', 'knobThickness', 'knobTeeth', 'knobToothDepth', 'boltCenterHole',
+    ].includes(key)
+    return [
+      'legCount', 'housingDiameter', 'housingLength', 'housingWall', 'housingFloor', 'hubDiameter',
+      'bodySlotWidth', 'bodySlotBottom', 'hingeLugDiameter', 'hingePinDiameter', 'hingeGap',
+    ].includes(key)
+  }
+  if (kind === 'printedBox') {
+    const part = meta.part ?? 'body'
+    if (part === 'lid') {
+      return [
+        'length', 'width', 'cornerRadius', 'edgeRadius', 'lidThickness', 'lipHeight',
+        'boxLipInset', 'boxLipThickness', 'boxClipWidth', 'boxClipThickness', 'boxClipDrop',
+        'boxClipHole', 'boxButtonHole', 'boxButtonInset',
+      ].includes(key)
+    }
+    return [
+      'length', 'width', 'height', 'wall', 'floor', 'cornerRadius', 'edgeRadius',
+      'boxLobeExtra', 'boxLobeLength', 'boxLobeBlend', 'boxLobeEdgeHeight', 'boxLobeCrown', 'boxLobeBlendHeight',
+      'boxProbeWidth', 'boxProbeHeight', 'boxProbeInset', 'boxProbeZ', 'boxProbeLength', 'boxProbeBend',
+      'boxWireHole', 'boxWireHeight', 'boxPowerHole', 'boxPowerOffset', 'boxPowerHeight',
+      'boxScrewHole', 'boxScrewHeight',
+    ].includes(key)
+  }
+  if (kind === 'printedCap') {
+    const part = meta.part ?? 'body'
+    if (part === 'support') {
+      return ['capHeight', 'capFloor', 'capBossDiameter', 'capBossHeight', 'capSupportWall', 'capSupportSlots', 'capSupportSlotWidth'].includes(key)
+    }
+    return [
+      'capDiameter', 'capHeight', 'capWall', 'capFloor',
+      'threadPitch', 'threadLength', 'threadDepth', 'capThreadWidth',
+      'capRibs', 'capRibDiameter',
+      'capBossDiameter', 'capBossWall', 'capBossHeight',
+    ].includes(key)
+  }
   return true
 }
 
-export default function PartBuilderDialog({ initialKind, editing, onClose, onCreate }: PartBuilderDialogProps) {
+export default function PartBuilderDialog({ initialKind, editing, baseHeight, onClose, onCreate }: PartBuilderDialogProps) {
   const { t } = useTranslation()
   const initial = useMemo(() => {
-    if (!editing) return defaultSpec(initialKind)
+    if (!editing) {
+      const spec = defaultSpec(initialKind)
+      // A new part starts on the last part's top, so parts stack without a sketch.
+      if (initialKind !== 'sketch' && baseHeight) spec.params.base = baseHeight
+      return spec
+    }
     return {
       kind: initialKind,
       params: { ...GENERATED_DEFAULTS[initialKind], ...editing.params },
       meta: { ...(GENERATED_META_DEFAULTS[initialKind] ?? {}), ...(editing.meta ?? {}) },
     }
-  }, [initialKind, editing])
+  }, [initialKind, editing, baseHeight])
   const [kind, setKind] = useState<GeneratedPartKind>(initialKind)
   const [params, setParams] = useState<GeneratedParams>(initial.params)
   const [meta, setMeta] = useState<GeneratedMeta>(initial.meta ?? {})
@@ -211,6 +256,8 @@ export default function PartBuilderDialog({ initialKind, editing, onClose, onCre
   const selectKind = (next: GeneratedPartKind) => {
     const spec = defaultSpec(next)
     const carry: GeneratedParams = { ...spec.params }
+    // Keep the start height when switching the part kind.
+    if (next !== 'sketch' && kind !== 'sketch') carry.base = params.base ?? baseHeight ?? 0
     // Keep the thread chosen so far when moving between screw/nut/both.
     const threadFamily = ['bolt', 'nut', 'threadedRod', 'threadedCylinder'].includes(next) && ['bolt', 'nut', 'threadedRod', 'threadedCylinder'].includes(kind)
     if (threadFamily) {
@@ -249,9 +296,12 @@ export default function PartBuilderDialog({ initialKind, editing, onClose, onCre
   const plane = (meta.plane ?? 'xy') as SketchPlane
   const metrics = useMemo(() => generatedMetrics(kind, params, meta), [kind, params, meta])
   const steps = useMemo(() => buildSteps(kind, params, meta), [kind, params, meta])
+  // Same lookup as the navigation entry: `ui.*` first (primitives, gear presets,
+  // sheet-metal bracket), then `app.*`, and only then the raw identifier.
+  const labelKey = generatedLabelKey(kind)
   const label = (DRAWING_PARTS as readonly string[]).includes(kind)
     ? t(`ui.drawing_${kind}`, { defaultValue: kind })
-    : t(`app.${generatedLabelKey(kind)}`, { defaultValue: kind })
+    : t(`ui.${labelKey}`, { defaultValue: t(`app.${labelKey}`, { defaultValue: kind }) })
 
   // Geometry is built once, only when the part is created — never while typing.
   const create = () => {
@@ -442,6 +492,70 @@ export default function PartBuilderDialog({ initialKind, editing, onClose, onCre
               </section>
             ) : null}
 
+            {kind === 'printedBox' ? (
+              <section className="pb-block">
+                <div className="pb-block-title">{t('ui.printed_box_part')}</div>
+                <Chips
+                  options={[
+                    { value: 'body', label: t('ui.printed_box_body') },
+                    { value: 'lid', label: t('ui.printed_box_lid') },
+                  ]}
+                  value={meta.part ?? 'body'}
+                  onSelect={(value) => setMetaValue('part', value)}
+                />
+              </section>
+            ) : null}
+
+            {kind === 'printedMicrophone' ? (
+              <section className="pb-block">
+                <div className="pb-block-title">{t('ui.printed_microphone_part')}</div>
+                <Chips
+                  options={[
+                    { value: 'body', label: t('ui.mic_part_body') },
+                    { value: 'popFilter', label: t('ui.mic_part_pop') },
+                    { value: 'tripod', label: t('ui.mic_part_tripod') },
+                    { value: 'foam', label: t('ui.mic_part_foam') },
+                    { value: 'capsule', label: t('ui.mic_part_capsule') },
+                  ]}
+                  value={meta.part ?? 'body'}
+                  onSelect={(value) => setMetaValue('part', value)}
+                />
+              </section>
+            ) : null}
+
+            {kind === 'printedTripod' ? (
+              <section className="pb-block">
+                <div className="pb-block-title">{t('ui.printed_tripod_part')}</div>
+                <Chips
+                  options={[
+                    { value: 'housing', label: t('ui.tripod_part_housing') },
+                    { value: 'leg', label: t('ui.tripod_part_leg') },
+                    { value: 'foot', label: t('ui.tripod_part_foot') },
+                    { value: 'pin', label: t('ui.tripod_part_pin') },
+                    { value: 'head', label: t('ui.tripod_part_head') },
+                    { value: 'screwMount', label: t('ui.tripod_part_mount') },
+                    { value: 'screw', label: t('ui.tripod_part_screw') },
+                  ]}
+                  value={meta.part ?? 'housing'}
+                  onSelect={(value) => setMetaValue('part', value)}
+                />
+              </section>
+            ) : null}
+
+            {kind === 'printedCap' ? (
+              <section className="pb-block">
+                <div className="pb-block-title">{t('ui.printed_cap_part')}</div>
+                <Chips
+                  options={[
+                    { value: 'body', label: t('ui.cap_part_body') },
+                    { value: 'support', label: t('ui.cap_part_support') },
+                  ]}
+                  value={meta.part ?? 'body'}
+                  onSelect={(value) => setMetaValue('part', value)}
+                />
+              </section>
+            ) : null}
+
             {kind === 'sketch' ? (
               <section className="pb-block">
                 <div className="pb-block-title">{t('ui.pb_plane')}</div>
@@ -459,6 +573,23 @@ export default function PartBuilderDialog({ initialKind, editing, onClose, onCre
               </section>
             ) : null}
 
+            {kind !== 'sketch' ? (
+              <section className="pb-block">
+                <div className="pb-block-title">{t('ui.pb_base_height')}</div>
+                <div className="pb-fields">
+                  <QuickNumber
+                    label={t('ui.pb_base_height')}
+                    value={params.base ?? 0}
+                    step={1}
+                    min={0}
+                    unit="mm"
+                    onChange={(value) => setParam('base', Math.max(0, value))}
+                  />
+                  <button type="button" className="pb-chip" onClick={() => setParam('base', 0)}>{t('ui.pb_on_bed')}</button>
+                </div>
+              </section>
+            ) : null}
+
             <section className="pb-block">
               <div className="pb-block-title">{t('ui.pb_dimensions')}</div>
               <div className="pb-fields">
@@ -467,7 +598,7 @@ export default function PartBuilderDialog({ initialKind, editing, onClose, onCre
                   .map((key) => (
                     <QuickNumber
                       key={key}
-                      label={t(PARAM_LABEL_KEYS[key] ?? `ui.p_${key}`, { defaultValue: key })}
+                      label={t(kind === 'printedBox' && key === 'length' ? 'ui.p_box_length' : PARAM_LABEL_KEYS[key] ?? `ui.p_${key}`, { defaultValue: key })}
                       value={params[key] ?? GENERATED_DEFAULTS[kind][key] ?? 0}
                       step={stepFor(key)}
                       min={minFor(key)}
@@ -501,7 +632,7 @@ export default function PartBuilderDialog({ initialKind, editing, onClose, onCre
         <footer className="pb-footer">
           <span className="pb-footer-note">{t('ui.pb_selected_hint')}</span>
           <ActionButton onClick={onClose}>{t('ui.pb_cancel')}</ActionButton>
-          <ActionButton tone="accent" onClick={create}>{editing ? t('ui.pb_update') : t('ui.pb_create')}</ActionButton>
+          <ActionButton tone="accent" dataCommand="pbCreate" onClick={create}>{editing ? t('ui.pb_update') : t('ui.pb_create')}</ActionButton>
         </footer>
       </section>
     </div>

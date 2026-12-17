@@ -35,7 +35,7 @@ export const tutorialExtra: Record<SupportedLanguage, TutorialDict> = {
     detail_text: 'Skices teksts ir īsts skices elements: ievieto to ar vienu klikšķi, maini vārdus izmēra lodziņā un izvēlies krāsu teksta panelī. Krāsa saglabājas skicē arī tad, kad profils kļūst par cietvielu.',
     detail_measure: 'Mērīšanai ir trīs režīmi: attālums starp diviem punktiem, leņķis caur trim punktiem un apaļas virsmas rādiuss. 3D skata indikators rāda vērtību dokumenta mērvienībās, un punktus notīra ar Esc.',
     detail_inspect: 'Pārbaudes rīki strādā ar dzīvu modeli. Šķēluma analīze nogriež ķermeni ar šķēluma plakni, lai redzētu iekšējās vītnes un sienas, Saderība ziņo par pārklājošām detaļām, bet Sprādziena skats izdala montāžas komponentes.',
-    detail_search: 'Palete indeksē katru lentas komandu, katru iestatījumu un nesenos projektus, un atrod meklētos vārdus jebkurā no astoņām saskarnes valodām. Rezultāti rāda cilni un grupu, tāpēc to pašu komandu var atrast ar latviešu, krievu, vācu, ukraiņu, lietuviešu, igauņu vai kazahu vārdiem.',
+    detail_search: 'Palete indeksē katru lentes komandu, katru iestatījumu un nesenos projektus, un atrod meklētos vārdus jebkurā no astoņām saskarnes valodām. Rezultāti rāda cilni un grupu, tāpēc to pašu komandu var atrast ar latviešu, krievu, vācu, ukraiņu, lietuviešu, igauņu vai kazahu vārdiem.',
   },
   ru: {
     g_inspect: 'Измерение и проверка',
@@ -65,7 +65,7 @@ export const tutorialExtra: Record<SupportedLanguage, TutorialDict> = {
     detail_text: 'Skizzentext ist ein echtes Skizzenelement: mit einem Klick platzieren, den Text im Größenfeld ändern und im Textfeld eine Farbe wählen. Die Farbe bleibt in der Skizze gespeichert, auch wenn das Profil zum Körper wird.',
     detail_measure: 'Messen kennt drei Modi: Abstand zwischen zwei Punkten, Winkel über drei Punkte und Radius einer runden Fläche. Das Badge in der 3D-Ansicht zeigt den Wert in der Dokumenteinheit; Esc löscht die Punkte.',
     detail_inspect: 'Die Prüfwerkzeuge arbeiten am lebenden Modell. Die Schnittanalyse schneidet den Körper entlang der Schnittebene, sodass innenliegende Gewinde und Wände sichtbar werden, Interferenz meldet überlappende Komponenten, und die Explosionsansicht zieht die Bauteile auseinander.',
-    detail_search: 'Die Palette indexiert jeden Ribbon-Befehl, jede Einstellung und die letzten Projekte und findet Suchwörter in jeder der acht Oberflächensprachen. Die Treffer zeigen Reiter und Gruppe, sodass derselbe Befehl auch mit lettischen, russischen, deutschen, ukrainischen, litauischen, estnischen oder kasachischen Wörtern gefunden wird.',
+    detail_search: 'Die Palette indexiert jeden Menüband-Befehl, jede Einstellung und die letzten Projekte und findet Suchwörter in jeder der acht Oberflächensprachen. Die Treffer zeigen Reiter und Gruppe, sodass derselbe Befehl auch mit lettischen, russischen, deutschen, ukrainischen, litauischen, estnischen oder kasachischen Wörtern gefunden wird.',
   },
   uk: {
     g_inspect: 'Вимірювання та перевірка',

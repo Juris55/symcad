@@ -4,12 +4,12 @@ import type { BufferGeometry } from 'three'
 import type { ImportedMesh } from '../../store/useToolStore'
 import type { FeatureOp } from '../../features/geometry/featureTree'
 import { solvePoses, type Joint, type JointKind, type Axis } from '../../features/assembly/kinematics'
-import { buildDrawingSheet, bomToCsv, drawingToDxf, drawingToPdf, drawingToSvg, type RevisionRow } from '../../features/drawings/technical'
+import { buildDrawingSheet, bomToCsv, drawingToDxf, drawingToPdf, drawingToSvg, type BomCsvHeaders, type RevisionRow } from '../../features/drawings/technical'
 import { FEA_MATERIALS, analyzeStatic, type FeaResult } from '../../features/analysis/fea'
 import { FASTENER_STANDARDS, fastenerById, fastenerGeometry, fastenerLabel, fastenersOf } from '../../features/geometry/fasteners'
 import { HOLE_LETTERS, IT_GRADES, SHAFT_LETTERS, fitResult, recommendedFits } from '../../features/geometry/fits'
 import { EXAMPLE_SCRIPT, runScript, type ScriptResult } from '../../features/scripting/scripting'
-import { LocalHistory, compareSnapshots, summarizeDocument } from '../../features/versioning/localHistory'
+import { LocalHistory, compareSnapshotChanges, summarizeDocument, type SnapshotChange } from '../../features/versioning/localHistory'
 import { designTableCsv, newConfiguration, parseDesignTableCsv, type PartConfiguration } from '../../features/geometry/configurations'
 import { adaptFeatureTree, baseDimensions, repairFeatureTree } from '../../features/geometry/stableFeatures'
 import { buildGeneratedPart } from '../../features/geometry/standardParts'
@@ -185,7 +185,7 @@ function ExchangeTab({ meshes, onExport, onImportExchange, onToast }: AdvancedTo
       const { exportStep } = await import('../../features/exchange/step')
       const { exportIges } = await import('../../features/exchange/iges')
       const list = exchangeMeshesOf(meshes)
-      if (!list.length) { onToast(tx('adv_fea_selection')); return }
+      if (!list.length) { onToast(tx('adv_need_body')); return }
       const text = kind === 'step' ? exportStep(list, { name: 'SymCad' }) : exportIges(list, { name: 'SymCad' })
       onExport({
         data: text,
@@ -215,8 +215,9 @@ function ExchangeTab({ meshes, onExport, onImportExchange, onToast }: AdvancedTo
 }
 
 function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const tx = (key: string) => t(`ui.${key}`, { defaultValue: key })
+  const [author, setAuthor] = useState('SymCad')
   const [title, setTitle] = useState('SymCad')
   const [number, setNumber] = useState('SC-001')
   const [paper, setPaper] = useState<'A4' | 'A3'>('A3')
@@ -248,7 +249,7 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
         meshes.map((mesh) => ({ name: mesh.name, geometry: mmGeometry(mesh.geometry, millimetresPerUnit(mesh)), material: '—' })),
         {
           title, drawingNumber: number, paper, projection, scale, sections, dimensions, bom,
-          roughness, toleranceClass, welding, author: 'SymCad', labels,
+          roughness, toleranceClass, welding, author: author.trim() || 'SymCad', labels,
           revisions: drawingRevisions.filter((row) => row.description.trim() || row.rev.trim()),
         },
       )
@@ -256,18 +257,23 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
       console.error('SymCad drawing failed', error)
       return null
     }
-  }, [meshes, title, number, paper, projection, scale, sections, dimensions, bom, roughness, toleranceClass, welding, drawingRevisions, t])
+  }, [meshes, title, number, paper, projection, scale, sections, dimensions, bom, roughness, toleranceClass, welding, author, drawingRevisions, t])
 
   const svg = useMemo(() => (sheet ? drawingToSvg(sheet) : ''), [sheet])
 
   const exportAs = (kind: 'pdf' | 'dxf' | 'csv') => {
-    if (!sheet) { onToast(tx('adv_fea_selection')); return }
+    if (!sheet) { onToast(tx('adv_need_body')); return }
     if (kind === 'pdf') {
       onExport({ data: toBase64(drawingToPdf(sheet)), encoding: 'base64', suggestedName: `${number || 'drawing'}.pdf`, title: tx('adv_draw_export_pdf') })
     } else if (kind === 'dxf') {
       onExport({ data: drawingToDxf(sheet), encoding: 'utf8', suggestedName: `${number || 'drawing'}.dxf`, title: tx('adv_draw_export_dxf') })
     } else {
-      onExport({ data: bomToCsv(sheet.bom), encoding: 'utf8', suggestedName: `${number || 'bom'}-bom.csv`, title: tx('adv_draw_export_csv') })
+      const headers: BomCsvHeaders = {
+        position: tx('adv_draw_position'), name: tx('adv_draw_name'), material: tx('adv_draw_material'),
+        quantity: tx('adv_draw_quantity'), mass: tx('adv_draw_mass'),
+      }
+      const decimal = i18n.language === 'en' ? '.' : ','
+      onExport({ data: bomToCsv(sheet.bom, headers, decimal), encoding: 'utf8', suggestedName: `${number || 'bom'}-bom.csv`, title: tx('adv_draw_export_csv') })
     }
     onToast(tx('adv_export_done'))
   }
@@ -277,6 +283,7 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
       <Note text={tx('adv_draw_help')} />
       <Row>
         <Field text={tx('adv_draw_title')}><input style={input} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+        <Field text={tx('adv_draw_author')}><input style={{ ...input, width: 150 }} value={author} onChange={(event) => setAuthor(event.target.value)} /></Field>
         <Field text={tx('adv_draw_number')}><input style={{ ...input, width: 110 }} value={number} onChange={(event) => setNumber(event.target.value)} /></Field>
         <Field text={tx('adv_draw_paper')}>
           <select style={input} value={paper} onChange={(event) => setPaper(event.target.value as 'A4' | 'A3')}>
@@ -327,7 +334,7 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
               <Field text={tx('adv_draw_by')}>
                 <input style={{ ...input, width: 90 }} value={row.author} onChange={(event) => setRevisions(revisions.map((entry, position) => position === index ? { ...entry, author: event.target.value } : entry))} />
               </Field>
-              <button style={button} onClick={() => setRevisions(revisions.filter((_, position) => position !== index))}>✕</button>
+              <button style={button} title={tx('adv_delete')} aria-label={tx('adv_delete')} onClick={() => setRevisions(revisions.filter((_, position) => position !== index))}>✕</button>
             </div>
           ))}
           <button
@@ -343,7 +350,7 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
       </Row>
       {svg
         ? <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', background: 'white' }} dangerouslySetInnerHTML={{ __html: svg }} />
-        : <p style={{ fontSize: 12 }}>{tx('adv_fea_selection')}</p>}
+        : <p style={{ fontSize: 12 }}>{tx('adv_need_body')}</p>}
     </div>
   )
 }
@@ -361,28 +368,68 @@ function KinematicsTab({ meshes, selectedId, onPose, onToast }: AdvancedToolsDia
   const [min, setMin] = useState(-180)
   const [max, setMax] = useState(180)
   const [playing, setPlaying] = useState(false)
-  const frame = useRef(0)
+  const [elapsedReadout, setElapsedReadout] = useState(0)
+  const lastReadout = useRef(0)
+  // The animation must keep one start time and one base pose while it plays.
+  // Updating the pose changes the meshes prop and re-creates the onPose
+  // callback; depending on those in the effect would restart the clock every
+  // frame and freeze the mechanism. The refs carry the latest data instead.
+  const meshesRef = useRef(meshes)
+  meshesRef.current = meshes
+  const onPoseRef = useRef(onPose)
+  onPoseRef.current = onPose
+  const jointsRef = useRef(joints)
+  jointsRef.current = joints
+  const baseRef = useRef<Record<string, { rotation: [number, number, number]; position: [number, number, number] }> | null>(null)
+  const initialPoseRef = useRef<Array<{ id: string; rotation: [number, number, number]; position: [number, number, number] }> | null>(null)
 
   useEffect(() => {
     if (!playing) return undefined
-    let raf = 0
-    const start = performance.now()
-    const tick = () => {
-      const elapsed = (performance.now() - start) / 1000
+    if (!baseRef.current) {
       const base: Record<string, { rotation: [number, number, number]; position: [number, number, number] }> = {}
-      for (const mesh of meshes) {
+      for (const mesh of meshesRef.current) {
         base[mesh.id] = {
           rotation: [mesh.rotation[0], mesh.rotation[1], mesh.rotation[2]],
           position: [mesh.position[0], mesh.position[1], mesh.position[2]],
         }
       }
-      onPose([...solvePoses(joints, base, elapsed).values()])
-      frame.current += 1
+      baseRef.current = base
+      if (!initialPoseRef.current) {
+        initialPoseRef.current = Object.entries(base).map(([id, pose]) => ({
+          id,
+          rotation: [pose.rotation[0], pose.rotation[1], pose.rotation[2]],
+          position: [pose.position[0], pose.position[1], pose.position[2]],
+        }))
+      }
+    }
+    let raf = 0
+    const start = performance.now()
+    const tick = () => {
+      const elapsed = (performance.now() - start) / 1000
+      onPoseRef.current([...solvePoses(jointsRef.current, baseRef.current ?? {}, elapsed).values()])
+      if (elapsed - lastReadout.current >= 0.1) {
+        lastReadout.current = elapsed
+        setElapsedReadout(elapsed)
+      }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [playing, joints, meshes, onPose])
+    return () => { cancelAnimationFrame(raf); baseRef.current = null }
+  }, [playing])
+
+  const resetPose = () => {
+    setPlaying(false)
+    lastReadout.current = 0
+    setElapsedReadout(0)
+    if (initialPoseRef.current) {
+      onPoseRef.current(initialPoseRef.current.map((pose) => ({
+        id: pose.id,
+        rotation: [pose.rotation[0], pose.rotation[1], pose.rotation[2]],
+        position: [pose.position[0], pose.position[1], pose.position[2]],
+      })))
+      initialPoseRef.current = null
+    }
+  }
 
   const addJoint = () => {
     if (!driverId || !drivenId || driverId === drivenId) { onToast(tx('adv_kin_need_two')); return }
@@ -423,10 +470,12 @@ function KinematicsTab({ meshes, selectedId, onPose, onToast }: AdvancedToolsDia
       <Row>
         <Field text={tx('adv_kin_speed')}><input style={{ ...input, width: 90 }} type="number" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} /></Field>
         <Field text={tx('adv_kin_ratio')}><input style={{ ...input, width: 80 }} type="number" step="0.1" value={ratio} onChange={(event) => setRatio(Number(event.target.value))} /></Field>
-        <Field text="min"><input style={{ ...input, width: 80 }} type="number" value={min} onChange={(event) => setMin(Number(event.target.value))} /></Field>
-        <Field text="max"><input style={{ ...input, width: 80 }} type="number" value={max} onChange={(event) => setMax(Number(event.target.value))} /></Field>
+        <Field text={tx('man_min')}><input style={{ ...input, width: 80 }} type="number" value={min} onChange={(event) => setMin(Number(event.target.value))} /></Field>
+        <Field text={tx('man_max')}><input style={{ ...input, width: 80 }} type="number" value={max} onChange={(event) => setMax(Number(event.target.value))} /></Field>
         <button style={button} onClick={addJoint}>{tx('adv_kin_add')}</button>
         <button style={button} onClick={() => setPlaying((value) => !value)}>{playing ? tx('adv_kin_stop') : tx('adv_kin_play')}</button>
+        <button style={button} onClick={resetPose}>{tx('adv_kin_reset')}</button>
+        <span data-kin-time style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>{tx('adv_kin_time')}: {elapsedReadout.toFixed(1)} s</span>
       </Row>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead><tr><th style={cell}>{tx('adv_kin_joints')}</th><th style={cell}>{tx('adv_kin_kind')}</th><th style={cell}>{tx('adv_kin_ratio')}</th><th style={cell} /></tr></thead>
@@ -463,10 +512,13 @@ function FeaTab({ meshes, selectedId, onToast }: AdvancedToolsDialogProps) {
   const run = () => {
     const mesh = meshes.find((entry) => entry.id === meshId)
     if (!mesh) { onToast(tx('adv_fea_selection')); return }
+    if (!Number.isFinite(force) || force <= 0) { onToast(tx('adv_fea_invalid')); return }
+    const safeResolution = Math.min(16, Math.max(6, Math.round(Number.isFinite(resolution) ? resolution : 10)))
+    if (safeResolution !== resolution) setResolution(safeResolution)
     setBusy(true)
     window.setTimeout(() => {
       try {
-        setResult(analyzeStatic(mmGeometry(mesh.geometry, millimetresPerUnit(mesh)), { force, direction, fixture, material, resolution }))
+        setResult(analyzeStatic(mmGeometry(mesh.geometry, millimetresPerUnit(mesh)), { force, direction, fixture, material, resolution: safeResolution }))
       } catch (error) {
         console.error('SymCad FEA failed', error)
         const thin = error instanceof Error && (error as { code?: string }).code === 'too-thin'
@@ -580,16 +632,24 @@ function FitsTab({ onToast }: AdvancedToolsDialogProps) {
   const result = useMemo(() => fitResult(nominal, hole, shaft), [nominal, hole, shaft])
   const recommendations = useMemo(() => recommendedFits(nominal), [nominal])
 
-  const copy = (designation: string) => {
-    void navigator.clipboard?.writeText(designation).catch(() => undefined)
-    onToast(`${tx('adv_fit_applied')}: ${designation}`)
+  const copy = async (designation: string) => {
+    try {
+      if (!navigator.clipboard) throw new Error('clipboard unavailable')
+      await navigator.clipboard.writeText(designation)
+      onToast(`${tx('adv_fit_applied')}: ${designation}`)
+    } catch {
+      onToast(tx('adv_copy_failed'))
+    }
   }
 
   return (
     <div>
       <Note text={tx('adv_fit_hint')} />
       <Row>
-        <Field text={tx('adv_fit_nominal')}><input style={{ ...input, width: 100 }} type="number" min={1} max={500} value={nominal} onChange={(event) => setNominal(Number(event.target.value))} /></Field>
+        <Field text={tx('adv_fit_nominal')}><input style={{ ...input, width: 100 }} type="number" min={1} max={500} value={nominal} onChange={(event) => {
+          const value = Number(event.target.value)
+          if (Number.isFinite(value)) setNominal(Math.min(500, Math.max(1, value)))
+        }} /></Field>
         <Field text={tx('adv_fit_hole')}>
           <select style={input} value={hole} onChange={(event) => setHole(event.target.value)}>
             {HOLE_LETTERS.flatMap((letter) => IT_GRADES.map((grade) => `${letter}${grade}`)).map((value) => <option key={value} value={value}>{value}</option>)}
@@ -607,7 +667,7 @@ function FitsTab({ onToast }: AdvancedToolsDialogProps) {
             <strong>{result.designation}</strong> · {tx(`adv_fit_${result.kind}`)} · {result.minClearance.toFixed(3)} … {result.maxClearance.toFixed(3)} mm
           </p>
           <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 10 }}>
-            <thead><tr><th style={cell}>{tx('adv_fit_limits')}</th><th style={cell}>min</th><th style={cell}>max</th><th style={cell}>{tx('adv_fit_hole')}/{tx('adv_fit_shaft')}</th></tr></thead>
+            <thead><tr><th style={cell}>{tx('adv_fit_limits')}</th><th style={cell}>{tx('man_min')}</th><th style={cell}>{tx('man_max')}</th><th style={cell}>{tx('adv_fit_hole')}/{tx('adv_fit_shaft')}</th></tr></thead>
             <tbody>
               <tr><td style={cell}>{tx('adv_fit_hole')} {result.hole.designation}</td><td style={cell}>{result.hole.lower}</td><td style={cell}>{result.hole.upper}</td><td style={cell}>{result.hole.tolerance.toFixed(3)}</td></tr>
               <tr><td style={cell}>{tx('adv_fit_shaft')} {result.shaft.designation}</td><td style={cell}>{result.shaft.lower}</td><td style={cell}>{result.shaft.upper}</td><td style={cell}>{result.shaft.tolerance.toFixed(3)}</td></tr>
@@ -624,7 +684,7 @@ function FitsTab({ onToast }: AdvancedToolsDialogProps) {
               <td style={cell}>{entry.hole}/{entry.shaft}</td>
               <td style={cell}>{entry.result.minClearance.toFixed(3)} … {entry.result.maxClearance.toFixed(3)} mm</td>
               <td style={cell}>{tx(`adv_fit_${entry.result.kind}`)}</td>
-              <td style={cell}><button style={button} onClick={() => copy(`${entry.hole}/${entry.shaft}`)}>{tx('adv_fit_apply')}</button></td>
+              <td style={cell}><button style={button} onClick={() => void copy(`${entry.hole}/${entry.shaft}`)}>{tx('adv_fit_apply')}</button></td>
             </tr>
           ))}
         </tbody>
@@ -640,8 +700,8 @@ function AiTab({ meshes, selectedId, onAddGeometry, onApplyOperations, onPose, o
   const [log, setLog] = useState<string[]>([])
 
   const run = () => {
+    if (!text.trim()) { onToast(tx('adv_ai_empty')); return }
     const result = runAssistantCommand(text, { meshes, selectedId })
-    const selection = meshes.find((mesh) => mesh.id === selectedId)
     if (result.kind === 'sketch') {
       const geometry = buildGeneratedPart(result.part.kind, result.part.params, result.part.meta)
       onAddGeometry(result.name, geometry)
@@ -651,15 +711,16 @@ function AiTab({ meshes, selectedId, onAddGeometry, onApplyOperations, onPose, o
       setLog((lines) => [`${tx(result.messageKey.replace('ui.', ''))} (${result.repaired.length})`, ...lines])
     } else if (result.kind === 'print') {
       const rotation = result.orientation.rotation
-      if (selection) {
+      const target = meshes.find((mesh) => mesh.id === result.meshId)
+      if (target) {
         onPose([{
           id: result.meshId,
           rotation: [
-            selection.rotation[0] + rotation[0],
-            selection.rotation[1] + rotation[1],
-            selection.rotation[2] + rotation[2],
+            target.rotation[0] + rotation[0],
+            target.rotation[1] + rotation[1],
+            target.rotation[2] + rotation[2],
           ],
-          position: [selection.position[0], selection.position[1], selection.position[2]],
+          position: [target.position[0], target.position[1], target.position[2]],
         }])
       }
       setLog((lines) => [
@@ -683,7 +744,7 @@ function AiTab({ meshes, selectedId, onAddGeometry, onApplyOperations, onPose, o
       </Row>
       <Row>
         {ASSISTANT_SUGGESTIONS.map((entry) => (
-          <button key={entry.promptKey} style={button} onClick={() => setText(entry.example)}>{tx(entry.promptKey.replace('ui.', ''))}</button>
+          <button key={entry.promptKey} style={button} onClick={() => setText(tx(entry.promptKey.replace('ui.', '')))}>{tx(entry.promptKey.replace('ui.', ''))}</button>
         ))}
       </Row>
       <strong style={{ fontSize: 12.5 }}>{tx('adv_script_logs')}</strong>
@@ -703,6 +764,7 @@ function ConfigTab({ meshes, selectedId, configurations, onSaveConfigurations, o
 
   const add = () => {
     if (!selected) { onToast(tx('adv_fea_selection')); return }
+    if (!selected.generator && !selected.features?.length) { onToast(tx('adv_cfg_not_parametric')); return }
     const params = selected.generator?.params ?? { width: 100, height: 40, depth: 60 }
     const config = newConfiguration(name || selected.name, params, selected.generator?.meta ?? {})
     onSaveConfigurations([...configurations, config])
@@ -716,7 +778,7 @@ function ConfigTab({ meshes, selectedId, configurations, onSaveConfigurations, o
       <Row>
         <Field text={tx('adv_draw_name')}><input style={input} value={name} onChange={(event) => setName(event.target.value)} /></Field>
         <button style={button} onClick={add}>{tx('adv_cfg_from_current')}</button>
-        <button style={button} onClick={() => onExport({ data: designTableCsv(configurations), encoding: 'utf8', suggestedName: 'design-table.csv', title: tx('adv_cfg_export') })}>{tx('adv_cfg_export')}</button>
+        <button style={button} onClick={() => onExport({ data: designTableCsv(configurations, tx('adv_draw_name')), encoding: 'utf8', suggestedName: 'design-table.csv', title: tx('adv_cfg_export') })}>{tx('adv_cfg_export')}</button>
       </Row>
       {configurations.length ? (
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -727,7 +789,12 @@ function ConfigTab({ meshes, selectedId, configurations, onSaveConfigurations, o
                 <td style={cell}>{config.name}</td>
                 <td style={cell}>{Object.entries(config.params).map(([key, value]) => `${key}=${value}`).join(', ')}</td>
                 <td style={{ ...cell, whiteSpace: 'nowrap' }}>
-                  <button style={button} onClick={() => { if (selected) onApplyConfiguration(selected.id, config); onToast(tx('adv_cfg_applied')) }}>{tx('adv_cfg_apply')}</button>{' '}
+                  <button style={button} onClick={() => {
+                    if (!selected) { onToast(tx('adv_fea_selection')); return }
+                    if (!selected.generator && !selected.features?.length) { onToast(tx('adv_cfg_not_parametric')); return }
+                    onApplyConfiguration(selected.id, config)
+                    onToast(tx('adv_cfg_applied'))
+                  }}>{tx('adv_cfg_apply')}</button>{' '}
                   <button style={button} onClick={() => onSaveConfigurations(configurations.filter((entry) => entry.id !== config.id))}>{tx('adv_cfg_delete')}</button>
                 </td>
               </tr>
@@ -741,10 +808,11 @@ function ConfigTab({ meshes, selectedId, configurations, onSaveConfigurations, o
       <button style={button} onClick={() => {
         try {
           const parsed = parseDesignTableCsv(table)
-          if (parsed.length) { onSaveConfigurations(parsed); onToast(tx('adv_cfg_import')) }
+          if (parsed.length) { onSaveConfigurations(parsed); onToast(tx('adv_cfg_imported')) }
+          else onToast(tx('adv_cfg_import_failed'))
         } catch (error) {
           console.error('SymCad design table import failed', error)
-          onToast(tx('adv_script_error'))
+          onToast(tx('adv_cfg_import_failed'))
         }
       }}>{tx('adv_cfg_import')}</button>
     </div>
@@ -760,6 +828,11 @@ function SurfaceTab({ onAddGeometry, onToast }: AdvancedToolsDialogProps) {
   const [curvature, setCurvature] = useState(0.8)
 
   const create = () => {
+    if (!Number.isFinite(length) || !Number.isFinite(radius) || !Number.isFinite(bulge) || !Number.isFinite(curvature)
+      || length < 20 || radius < 4 || bulge < 0 || curvature < 0 || curvature > 1.5) {
+      onToast(tx('adv_surf_invalid'))
+      return
+    }
     const geometry = buildErgonomicHandle({ length, radius, bulge, curvature })
     onAddGeometry(`${tx('adv_surf_create')} ${length}`, geometry)
     onToast(tx('adv_surf_created'))
@@ -803,10 +876,14 @@ function ScriptTab({ onAddGeometry, onExport, onToast }: AdvancedToolsDialogProp
       <Row>
         <button style={button} onClick={run}>{tx('adv_script_run')}</button>
         <button style={button} onClick={() => setCode(EXAMPLE_SCRIPT)}>{tx('adv_script_example')}</button>
-        <button style={button} onClick={() => {
-          for (const mesh of result?.meshes ?? []) onAddGeometry(mesh.name, mesh.geometry)
-          if (result?.meshes.length) onToast(tx('adv_script_insert'))
-        }}>{tx('adv_script_insert')}</button>
+        <button
+          style={{ ...button, opacity: result?.meshes.length ? 1 : 0.5, cursor: result?.meshes.length ? 'pointer' : 'default' }}
+          disabled={!result?.meshes.length}
+          onClick={() => {
+            for (const mesh of result?.meshes ?? []) onAddGeometry(mesh.name, mesh.geometry)
+            if (result?.meshes.length) onToast(tx('adv_script_insert'))
+          }}
+        >{tx('adv_script_insert')}</button>
       </Row>
       <strong style={{ fontSize: 12.5 }}>{tx('adv_script_logs')}</strong>
       <pre style={{ fontSize: 11.5, maxHeight: 120, overflow: 'auto', margin: '4px 0 10px' }}>{result?.logs.join('\n') ?? '—'}</pre>
@@ -860,7 +937,26 @@ function HistoryTab({ getDocumentContents, documentName, onRestoreDocument, onTo
   const history = useMemo(() => new LocalHistory(documentName), [documentName])
   const [snapshots, setSnapshots] = useState(() => history.list())
   const [label, setLabel] = useState('')
-  const [diff, setDiff] = useState<string[]>([])
+  const [diff, setDiff] = useState<SnapshotChange[]>([])
+
+  const partLabel = (key: string) => {
+    const labels: Record<string, string> = {
+      width: tx('adv_hist_width'), depth: tx('adv_hist_depth'), height: tx('adv_hist_height'),
+      holeDiameter: tx('adv_hist_hole_diameter'), holeSpacing: tx('adv_hist_hole_spacing'),
+    }
+    return labels[key] ?? key
+  }
+
+  const diffText = diff.map((change) => {
+    switch (change.kind) {
+      case 'meshes': return `${tx('adv_hist_meshes')}: ${change.before} → ${change.after}`
+      case 'triangles': return `${tx('adv_hist_triangles')}: ${change.before} → ${change.after}`
+      case 'sketches': return `${tx('adv_hist_sketches')}: ${change.before} → ${change.after}`
+      case 'configurations': return `${tx('adv_hist_configurations')}: ${change.before} → ${change.after}`
+      case 'part': return `${partLabel(change.key ?? '')}: ${change.before} → ${change.after}`
+      default: return tx('adv_hist_geometry')
+    }
+  }).join('\n')
 
      const save = () => {
     const saved = history.add(label, getDocumentContents())
@@ -890,7 +986,7 @@ function HistoryTab({ getDocumentContents, documentName, onRestoreDocument, onTo
                   <button style={button} onClick={() => {
                     const contents = getDocumentContents()
                     const current = { ...snapshot, contents, summary: summarizeDocument(contents) }
-                    setDiff(compareSnapshots(snapshot, current))
+                    setDiff(compareSnapshotChanges(snapshot, current))
                   }}>{tx('adv_hist_compare')}</button>{' '}
                   <button style={button} onClick={() => setSnapshots(history.remove(snapshot.id))}>{tx('adv_hist_delete')}</button>
                 </td>
@@ -899,7 +995,7 @@ function HistoryTab({ getDocumentContents, documentName, onRestoreDocument, onTo
           </tbody>
         </table>
       ) : <p style={{ fontSize: 12 }}>{tx('adv_hist_empty')}</p>}
-      {diff.length ? <pre style={{ fontSize: 11.5, marginTop: 8, whiteSpace: 'pre-wrap' }}>{diff.join('\n')}</pre> : null}
+      {diff.length ? <pre style={{ fontSize: 11.5, marginTop: 8, whiteSpace: 'pre-wrap' }}>{diffText}</pre> : null}
     </div>
   )
 }

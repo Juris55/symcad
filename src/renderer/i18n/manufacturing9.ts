@@ -167,7 +167,7 @@ define('et', {
   catalog_section_wardrobes: 'Riidekapid', catalog_section_hallway: 'Esik', catalog_section_bathroom: 'Vannituba',
   catalog_section_office: 'Kontor', catalog_section_dining: 'Söögituba', catalog_section_kids: 'Lastetuba', catalog_section_other: 'Muu',
   project_mount: 'Paigaldus', mount_floor: 'Põrandal', mount_wall: 'Seinal',
-  project_door_style: 'Ukse tüüp', door_hinged: 'Hinged', door_sliding: 'Lükand',
+  project_door_style: 'Ukse tüüp', door_hinged: 'Hingedega', door_sliding: 'Lükand',
   project_niche: 'Seadmeava', niche_none: 'Puudub', niche_oven: 'Ahi', niche_oven_microwave: 'Ahi ja mikrolaineahi',
   niche_fridge: 'Külmkapp', niche_washer: 'Pesumasin',
   project_corner: 'Nurgalahendus', project_mixed_fronts: 'Sahtlid uste kohal', project_top_cabinet: 'Ülemised uksed, mm',

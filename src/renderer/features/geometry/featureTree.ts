@@ -106,18 +106,48 @@ export function registerImportedModel(key: string, geometry: BufferGeometry): vo
   importedModels.set(key, { geometry, size })
 }
 
-export function importedModelFeature(key: string): FeatureOp {
+const roundImportedSize = (value: number): number => Math.round(value * 1000) / 1000
+
+/** Editable tree step for a registered STL body, with its exact size. */
+export function importedGeometryFeature(key: string, label?: string): FeatureOp {
   const entry = importedModels.get(key)
   const feature = newFeature('importedBase', entry
     ? {
-      length: Math.round(entry.size[2] * 10) / 10,
-      width: Math.round(entry.size[0] * 10) / 10,
-      height: Math.round(entry.size[1] * 10) / 10,
+      length: roundImportedSize(entry.size[2]),
+      width: roundImportedSize(entry.size[0]),
+      height: roundImportedSize(entry.size[1]),
       x: 0, y: 0, z: 0,
     }
     : {})
   feature.model = key
+  if (label) feature.label = label
   return feature
+}
+
+export function importedModelFeature(key: string): FeatureOp {
+  return importedGeometryFeature(key)
+}
+
+/**
+ * Replace the stored base of an imported step after another editor (for
+ * example hole recognition) rebuilt the body. The step keeps the new size, so
+ * the next tree edit scales from the geometry the user sees.
+ */
+export function updateImportedFeatureGeometry(
+  ops: FeatureOp[] | undefined,
+  key: string,
+  geometry: BufferGeometry,
+): FeatureOp[] | undefined {
+  if (!ops?.length) return ops
+  registerImportedModel(key, geometry)
+  const entry = importedModels.get(key)
+  if (!entry) return ops
+  const width = roundImportedSize(entry.size[0])
+  const height = roundImportedSize(entry.size[1])
+  const length = roundImportedSize(entry.size[2])
+  return ops.map((op) => op.kind === 'importedBase' && op.model === key
+    ? { ...op, params: { ...op.params, width, height, length } }
+    : op)
 }
 
 export function newFeature(kind: FeatureKind, params: Record<string, number> = {}): FeatureOp {
@@ -373,7 +403,18 @@ export function rebuildFromFeatures(ops: FeatureOp[]): BufferGeometry {
         const sy = p.height > 0 ? p.height / baseHeight : 1
         const sz = p.length > 0 ? p.length / baseLength : 1
         const clone = entry.geometry.clone()
-        if (sx !== 1 || sy !== 1 || sz !== 1) clone.scale(sx, sy, sz)
+        if (sx !== 1 || sy !== 1 || sz !== 1) {
+          // Scale around the bottom centre: the body keeps its place on the bed
+          // and in the scene instead of drifting when a size changes.
+          if (!entry.geometry.boundingBox) entry.geometry.computeBoundingBox()
+          const box = entry.geometry.boundingBox
+          const cx = box ? (box.min.x + box.max.x) / 2 : 0
+          const minY = box ? box.min.y : 0
+          const cz = box ? (box.min.z + box.max.z) / 2 : 0
+          clone.translate(-cx, -minY, -cz)
+          clone.scale(sx, sy, sz)
+          clone.translate(cx, minY, cz)
+        }
         if (p.x || p.y || p.z) clone.translate(p.x ?? 0, p.y ?? 0, p.z ?? 0)
         solid = solid ? mergeTriangles([solid, clone]) : clone
         break

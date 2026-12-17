@@ -10,11 +10,16 @@ import { externalThreadRidge, internalThreadRidge, mergeTriangles, threadDepthFo
 import { buildDrawingPart, DRAWING_DEFAULTS, type DrawingPartKind } from './drawingParts'
 import { buildSheetMetalBracket, SHEET_METAL_DEFAULTS, sheetMetalBendAllowance, sheetMetalFlatSize } from './sheetMetal'
 import { buildHinge, type HingeType } from './hingeParts'
+import { buildPrintedBox, PRINTED_BOX_DEFAULTS } from './printedEnclosure'
+import { buildPrintedMicrophone, PRINTED_MICROPHONE_DEFAULTS, type PrintedMicrophonePart } from './printedMicrophone'
+import { buildPrintedTripod, PRINTED_TRIPOD_DEFAULTS, type PrintedTripodPart } from './printedTripod'
+import { buildPrintedCap, PRINTED_CAP_DEFAULTS, type PrintedCapPart } from './printedCap'
+import { buildUniversalHandle, UNIVERSAL_HANDLE_DEFAULTS } from './universalHandle'
 
 export type GeneratedPartKind =
   | 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus' | 'prism' | 'hinge'
   | 'bolt' | 'nut' | 'threadedRod' | 'threadedCylinder' | 'gear' | 'pulley' | 'sketch'
-  | 'bevelGear' | 'wormGear' | 'planetaryGear' | 'hypoidGear' | 'sheetMetalBracket'
+  | 'bevelGear' | 'wormGear' | 'planetaryGear' | 'hypoidGear' | 'sheetMetalBracket' | 'printedBox' | 'printedMicrophone' | 'printedTripod' | 'printedCap' | 'universalHandle'
   | DrawingPartKind
 
 /** Which end of a part an edge treatment acts on. */
@@ -56,6 +61,11 @@ export const GENERATED_DEFAULTS: Record<GeneratedPartKind, GeneratedParams> = {
   pulley: { diameter: 60, width: 20, groove: 8, bore: 10, teeth: 24, pitch: 5, grooves: 1, crown: 0.6 },
   sketch: { width: 80, depth: 60, height: 20, sides: 6 },
   sheetMetalBracket: { ...SHEET_METAL_DEFAULTS },
+  printedBox: { ...PRINTED_BOX_DEFAULTS },
+  printedMicrophone: { ...PRINTED_MICROPHONE_DEFAULTS },
+  printedTripod: { ...PRINTED_TRIPOD_DEFAULTS },
+  printedCap: { ...PRINTED_CAP_DEFAULTS },
+  universalHandle: { ...UNIVERSAL_HANDLE_DEFAULTS },
   flywheelHousing: { ...DRAWING_DEFAULTS.flywheelHousing },
   supportBracket: { ...DRAWING_DEFAULTS.supportBracket },
   electronicsEnclosure: { ...DRAWING_DEFAULTS.electronicsEnclosure },
@@ -72,6 +82,10 @@ export const GENERATED_META_DEFAULTS: Partial<Record<GeneratedPartKind, Generate
   sketch: { plane: 'xy', profile: 'rect' },
   sheetMetalBracket: { flat: '0' },
   hinge: { type: 'butt' },
+  printedBox: { part: 'body' },
+  printedMicrophone: { part: 'body' },
+  printedTripod: { part: 'housing' },
+  printedCap: { part: 'body' },
 }
 
 /** Translation key for every parameter, shared by the builder and the Properties panel. */
@@ -85,7 +99,7 @@ export const PARAM_LABEL_KEYS: Record<string, string> = {
   rim: 'ui.p_rim', rackHeight: 'ui.p_rack_height', fillet: 'ui.p_fillet',
   boreDiameter: 'ui.p_bore_diameter', boreDepth: 'ui.p_bore_depth', borePitch: 'ui.p_bore_pitch',
   grooves: 'ui.p_grooves', crown: 'ui.p_crown', chamfer: 'ui.p_chamfer',
-  size: 'ui.p_size', cornerRadius: 'ui.p_corner_radius', flangeThickness: 'ui.p_flange_thickness',
+  size: 'ui.p_size', cornerRadius: 'ui.p_corner_radius', edgeRadius: 'ui.p_fillet', flangeThickness: 'ui.p_flange_thickness',
   rimHeight: 'ui.p_rim_height', bodyDiameter: 'ui.p_body_diameter', rearBore: 'ui.p_rear_bore',
   ribs: 'ui.p_ribs', tapCount: 'ui.p_tap_count', tapDrill: 'ui.p_tap_drill',
   cbCount: 'ui.p_cb_count', cbDrill: 'ui.p_cb_drill', cbDiameter: 'ui.p_cb_diameter', cbDepth: 'ui.p_cb_depth',
@@ -112,6 +126,75 @@ export const PARAM_LABEL_KEYS: Record<string, string> = {
   flangeHeight: 'ui.p_flange_height', bendRadius: 'ui.p_bend_radius',
   plateWidth: 'ui.p_plate_width', knuckleDiameter: 'ui.p_knuckle_diameter', knuckles: 'ui.p_knuckles',
   pinDiameter: 'ui.p_pin_diameter', screwDiameter: 'ui.p_screw_diameter', screws: 'ui.p_screws', gap: 'ui.p_gap',
+  lidThickness: 'ui.p_lid_thickness', lipHeight: 'ui.p_lip_height',
+  lobeWidth: 'ui.p_lobe_width', lobeDepth: 'ui.p_lobe_depth',
+  knobHole: 'ui.p_knob_hole', probeCount: 'ui.p_probe_count', probeDiameter: 'ui.p_probe_diameter',
+  wireHole: 'ui.p_wire_hole', powerHole: 'ui.p_power_hole',
+  boxLobeExtra: 'ui.p_box_lobe_extra', boxLobeLength: 'ui.p_box_lobe_length',
+  boxLobeBlend: 'ui.p_box_lobe_blend', boxLobeEdgeHeight: 'ui.p_box_lobe_edge_height',
+  boxLobeCrown: 'ui.p_box_lobe_crown', boxLobeBlendHeight: 'ui.p_box_lobe_blend_height',
+  boxProbeWidth: 'ui.p_box_probe_width', boxProbeHeight: 'ui.p_box_probe_height',
+  boxProbeInset: 'ui.p_box_probe_inset', boxProbeZ: 'ui.p_box_probe_z',
+  boxProbeLength: 'ui.p_box_probe_length', boxProbeBend: 'ui.p_box_probe_bend',
+  boxWireHole: 'ui.p_box_wire_hole', boxWireHeight: 'ui.p_box_wire_height',
+  boxPowerHole: 'ui.p_box_power_hole', boxPowerOffset: 'ui.p_box_power_offset',
+  boxPowerHeight: 'ui.p_box_power_height',
+  boxScrewHole: 'ui.p_box_screw_hole', boxScrewHeight: 'ui.p_box_screw_height',
+  boxLipInset: 'ui.p_box_lip_inset', boxLipThickness: 'ui.p_box_lip_thickness',
+  boxClipWidth: 'ui.p_box_clip_width', boxClipThickness: 'ui.p_box_clip_thickness',
+  boxClipDrop: 'ui.p_box_clip_drop', boxClipHole: 'ui.p_box_clip_hole',
+  boxButtonHole: 'ui.p_box_button_hole', boxButtonInset: 'ui.p_box_button_inset',
+  gripLength: 'ui.p_grip_length', gripDiameter: 'ui.p_grip_diameter',
+  flutes: 'ui.p_flutes', fluteDepth: 'ui.p_flute_depth',
+  transitionLength: 'ui.p_transition_length',
+  threadDiameter: 'ui.p_thread_diameter', threadLength: 'ui.p_thread_length',
+  collarLength: 'ui.p_collar_length',
+  frontDiameter: 'ui.p_front_diameter', frontLength: 'ui.p_front_length',
+  recessDiameter: 'ui.p_recess_diameter', recessDepth: 'ui.p_recess_depth',
+  bodyLength: 'ui.p_body_length',
+  bodyNoseLength: 'ui.p_body_nose_length', bodyNoseDiameter: 'ui.p_body_nose_diameter', tailRadius: 'ui.p_tail_radius',
+  capsuleDiameter: 'ui.p_capsule_diameter', capsuleDepth: 'ui.p_capsule_depth', capsuleHeight: 'ui.p_capsule_height',
+  cableHole: 'ui.p_cable_hole',
+  popDiameter: 'ui.p_pop_diameter', popLength: 'ui.p_pop_length',
+  foamDiameter: 'ui.p_foam_diameter', foamLength: 'ui.p_foam_length',
+  popSleeveWall: 'ui.p_pop_sleeve_wall', popSlitWidth: 'ui.p_pop_slit_width', windowCorner: 'ui.p_window_corner',
+  slotCount: 'ui.p_slot_count', slotWidth: 'ui.p_slot_width', slotLength: 'ui.p_slot_length',
+  tripodLength: 'ui.p_tripod_length', adapterDiameter: 'ui.p_adapter_diameter', adapterBore: 'ui.p_adapter_bore',
+  adapterSlitWidth: 'ui.p_adapter_slit_width',
+  bossLength: 'ui.p_boss_length', threadDepth: 'ui.p_thread_depth', threadPitch: 'ui.p_thread_pitch',
+  legCount: 'ui.p_tripod_leg_count',
+  housingDiameter: 'ui.p_tripod_housing_diameter', housingLength: 'ui.p_tripod_housing_length',
+  housingWall: 'ui.p_tripod_housing_wall', housingFloor: 'ui.p_tripod_housing_floor',
+  hingeLugDiameter: 'ui.p_tripod_hinge_lug',
+  hingePinDiameter: 'ui.p_tripod_hinge_pin', pinLength: 'ui.p_tripod_pin_length',
+  legLength: 'ui.p_tripod_leg_length', legWidth: 'ui.p_tripod_leg_width',
+  legThickness: 'ui.p_tripod_leg_thickness', legSpread: 'ui.p_tripod_leg_spread',
+  footDiameter: 'ui.p_tripod_foot_diameter',
+  headWidth: 'ui.p_tripod_head_width', headDepth: 'ui.p_tripod_head_depth',
+  headBlockHeight: 'ui.p_tripod_head_height',
+  bodySlotWidth: 'ui.p_tripod_slot_width', bodySlotBottom: 'ui.p_tripod_slot_bottom',
+  hingeGap: 'ui.p_tripod_hinge_gap',
+  legRibWidth: 'ui.p_tripod_leg_rib_width', legRibHeight: 'ui.p_tripod_leg_rib_height',
+  footSocketDiameter: 'ui.p_tripod_foot_socket_diameter', footSocketWidth: 'ui.p_tripod_foot_socket_width',
+  pinTabWidth: 'ui.p_tripod_pin_tab_width', pinTabThickness: 'ui.p_tripod_pin_tab_thickness',
+  pinTabLength: 'ui.p_tripod_pin_tab_length', pinBoreDiameter: 'ui.p_tripod_pin_bore_diameter',
+  pinBoreBottom: 'ui.p_tripod_pin_bore_bottom', pinLockHole: 'ui.p_tripod_pin_lock_hole',
+  pinLockHeight: 'ui.p_tripod_pin_lock_height', pinPocketWidth: 'ui.p_tripod_pin_pocket_width',
+  headPlateThickness: 'ui.p_tripod_head_plate_thickness', headEarWidth: 'ui.p_tripod_head_ear_width',
+  headEarGap: 'ui.p_tripod_head_ear_gap', headHingeHeight: 'ui.p_tripod_head_hinge_height',
+  headScrewHole: 'ui.p_tripod_head_screw_hole',
+  mountThickness: 'ui.p_tripod_mount_thickness', mountWallHeight: 'ui.p_tripod_mount_wall_height',
+  mountWallRadius: 'ui.p_tripod_mount_wall_radius', mountCenterHole: 'ui.p_tripod_mount_center_hole',
+  mountScrewHole: 'ui.p_tripod_mount_screw_hole',
+  knobDiameter: 'ui.p_tripod_knob_diameter', knobThickness: 'ui.p_tripod_knob_thickness',
+  knobTeeth: 'ui.p_tripod_knob_teeth', knobToothDepth: 'ui.p_tripod_knob_tooth_depth',
+  boltCenterHole: 'ui.p_tripod_bolt_center_hole',
+  capDiameter: 'ui.p_cap_diameter', capHeight: 'ui.p_cap_height',
+  capWall: 'ui.p_cap_wall', capFloor: 'ui.p_cap_floor', capThreadWidth: 'ui.p_cap_thread_width',
+  capRibs: 'ui.p_cap_ribs', capRibDiameter: 'ui.p_cap_rib_diameter',
+  capBossDiameter: 'ui.p_cap_boss_diameter', capBossWall: 'ui.p_cap_boss_wall', capBossHeight: 'ui.p_cap_boss_height',
+  capSupportWall: 'ui.p_cap_support_wall', capSupportSlots: 'ui.p_cap_support_slots',
+  capSupportSlotWidth: 'ui.p_cap_support_slot_width',
 }
 
 /** Which parameter keys each kind exposes, in display order. */
@@ -135,6 +218,51 @@ export const GENERATED_PARAM_KEYS: Record<GeneratedPartKind, string[]> = {
   hinge: ['length', 'plateWidth', 'thickness', 'knuckleDiameter', 'knuckles', 'pinDiameter', 'screwDiameter', 'screws', 'gap'],
   sketch: ['width', 'depth', 'height', 'sides'],
   sheetMetalBracket: ['width', 'depth', 'flangeHeight', 'thickness', 'bendRadius', 'holeDiameter', 'holeCount'],
+  printedBox: [
+    'length', 'width', 'height', 'wall', 'floor', 'cornerRadius', 'edgeRadius',
+    'boxLobeExtra', 'boxLobeLength', 'boxLobeBlend', 'boxLobeEdgeHeight', 'boxLobeCrown', 'boxLobeBlendHeight',
+    'boxProbeWidth', 'boxProbeHeight', 'boxProbeInset', 'boxProbeZ', 'boxProbeLength', 'boxProbeBend',
+    'boxWireHole', 'boxWireHeight', 'boxPowerHole', 'boxPowerOffset', 'boxPowerHeight',
+    'boxScrewHole', 'boxScrewHeight',
+    'lidThickness', 'lipHeight', 'boxLipInset', 'boxLipThickness',
+    'boxClipWidth', 'boxClipThickness', 'boxClipDrop', 'boxClipHole',
+    'boxButtonHole', 'boxButtonInset',
+  ],
+  printedMicrophone: [
+    'bodyDiameter', 'bodyLength', 'wall', 'bodyNoseLength', 'bodyNoseDiameter', 'tailRadius',
+    'capsuleDiameter', 'capsuleDepth', 'capsuleHeight', 'cableHole',
+    'popDiameter', 'popLength', 'foamDiameter', 'foamLength',
+    'popSleeveWall', 'popSlitWidth', 'windowCorner',
+    'slotCount', 'slotWidth', 'slotLength',
+    'tripodLength', 'adapterDiameter', 'adapterBore', 'adapterSlitWidth', 'bossDiameter', 'bossLength',
+    'threadDiameter', 'threadDepth', 'threadPitch',
+  ],
+  printedTripod: [
+    'legCount', 'housingDiameter', 'housingLength', 'housingWall', 'housingFloor',
+    'hubDiameter', 'bodySlotWidth', 'bodySlotBottom', 'hingeLugDiameter', 'hingePinDiameter', 'hingeGap',
+    'legLength', 'legWidth', 'legThickness', 'legRibWidth', 'legRibHeight',
+    'footDiameter', 'footSocketDiameter', 'footSocketWidth',
+    'pinDiameter', 'pinLength', 'pinTabWidth', 'pinTabThickness', 'pinTabLength',
+    'pinBoreDiameter', 'pinBoreBottom', 'pinLockHole', 'pinLockHeight', 'pinPocketWidth',
+    'headWidth', 'headDepth', 'headBlockHeight', 'headPlateThickness', 'headEarWidth',
+    'headEarGap', 'headHingeHeight', 'headScrewHole',
+    'mountThickness', 'mountWallHeight', 'mountWallRadius', 'mountCenterHole', 'mountScrewHole',
+    'threadDiameter', 'threadLength', 'threadPitch',
+    'knobDiameter', 'knobThickness', 'knobTeeth', 'knobToothDepth', 'boltCenterHole',
+  ],
+  printedCap: [
+    'capDiameter', 'capHeight', 'capWall', 'capFloor',
+    'threadPitch', 'threadLength', 'threadDepth', 'capThreadWidth',
+    'capRibs', 'capRibDiameter',
+    'capBossDiameter', 'capBossWall', 'capBossHeight',
+    'capSupportWall', 'capSupportSlots', 'capSupportSlotWidth',
+  ],
+  universalHandle: [
+    'gripLength', 'gripDiameter', 'flangeDiameter', 'flangeThickness',
+    'flutes', 'fluteDepth', 'transitionLength',
+    'threadDiameter', 'threadLength', 'pitch', 'acrossFlats', 'collarLength',
+    'frontDiameter', 'frontLength', 'recessDiameter', 'recessDepth', 'bore',
+  ],
   flywheelHousing: ['size', 'cornerRadius', 'flangeThickness', 'height', 'wall', 'bodyDiameter', 'bore', 'bearingBore', 'bearingDepth', 'ribs', 'ribThickness', 'bossRadius', 'pcd', 'tapCount', 'tapDrill', 'tapPitch', 'cbPcd', 'cbCount', 'cbDrill', 'cbDiameter', 'cbDepth'],
   supportBracket: ['length', 'width', 'baseHeight', 'height', 'cornerRadius', 'padSize', 'bossDiameter', 'bore', 'armAngle'],
   electronicsEnclosure: ['length', 'width', 'height', 'wall', 'floor', 'cornerRadius', 'chamfer'],
@@ -187,6 +315,11 @@ export function buildGeneratedPart(kind: GeneratedPartKind, params: GeneratedPar
     case 'pulley': return pulley(p, meta.type as PulleyType | undefined, meta.profile)
     case 'hinge': return buildHinge(p, (meta.type as HingeType | undefined) ?? 'butt')
     case 'sheetMetalBracket': return buildSheetMetalBracket(p, meta)
+    case 'printedBox': return buildPrintedBox(p, meta.part === 'lid' ? 'lid' : 'body')
+    case 'printedMicrophone': return buildPrintedMicrophone(p, (meta.part ?? 'body') as PrintedMicrophonePart)
+    case 'printedTripod': return buildPrintedTripod(p, (meta.part ?? 'housing') as PrintedTripodPart)
+    case 'printedCap': return buildPrintedCap(p, (meta.part === 'support' ? 'support' : 'body') as PrintedCapPart)
+    case 'universalHandle': return buildUniversalHandle(p)
     case 'sketch': return sketch(p, meta.plane as SketchPlane | undefined, meta.profile as SketchProfile | undefined)
     default: return new BoxGeometry(40, 20, 40)
   }
@@ -1325,6 +1458,51 @@ export function generatedMetrics(kind: GeneratedPartKind, params: GeneratedParam
       { labelKey: 'pb_volume', value: (p.length * p.width * p.height) / 1000, unit: 'cm³', decimals: 2 },
       { labelKey: 'pb_surface', value: (2 * (p.length * p.width + p.length * p.height + p.width * p.height)) / 100, unit: 'cm²', decimals: 1 },
     ]
+    case 'printedBox': return [
+      { labelKey: 'pb_volume', value: (p.length * (p.width + 2 * (p.boxLobeExtra ?? 6)) * p.height) / 1000, unit: 'cm³', decimals: 1 },
+      { labelKey: 'pb_total_length', value: (p.height ?? 24) + (p.lidThickness ?? 2), unit: 'mm', decimals: 1 },
+    ]
+    case 'printedMicrophone': {
+      const diameter = p.bodyDiameter ?? PRINTED_MICROPHONE_DEFAULTS.bodyDiameter
+      const length = p.bodyLength ?? PRINTED_MICROPHONE_DEFAULTS.bodyLength
+      const popLength = p.popLength ?? PRINTED_MICROPHONE_DEFAULTS.popLength
+      return [
+        { labelKey: 'pb_total_length', value: length + popLength, unit: 'mm', decimals: 1 },
+        { labelKey: 'pb_volume', value: (Math.PI * Math.pow(diameter / 2, 2) * length) / 1000, unit: 'cm³', decimals: 1 },
+      ]
+    }
+    case 'printedTripod': {
+      const housing = p.housingLength ?? PRINTED_TRIPOD_DEFAULTS.housingLength
+      const pin = p.pinLength ?? PRINTED_TRIPOD_DEFAULTS.pinLength
+      const head = p.headBlockHeight ?? PRINTED_TRIPOD_DEFAULTS.headBlockHeight
+      const diameter = p.housingDiameter ?? PRINTED_TRIPOD_DEFAULTS.housingDiameter
+      return [
+        { labelKey: 'pb_total_length', value: housing + pin + head, unit: 'mm', decimals: 1 },
+        { labelKey: 'pb_volume', value: (Math.PI * Math.pow(diameter / 2, 2) * housing) / 1000, unit: 'cm³', decimals: 1 },
+      ]
+    }
+    case 'printedCap': {
+      const diameter = p.capDiameter ?? PRINTED_CAP_DEFAULTS.capDiameter
+      const height = p.capHeight ?? PRINTED_CAP_DEFAULTS.capHeight
+      return [
+        { labelKey: 'pb_total_length', value: height, unit: 'mm', decimals: 1 },
+        { labelKey: 'pb_volume', value: (Math.PI * Math.pow(diameter / 2, 2) * height) / 1000, unit: 'cm³', decimals: 1 },
+      ]
+    }
+    case 'universalHandle': {
+      const diameter = p.gripDiameter ?? UNIVERSAL_HANDLE_DEFAULTS.gripDiameter
+      const grip = p.gripLength ?? UNIVERSAL_HANDLE_DEFAULTS.gripLength
+      const total = (p.flangeThickness ?? UNIVERSAL_HANDLE_DEFAULTS.flangeThickness) + grip
+        + (p.transitionLength ?? UNIVERSAL_HANDLE_DEFAULTS.transitionLength)
+        + (p.threadLength ?? UNIVERSAL_HANDLE_DEFAULTS.threadLength)
+        + (p.collarLength ?? UNIVERSAL_HANDLE_DEFAULTS.collarLength)
+        + (p.frontLength ?? UNIVERSAL_HANDLE_DEFAULTS.frontLength)
+      const volume = (Math.PI * Math.pow(diameter / 2, 2) * grip) / 1000
+      return [
+        { labelKey: 'pb_total_length', value: total, unit: 'mm', decimals: 1 },
+        { labelKey: 'pb_volume', value: volume, unit: 'cm³', decimals: 1 },
+      ]
+    }
     case 'sphere': return [
       { labelKey: 'pb_volume', value: (Math.PI * Math.pow(p.diameter, 3)) / 6000, unit: 'cm³', decimals: 2 },
     ]
@@ -1336,7 +1514,19 @@ export function generatedMetrics(kind: GeneratedPartKind, params: GeneratedParam
 export function generatedLabelKey(kind: GeneratedPartKind): string {
   if (kind === 'bolt' || kind === 'nut' || kind === 'threadedRod') return 'thread'
   if (kind === 'sketch') return 'createSketch'
-  if (kind === 'sheetMetalBracket') return 'sheet'
+  // These names live under `ui.*` (the same keys the part-builder navigation
+  // uses); `app.*` has no entry for them, so the header used to fall back to
+  // the raw identifier ("box", "bevelGear", ...).
+  if (kind === 'box') return 'primitiveBox'
+  if (kind === 'bevelGear' || kind === 'wormGear' || kind === 'planetaryGear' || kind === 'hypoidGear') {
+    return `gear_preset_${kind.replace(/Gear$/, '')}`
+  }
+  if (kind === 'sheetMetalBracket') return 'pb_sheet_bracket'
+  if (kind === 'printedBox') return 'printed_box'
+  if (kind === 'printedMicrophone') return 'printed_microphone'
+  if (kind === 'printedTripod') return 'printed_tripod'
+  if (kind === 'printedCap') return 'printed_cap'
+  if (kind === 'universalHandle') return 'universal_handle'
   return kind
 }
 

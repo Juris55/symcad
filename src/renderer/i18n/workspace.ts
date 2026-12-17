@@ -51,6 +51,7 @@ const en: WorkspaceDict = {
   measure_distance_mode: 'Distance', measure_angle_mode: 'Angle', measure_angle: 'Angle',
   measure_angle_hint: 'Pick three points: end, corner, end.', measure_pick_third: 'Pick the third point',
   settings_search: 'Search settings', settings_search_empty: 'No matching sections',
+  viewport_label: '3D view',
   viewport_webgl: 'The 3D view needs WebGL. Start SymCad without single-process mode to see the model.',
 }
 
@@ -102,6 +103,7 @@ const lv: WorkspaceDict = {
   measure_distance_mode: 'Attālums', measure_angle_mode: 'Leņķis', measure_angle: 'Leņķis',
   measure_angle_hint: 'Izvēlies trīs punktus: gals, stūris, gals.', measure_pick_third: 'Izvēlies trešo punktu',
   settings_search: 'Meklēt iestatījumos', settings_search_empty: 'Nav atbilstošu sadaļu',
+  viewport_label: '3D skats',
   viewport_webgl: '3D skatam vajadzīgs WebGL. Palaid SymCad bez single-process režīma, lai redzētu modeli.',
 }
 
@@ -153,6 +155,7 @@ const ru: WorkspaceDict = {
   measure_distance_mode: 'Расстояние', measure_angle_mode: 'Угол', measure_angle: 'Угол',
   measure_angle_hint: 'Выберите три точки: конец, вершина, конец.', measure_pick_third: 'Выберите третью точку',
   settings_search: 'Поиск настроек', settings_search_empty: 'Нет подходящих разделов',
+  viewport_label: '3D-вид',
   viewport_webgl: 'Для 3D-вида нужен WebGL. Запустите SymCad без режима single-process, чтобы увидеть модель.',
 }
 
@@ -204,6 +207,7 @@ const de: WorkspaceDict = {
   measure_distance_mode: 'Abstand', measure_angle_mode: 'Winkel', measure_angle: 'Winkel',
   measure_angle_hint: 'Drei Punkte wählen: Ende, Ecke, Ende.', measure_pick_third: 'Dritten Punkt wählen',
   settings_search: 'Einstellungen durchsuchen', settings_search_empty: 'Keine passenden Bereiche',
+  viewport_label: '3D-Ansicht',
   viewport_webgl: 'Die 3D-Ansicht braucht WebGL. Starten Sie SymCad ohne single-process, um das Modell zu sehen.',
 }
 
@@ -235,7 +239,7 @@ const uk: WorkspaceDict = {
   doc_err_too_new: 'Файл збережено новішою версією SymCad. Оновіть програму та відкрийте його знову.',
   doc_err_corrupt: 'Файл проєкту пошкоджено, прочитати його не вдалося.',
   crash_title: 'У SymCad сталася непередбачена помилка',
-  crash_help: 'Останнє автоэбереження збережено. Перезавантажте вікно, щоб продовжити. Якщо це повториться, скопіюйте деталі та опублікуйте їх у групі підтримки WhatsApp разом із файлом журналу.',
+  crash_help: 'Останнє автозбереження збережено. Перезавантажте вікно, щоб продовжити. Якщо це повториться, скопіюйте деталі та опублікуйте їх у групі підтримки WhatsApp разом із файлом журналу.',
   crash_reload: 'Перезавантажити SymCad', crash_copy: 'Скопіювати деталі', crash_copied: 'Скопійовано', crash_open_logs: 'Відкрити папку журналу', crash_whatsapp: 'Запитати в групі WhatsApp',
   diag_title: 'Діагностичний звіт',
   diag_help: 'Скопіюйте це для звіту про помилку. Тут лише версії та дані обладнання, без даних проєкту.',
@@ -255,6 +259,7 @@ const uk: WorkspaceDict = {
   measure_distance_mode: 'Відстань', measure_angle_mode: 'Кут', measure_angle: 'Кут',
   measure_angle_hint: 'Виберіть три точки: кінець, вершина, кінець.', measure_pick_third: 'Виберіть третю точку',
   settings_search: 'Пошук налаштувань', settings_search_empty: 'Немає відповідних розділів',
+  viewport_label: '3D-вигляд',
   viewport_webgl: '3D-вигляду потрібен WebGL. Запустіть SymCad без режиму single-process, щоб побачити модель.',
 }
 
@@ -306,6 +311,7 @@ const lt: WorkspaceDict = {
   measure_distance_mode: 'Atstumas', measure_angle_mode: 'Kampas', measure_angle: 'Kampas',
   measure_angle_hint: 'Pasirinkite tris taškus: galas, kampas, galas.', measure_pick_third: 'Pasirinkite trečią tašką',
   settings_search: 'Ieškoti nustatymuose', settings_search_empty: 'Nėra atitinkančių skilčių',
+  viewport_label: '3D vaizdas',
   viewport_webgl: '3D vaizdui reikia WebGL. Paleiskite SymCad be single-process režimo, kad matytumėte modelį.',
 }
 
@@ -357,6 +363,7 @@ const et: WorkspaceDict = {
   measure_distance_mode: 'Kaugus', measure_angle_mode: 'Nurk', measure_angle: 'Nurk',
   measure_angle_hint: 'Vali kolm punkti: ots, nurk, ots.', measure_pick_third: 'Vali kolmas punkt',
   settings_search: 'Otsi seadetest', settings_search_empty: 'Sobivaid jaotisi pole',
+  viewport_label: '3D-vaade',
   viewport_webgl: '3D-vaade vajab WebGL-i. Käivitage SymCad ilma single-process režiimita, et mudelit näha.',
 }
 
@@ -408,6 +415,7 @@ const kk: WorkspaceDict = {
   measure_distance_mode: 'Қашықтық', measure_angle_mode: 'Бұрыш', measure_angle: 'Бұрыш',
   measure_angle_hint: 'Үш нүктені таңдаңыз: шет, бұрыш, шет.', measure_pick_third: 'Үшінші нүктені таңдаңыз',
   settings_search: 'Параметрлерден іздеу', settings_search_empty: 'Сәйкес бөлімдер жоқ',
+  viewport_label: '3D көрінісі',
   viewport_webgl: '3D көрініске WebGL қажет. Модельді көру үшін SymCad-ты single-process режимінсіз іске қосыңыз.',
 }
 

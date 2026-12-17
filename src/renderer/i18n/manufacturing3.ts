@@ -19,7 +19,7 @@ define('lv', {
   sim_source: 'Simulācijas avots', sim_source_furniture: 'Mēbeļu detaļa (urbšana, frēzēšana)',
   sim_source_laser: 'Lāzergriešana', sim_play: 'Atskaņot', sim_pause: 'Pauze', sim_back: 'Solis atpakaļ',
   sim_forward: 'Solis uz priekšu', sim_reset: 'Sākt no sākuma', sim_speed: 'Ātrums',
-  sim_progress: 'Progress', sim_steps: 'Soļi', sim_current: 'Pašreizējais solis',
+  sim_progress: 'Norise', sim_steps: 'Soļi', sim_current: 'Pašreizējais solis',
   sim_summary: '{{steps}} soļi · {{time}} min · {{setups}} uzstādījumi · {{tools}} instrumentu nomaiņas',
   sim_kind_setup: 'Uzstādījums', sim_kind_tool: 'Instrumenta nomaiņa', sim_kind_rapid: 'Ātrā pārvietošana',
   sim_kind_plunge: 'Iegremdēšana', sim_kind_cut: 'Griešana', sim_kind_retract: 'Atkāpšanās', sim_kind_laser: 'Lāzera stars',

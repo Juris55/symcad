@@ -9,6 +9,7 @@ import { parseDxf, parseSvg, polylinesToGeometry, polylinesToSvg, type Polyline2
 import { BEND_MATERIALS, flatPattern, flatPatternDxf, flatPatternSvg, type FlatOptions, type FlatProfile } from '../../features/manufacturing/sheetFlat'
 import { solveMates, type Mate, type MateKind } from '../../features/manufacturing/mates'
 import { bomTotals, explodedOffsets, interferencePairs, obbOf, rollupBom, type AssemblyItem, type BomLine } from '../../features/manufacturing/assembly'
+import { applyBomEquations, parseBomEquations } from '../../features/manufacturing/bomEquations'
 import { stackUp, type StackMethod, type ToleranceContributor } from '../../features/manufacturing/tolerance'
 import { DEFAULT_RATES, MATERIAL_PRICES, estimateQuote, stockMass } from '../../features/manufacturing/costing'
 import { diffBodies, fingerprint, repairGeometry, snapshotBodies, type BodySnapshot } from '../../features/manufacturing/docAudit'
@@ -17,7 +18,7 @@ import { MacroRecorder, validateMacro } from '../../features/manufacturing/macro
 import type { FeaOptions } from '../../features/analysis/fea'
 import { SHEET_MATERIALS, FURNITURE_MATERIALS, cuttingSuggestion, laserPresetFor, sheetMaterialById } from '../../features/manufacturing/materials'
 import {
-  addCustomTool, allTools, isCustomTool, removeCustomTool, toolById,
+  addCustomTool, allTools, clearCustomTools, isCustomTool, removeCustomTool, toolById,
   type ToolChangeMode, type ToolKind, type ToolSpec,
 } from '../../features/manufacturing/toolLibrary'
 import { FEATURE_CATALOG, SETUP_NOTES, allFeatureOps, featureSpec, opsBySetup, type FurnitureFeature, type FurnitureKind } from '../../features/manufacturing/furniture'
@@ -25,6 +26,7 @@ import { buildFurnitureGeometry } from '../../features/manufacturing/furnitureGe
 import { FURNITURE_PRESET_GROUPS, FURNITURE_PRESETS, furniturePresetById } from '../../features/manufacturing/furnitureParts'
 import { DEFAULT_MACHINE, buildFurnitureProgram, type MachineSettings, type PostKind as FurnPost } from '../../features/manufacturing/toolpath'
 import { LASER_POSTS, addLaserOps, laserGcode, laserPreviewSvg, planLaser, type LaserJob, type LaserMode, type LaserPost } from '../../features/manufacturing/laser'
+import { parseLaserGcode } from '../../features/manufacturing/laserGcode'
 import { grayscaleFromRgba, imageToLaserOps, type LaserImageMode } from '../../features/manufacturing/laserImage'
 import { useAppStore } from '../../store/useAppStore'
 import { themeIsLight } from '../../themes/theme'
@@ -44,7 +46,11 @@ import {
   STANDARD_FEATURES, insertDividerPart, insertShelfParts, removeFeaturesOfKind, removePartAndSelect, standardFeatureFor,
   type StandardFeatureKind,
 } from '../../features/manufacturing/furnitureProjectEdits'
-import { libraryThumbnail } from '../../features/manufacturing/furniturePreview'
+import { bodyColor, libraryThumbnail } from '../../features/manufacturing/furniturePreview'
+import {
+  DEFAULT_WOOD_COLOR, WOOD_COLOR_PRESETS, isWoodMaterial, normalizeWoodColor, partWoodColor, woodColorMode,
+  type WoodColorMode,
+} from '../../features/manufacturing/furnitureColors'
 import { CATALOG_SECTIONS, FURNITURE_CATALOG, catalogCounts, catalogFinishText, catalogProject, catalogThumbnail, type CatalogEntry, type CatalogSection } from '../../features/manufacturing/furnitureCatalog'
 import { localizeCatalogName, localizeSampleName } from '../../features/manufacturing/catalogNames'
 import FurnitureInspect from './FurnitureInspect'
@@ -70,7 +76,8 @@ import {
   attachFitting, attachedQuantity, customFittingAsModel, fittingImageData, loadFittingModels,
   removeAttachedFitting, removeFittingModel, saveFittingModel, type CustomFittingModel,
 } from '../../features/manufacturing/customFittings'
-import { filterTimeline, simulateFurniture, simulateLaser, simulationSvg, stepKindKey, type SimProcessFilter } from '../../features/manufacturing/simulation'
+import { filterTimeline, simulateCam, simulateFurniture, simulateLaser, simulationSvg, stepKindKey, type SimProcessFilter } from '../../features/manufacturing/simulation'
+import { nestContourJob, parseCncGcode } from '../../features/manufacturing/cncGcode'
 import { sheetSimPass as sheetSimPassPlan, sheetSimulation, sheetSimulationSvg, type SheetSimPass, type SheetSimPlan } from '../../features/manufacturing/sheetSimulation'
 import {
   SHEET_SIZES, customSheet, cutListCsv, defaultNestConfig, nestPro, nestProDxf, nestProSvg, partsFromFootprints, sheetStock,
@@ -247,8 +254,9 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
     }
   })
   const [laserPlan, setLaserPlanState] = useState<LaserJob | null>(null)
-  const [simulationCheckedFor, setSimulationCheckedFor] = useState<'furniture' | 'laser' | null>(null)
-  const [simulationSource, setSimulationSource] = useState<'furniture' | 'laser'>('furniture')
+  const [cncPlan, setCncPlanState] = useState<CamJob | null>(null)
+  const [simulationCheckedFor, setSimulationCheckedFor] = useState<'furniture' | 'laser' | 'cam' | null>(null)
+  const [simulationSource, setSimulationSource] = useState<'furniture' | 'laser' | 'cam'>('furniture')
   const [simulationProcess, setSimulationProcess] = useState<SimProcessFilter>('all')
   const [project, setProject] = useState<FurnitureProject | null>(null)
   const [labelOptions, setLabelOptions] = useState(DEFAULT_LABEL_OPTIONS)
@@ -264,6 +272,10 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
     setLaserPlanState(job)
     setSimulationCheckedFor(null)
   }
+  const setCncPlan = (job: CamJob | null) => {
+    setCncPlanState(job)
+    setSimulationCheckedFor(null)
+  }
   const updateMachine = (settings: MachineSettings) => {
     setMachineState(settings)
     setSimulationCheckedFor(null)
@@ -271,8 +283,10 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
   // A check belongs to the program it was watched on: checking the router
   // simulation must not unlock a laser the operator has never seen.
   const setSimulationChecked = (checked: boolean) => setSimulationCheckedFor(checked ? simulationSource : null)
-  const openSimulation = (source: 'furniture' | 'laser') => {
+  const openSimulation = (source: 'furniture' | 'laser' | 'cam') => {
     setSimulationSource(source)
+    // A process filter from the previous source would hide every step.
+    setSimulationProcess('all')
     setTab('simulation')
   }
 
@@ -293,7 +307,7 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
   }
   const shared = {
     ...props, tx, exportFile, addGeometry, removeGeometry: props.onRemoveGeometry, recorder, machine, setMachine: updateMachine, materialId, setMaterialId,
-    furnitureJob, setFurnitureJob, laserPlan, setLaserPlan,
+    furnitureJob, setFurnitureJob, laserPlan, setLaserPlan, cncPlan, setCncPlan,
     simulationCheckedFor, setSimulationChecked, simulationSource, setSimulationSource,
     simulationProcess, setSimulationProcess, openSimulation,
     project, setProject, labelOptions, setLabelOptions, openLabels: () => setTab('labels'),
@@ -373,13 +387,15 @@ interface TabProps extends ManufacturingDialogProps {
   setFurnitureJob: (job: FurnitureJob) => void
   laserPlan: LaserJob | null
   setLaserPlan: (job: LaserJob | null) => void
-  simulationCheckedFor: 'furniture' | 'laser' | null
+  cncPlan: CamJob | null
+  setCncPlan: (job: CamJob | null) => void
+  simulationCheckedFor: 'furniture' | 'laser' | 'cam' | null
   setSimulationChecked: (checked: boolean) => void
-  simulationSource: 'furniture' | 'laser'
-  setSimulationSource: (source: 'furniture' | 'laser') => void
+  simulationSource: 'furniture' | 'laser' | 'cam'
+  setSimulationSource: (source: 'furniture' | 'laser' | 'cam') => void
   simulationProcess: SimProcessFilter
   setSimulationProcess: (process: SimProcessFilter) => void
-  openSimulation: (source: 'furniture' | 'laser') => void
+  openSimulation: (source: 'furniture' | 'laser' | 'cam') => void
   /** True for the day theme, so previews use white paper and dark lines. */
   light: boolean
   addGeometry: (
@@ -436,7 +452,7 @@ function BrepTab({ meshes, selectedId, tx, exportFile, onToast }: TabProps) {
   )
 }
 
-function CamTab({ meshes, selectedId, tx, exportFile, onToast, light }: TabProps) {
+function CamTab({ meshes, selectedId, tx, exportFile, onToast, light, machine, cncPlan, setCncPlan, simulationCheckedFor, openSimulation }: TabProps) {
   const selected = meshes.find((entry) => entry.id === selectedId)
   const [toolId, setToolId] = useState(CAM_TOOLS[1].id)
   const [materialId, setMaterialId] = useState(CAM_MATERIALS[0].id)
@@ -444,7 +460,42 @@ function CamTab({ meshes, selectedId, tx, exportFile, onToast, light }: TabProps
   const [stepdown, setStepdown] = useState(1.5)
   const [stepover, setStepover] = useState(0.45)
   const [ops, setOps] = useState({ face: true, contour: true, drill: true })
-  const [job, setJob] = useState<CamJob | null>(null)
+  const job = cncPlan
+  const simulationChecked = simulationCheckedFor === 'cam'
+
+  // G-code import: a program made elsewhere can be checked and simulated here.
+  const [gcodeText, setGcodeText] = useState('')
+  const [gcodeError, setGcodeError] = useState('')
+  const [gcodeInfo, setGcodeInfo] = useState<{ lines: number; moves: number; minutes: number } | null>(null)
+  const addCnc = () => {
+    const parsed = parseCncGcode(gcodeText, { toolId, materialId, post })
+    if (!parsed) {
+      setGcodeError(tx('cam_gcode_empty'))
+      return
+    }
+    setCncPlan(parsed.job)
+    setGcodeInfo({ lines: parsed.lines, moves: parsed.moves, minutes: parsed.job.stats.minutes })
+    setGcodeError('')
+    onToast(tx('cam_gcode_added'))
+  }
+
+  // Nesting for sheet metal, metal, wood, plywood and panels.
+  const [sizeId, setSizeId] = useState(SHEET_SIZES[0].id)
+  const [customSize, setCustomSize] = useState({ width: 1000, depth: 2000 })
+  const [sheetMaterialId, setSheetMaterialId] = useState('steel')
+  const sheetMaterial = sheetMaterialById(sheetMaterialId)
+  const [sheetThickness, setSheetThickness] = useState(2)
+  const sheet = useMemo(
+    () => sizeId === 'custom'
+      ? customSheet(customSize.width, customSize.depth, sheetMaterialId, sheetThickness)
+      : sheetStock(SHEET_SIZES.find((entry) => entry.id === sizeId) ?? SHEET_SIZES[0], sheetMaterialId, sheetThickness),
+    [sizeId, customSize, sheetMaterialId, sheetThickness],
+  )
+  const nestParts = useMemo(() => partsFromFootprints(meshes.map((mesh) => {
+    const { width, depth } = footprint(mmGeometry(mesh.geometry, unitOf(mesh)))
+    return { id: mesh.id, name: mesh.name, width: Math.ceil(width * 10) / 10, depth: Math.ceil(depth * 10) / 10 }
+  }), {}), [meshes])
+  const nestPlan = useMemo(() => nestPro(nestParts, { ...defaultNestConfig(sheet), gap: 8 }), [nestParts, sheet])
 
   const sources = (selected ? [selected] : meshes).map((mesh) => ({ name: mesh.name, geometry: mmGeometry(mesh.geometry, unitOf(mesh)) }))
   const stock = useMemo(() => {
@@ -473,7 +524,7 @@ function CamTab({ meshes, selectedId, tx, exportFile, onToast, light }: TabProps
       const planned = planCam(sources, {
         toolId, materialId, post, stock, stepdown, stepover, ops,
       })
-      setJob(planned)
+      setCncPlan(planned)
     } catch (error) {
       console.error('CAM planning failed', error)
       onToast(`${tx('man_failed')}: ${error instanceof Error ? error.message : ''}`)
@@ -504,6 +555,46 @@ function CamTab({ meshes, selectedId, tx, exportFile, onToast, light }: TabProps
           </select>
         </Field>
       </Row>
+      <details data-cam-gcode-section open style={{ ...card, padding: '8px 10px' }}>
+        <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>{tx('cam_gcode')}</summary>
+        <p style={{ fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-dim)', margin: '6px 0 8px' }}>{tx('cam_gcode_note')}</p>
+        <Row>
+          <Field text={tx('cam_gcode_file')}>
+            <input
+              data-cam-gcode-file
+              type="file"
+              accept=".nc,.gcode,.tap,.ngc,.txt"
+              style={{ fontSize: 11 }}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                if (file) {
+                  void file.text().then((value) => {
+                    setGcodeText(value)
+                    setGcodeInfo(null)
+                    setGcodeError('')
+                  })
+                }
+                event.currentTarget.value = ''
+              }}
+            />
+          </Field>
+          <button data-cam-gcode-add style={button} onClick={addCnc}>{tx('cam_gcode_parse')}</button>
+        </Row>
+        <textarea
+          data-cam-gcode
+          value={gcodeText}
+          onChange={(event) => { setGcodeText(event.currentTarget.value); setGcodeError('') }}
+          rows={7}
+          spellCheck={false}
+          placeholder={'G21 G90\nG0 Z5\nM3 S12000\nG0 X0 Y0\nG1 Z-1.5 F600\nG1 X50 Y0\nG1 X50 Y40\nG1 X0 Y40\nG1 X0 Y0\nG0 Z5\nM5'}
+          style={{ ...input, width: '100%', boxSizing: 'border-box', fontFamily: 'Consolas, monospace', fontSize: 11.5, resize: 'vertical' }}
+        />
+        <p style={{ fontSize: 11.5, color: 'var(--text-dim)', margin: '6px 0 0' }}>
+          {tx('cam_gcode_hint')}
+          {gcodeInfo ? ` · ${tx('cam_gcode_stats').replace('{{lines}}', String(gcodeInfo.lines)).replace('{{moves}}', String(gcodeInfo.moves)).replace('{{minutes}}', String(gcodeInfo.minutes))}` : ''}
+        </p>
+        {gcodeError && <p style={{ fontSize: 12, color: 'var(--danger)', margin: '4px 0 0' }}>{gcodeError}</p>}
+      </details>
       <Row>
         <Field text={tx('man_stepdown')}>{numberInput(stepdown, setStepdown, 0.1)}</Field>
         <Field text={tx('man_stepover')}>{numberInput(stepover, setStepover, 0.05)}</Field>
@@ -519,15 +610,22 @@ function CamTab({ meshes, selectedId, tx, exportFile, onToast, light }: TabProps
       </Row>
       <Row>
         <button style={button} onClick={run}>{tx('man_plan')}</button>
+        {job && <button data-cam-simulate style={button} onClick={() => openSimulation('cam')}>{tx('cam_simulate')}</button>}
         {job && (
           <button
+            data-cam-export
             style={button}
             onClick={() => {
+              if (machine.requireSimulation && !simulationChecked) {
+                onToast(tx('sim_required'))
+                openSimulation('cam')
+                return
+              }
               const gcode = toGcode(job, post, selected?.name ?? 'SYMCAD')
               exportFile({ data: gcode.text, encoding: 'utf8', suggestedName: `${selected?.name ?? 'part'}.nc`, title: tx('man_gcode') }, 'file', { name: 'part.nc' })
               onToast(tx('man_done'))
             }}
-          >{tx('man_export_gcode')}</button>
+          >{tx('man_export_gcode')}{machine.requireSimulation && !simulationChecked ? ' 🔒' : ''}</button>
         )}
       </Row>
       {job && (
@@ -546,11 +644,68 @@ function CamTab({ meshes, selectedId, tx, exportFile, onToast, light }: TabProps
             />
           </div>
           <div
+            data-cam-preview
             style={{ border: '1px solid var(--border)', borderRadius: 7, overflow: 'hidden', background: 'var(--panel-raised)' }}
             dangerouslySetInnerHTML={{ __html: camPreview }}
           />
         </>
       )}
+      <div data-cam-nesting style={{ ...card, padding: '10px 12px', marginTop: 10 }}>
+        <strong style={{ fontSize: 12 }}>{tx('cam_nest_title')}</strong>
+        <p style={{ fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-dim)', margin: '4px 0 8px' }}>{tx('cam_nest_note')}</p>
+        <Row>
+          <Field text={tx('man_material')}>
+            <select
+              value={sheetMaterialId}
+              style={input}
+              onChange={(event) => {
+                const id = event.currentTarget.value
+                const next = sheetMaterialById(id)
+                setSheetMaterialId(id)
+                setSheetThickness(next.thicknesses[Math.min(2, next.thicknesses.length - 1)] ?? 2)
+              }}
+            >
+              {SHEET_MATERIALS.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+            </select>
+          </Field>
+          <Field text={tx('man_thickness')}>
+            <select value={sheetThickness} style={input} onChange={(event) => setSheetThickness(Number(event.currentTarget.value))}>
+              {sheetMaterial.thicknesses.map((value) => <option key={value} value={value}>{value} mm</option>)}
+            </select>
+          </Field>
+          <Field text={tx('nest_sheet_size')}>
+            <select value={sizeId} style={input} onChange={(event) => setSizeId(event.currentTarget.value)}>
+              {SHEET_SIZES.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+              <option value="custom">{tx('nest_custom')}</option>
+            </select>
+          </Field>
+          {sizeId === 'custom' && (
+            <>
+              <Field text={tx('man_sheet_width')}>{numberInput(customSize.width, (value) => setCustomSize({ ...customSize, width: value }), 10)}</Field>
+              <Field text={tx('man_sheet_depth')}>{numberInput(customSize.depth, (value) => setCustomSize({ ...customSize, depth: value }), 10)}</Field>
+            </>
+          )}
+        </Row>
+        <Row>
+          <span data-cam-nest-summary style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
+            {tx('cam_nest_summary')
+              .replace('{{sheets}}', String(nestPlan.sheets.length))
+              .replace('{{parts}}', String(nestPlan.placements.length))
+              .replace('{{utilisation}}', (nestPlan.utilisation * 100).toFixed(1))}
+          </span>
+          <button
+            data-cam-nest-gcode
+            style={button}
+            disabled={!nestPlan.placements.length}
+            onClick={() => {
+              const nesting = nestContourJob(nestPlan.placements, sheet, { toolId, materialId: sheetMaterialId, post, stepdown })
+              const gcode = toGcode(nesting, post, 'nesting')
+              exportFile({ data: gcode.text, encoding: 'utf8', suggestedName: 'nesting.nc', title: tx('cam_nest_gcode') }, 'file', { name: 'nesting.nc' })
+              onToast(tx('cam_nest_done'))
+            }}
+          >{tx('cam_nest_gcode')}</button>
+        </Row>
+      </div>
     </div>
   )
 }
@@ -563,9 +718,12 @@ function FurnitureTab({ tx, exportFile, addGeometry, machine, setMachine, onToas
   const preset = furniturePresetById(presetId)
   const size = { width, height, thickness }
   const part = { ...size, material }
-  const ops = useMemo(() => allFeatureOps(features, part), [features, size, material])
+  const ops = useMemo(() => allFeatureOps(features, part), [features, width, height, thickness, material])
   const setups = useMemo(() => opsBySetup(ops), [ops])
   const materialEntry = sheetMaterialById(material)
+  // A program is built for one machine setup; changing the post or the tool
+  // change mode must not leave the previous G-code exportable.
+  useEffect(() => { setProgram(null) }, [machine])
   const update = (patch: Partial<FurnitureJob>) => { setFurnitureJob({ ...furnitureJob, ...patch }); setProgram(null) }
 
   const loadPreset = (id: string) => {
@@ -779,6 +937,33 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
 
   const build = () => buildFurnitureProject(kind, options)
   const current = project ?? build()
+  // Wood colouring applies to the whole piece at once or per wooden part.
+  const woodParts = current.parts.filter((part) => isWoodMaterial(part.material))
+  const woodMode = woodColorMode(options)
+  const woodColorValue = normalizeWoodColor(options.woodColor) ?? DEFAULT_WOOD_COLOR
+  const updateWoodOptions = (patch: Partial<ProjectOptions>) => {
+    setOptions((previous) => ({ ...previous, ...patch }))
+    setSheetSimPlan(null)
+    setSheetSimPlaying(false)
+    setLastRun(null)
+    if (project) setProject({ ...project, options: { ...project.options, ...patch } })
+  }
+  const selectWoodMode = (mode: WoodColorMode) => {
+    const patch: Partial<ProjectOptions> = { woodColorMode: mode }
+    if (mode === 'single' && !normalizeWoodColor(options.woodColor)) patch.woodColor = DEFAULT_WOOD_COLOR
+    updateWoodOptions(patch)
+  }
+  const setAllWoodColor = (color: string) => {
+    const next = normalizeWoodColor(color)
+    if (next) updateWoodOptions({ woodColorMode: 'single', woodColor: next })
+  }
+  const setPartWoodColor = (code: string, color: string) => {
+    const next = normalizeWoodColor(color)
+    if (!next) return
+    const base = project?.options.partColors ?? options.partColors ?? {}
+    updateWoodOptions({ woodColorMode: 'perPart', partColors: { ...base, [code]: next } })
+  }
+  const resetAllWoodColors = () => updateWoodOptions({ woodColorMode: 'material', partColors: {} })
   // The catalogue card and the hardware list read one bill, so a model and its
   // created furniture never show a different set of fittings. A composition is
   // counted unit by unit, so every section's feet, hangers and sliding gear
@@ -950,9 +1135,12 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
     setProject(next)
     for (const id of assembled.current) removeGeometry(id)
     assembled.current = []
-    for (const entry of splitProjectGeometry(next)) {
-      addGeometry(entry.name, entry.geometry, 'body', { name: entry.part.code }, { color: entry.part.role === 'back' || entry.part.role === 'upperBack' ? '#c9a06a' : '#c99a5b', material: 'wood' })
-    }
+          for (const entry of splitProjectGeometry(next)) {
+        const chosen = partWoodColor(next.options, entry.part)
+        const fallback = bodyColor(entry.part.role, entry.part.material)
+        const color = chosen ?? (entry.part.role === 'back' || entry.part.role === 'upperBack' ? '#c9a06a' : fallback)
+        addGeometry(entry.name, entry.geometry, 'body', { name: entry.part.code }, { color, material: isWoodMaterial(entry.part.material) ? 'wood' : entry.part.material })
+      }
     onToast(tx('project_split_done'))
   }
 
@@ -1007,7 +1195,19 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
       buildSheetSim()
       onToast(tx('sheetsim_need'))
     }
-    const run = combinedProjectGcode(next, machine)
+    const projectName = tx(next.nameKey.replace('ui.', ''))
+    const partName = (part: typeof next.parts[number]) => tx(part.nameKey.replace('ui.', ''))
+    const run = combinedProjectGcode(next, machine, {
+      projectName,
+      partName,
+      parts: tx('nest_parts'),
+      programs: tx('furn_programs'),
+      part: tx('label_part'),
+      size: tx('label_size'),
+      material: tx('man_material'),
+      banding: tx('nest_banding'),
+      nextBlank: tx('gcode_next_blank'),
+    })
     setLastRun(run)
     exportFile({ data: run.text, encoding: 'utf8', suggestedName: 'furniture-run.nc', title: tx('project_gcode') }, 'file', { name: 'furniture-run.nc' })
     onToast(tx('project_gcode_done'))
@@ -1079,7 +1279,7 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
     setLibrary(updated)
     setLibraryId(updated[0]?.id ?? '')
     setSaveName(updated[0]?.name ?? '')
-    onToast(tx('library_saved'))
+    onToast(tx('mfg_library_saved'))
   }
 
   const openSaved = (entry: FurnitureLibraryEntry) => {
@@ -1416,6 +1616,80 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
         </Field>
         <span style={{ fontSize: 11.5, opacity: 0.7, maxWidth: 420 }}>{tx('catalog_materials_note')}</span>
       </Row>
+      <div style={card} data-wood-colors>
+        <p style={{ fontSize: 12.5, fontWeight: 600, margin: '0 0 4px' }}>{tx('wood_colors_title')}</p>
+        <Note text={tx('wood_colors_note')} />
+        <Row>
+          <Field text={tx('wood_color_mode')}>
+            <select data-wood-color-mode value={woodMode} style={input} onChange={(event) => selectWoodMode(event.currentTarget.value as WoodColorMode)}>
+              <option value="material">{tx('wood_color_mode_material')}</option>
+              <option value="single">{tx('wood_color_mode_single')}</option>
+              <option value="perPart">{tx('wood_color_mode_perpart')}</option>
+            </select>
+          </Field>
+          {woodMode === 'single' && (
+            <>
+              <Field text={tx('wood_color_all')}>
+                <input
+                  data-wood-color-all
+                  type="color"
+                  aria-label={tx('wood_color_all')}
+                  value={woodColorValue}
+                  style={{ ...input, width: 56, padding: 2 }}
+                  onChange={(event) => setAllWoodColor(event.currentTarget.value)}
+                />
+              </Field>
+              {WOOD_COLOR_PRESETS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  data-wood-swatch={color}
+                  title={color}
+                  aria-label={color}
+                  onClick={() => setAllWoodColor(color)}
+                  style={{
+                    width: 24, height: 24, borderRadius: 5, cursor: 'pointer', background: color,
+                    border: woodColorValue.toLowerCase() === color ? '2px solid var(--accent)' : '1px solid var(--border)',
+                  }}
+                />
+              ))}
+            </>
+          )}
+          <button data-wood-color-reset style={button} onClick={resetAllWoodColors}>{tx('wood_color_reset')}</button>
+        </Row>
+        {woodMode === 'perPart' && (
+          <div data-wood-parts style={{ marginTop: 6 }}>
+            <p style={{ fontSize: 11.5, margin: '0 0 4px', color: 'var(--text-dim)' }}>{tx('wood_color_parts')} · {woodParts.length}</p>
+            {woodParts.map((part) => {
+              const partColorValue = normalizeWoodColor(project?.options.partColors?.[part.code] ?? options.partColors?.[part.code]) ?? woodColorValue
+              return (
+                <div key={part.code} data-wood-part-row={part.code} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 0', fontSize: 12, flexWrap: 'wrap' }}>
+                  <span style={{ minWidth: 170 }}>{part.code} · {partName(part.nameKey)}</span>
+                  <input
+                    data-wood-part-color={part.code}
+                    type="color"
+                    aria-label={`${part.code} ${tx('wood_color_all')}`}
+                    value={partColorValue}
+                    style={{ width: 44, height: 24, padding: 1, border: '1px solid var(--border)', borderRadius: 4, background: 'transparent' }}
+                    onChange={(event) => setPartWoodColor(part.code, event.currentTarget.value)}
+                  />
+                  {WOOD_COLOR_PRESETS.slice(0, 4).map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      data-wood-part-swatch={`${part.code}:${color}`}
+                      title={color}
+                      aria-label={color}
+                      onClick={() => setPartWoodColor(part.code, color)}
+                      style={{ width: 18, height: 18, borderRadius: 4, cursor: 'pointer', background: color, border: partColorValue === color ? '2px solid var(--accent)' : '1px solid var(--border)' }}
+                    />
+                  ))}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
       <Row>
         <Field text={tx('project_shelves')}>{numberInput(options.shelfCount, (value) => update({ shelfCount: Math.round(value) }), 1)}</Field>
         <Field text={tx('project_shelf_support')}>
@@ -2202,7 +2476,7 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
               </span>,
             ])}
           />
-        ) : <p style={{ fontSize: 11.5, margin: 0, color: 'var(--text-dim)' }}>{tx('library_empty')}</p>}
+        ) : <p style={{ fontSize: 11.5, margin: 0, color: 'var(--text-dim)' }}>{tx('mfg_library_empty')}</p>}
       </div>
       <p data-project-summary style={{ fontSize: 11.5, color: 'var(--text-dim)', margin: '4px 0 8px' }}>
         {tx('project_summary')
@@ -2452,7 +2726,7 @@ function ProjectTab({ tx, addGeometry, removeGeometry, onToast, exportFile, mach
       {!project && <Note text={tx('project_edit_note')} />}
       {lastRun && (
         <p style={{ fontSize: 11.5, margin: '6px 0 0', color: 'var(--text-dim)' }}>
-          {projectProgramsSummary(lastRun.programs)} · {lastRun.minutes} min
+          {projectProgramsSummary(lastRun.programs, { programs: tx('furn_programs'), setups: tx('furn_setups'), toolChanges: tx('furn_changes') })} · {lastRun.minutes} min
         </p>
       )}
       <Note text={tx('project_gcode_note')} />
@@ -2634,6 +2908,17 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId, 
   const [hatchSpacing, setHatchSpacing] = useState(0.9)
   const [powerScale, setPowerScale] = useState<255 | 1000>(1000)
   const [post, setPost] = useState<LaserPost>('grbl')
+  const [sizeId, setSizeId] = useState(SHEET_SIZES[0].id)
+  const [customSize, setCustomSize] = useState({ width: 1000, depth: 2000 })
+  const sheet = useMemo(
+    () => sizeId === 'custom'
+      ? customSheet(customSize.width, customSize.depth, materialId, thickness)
+      : sheetStock(SHEET_SIZES.find((entry) => entry.id === sizeId) ?? SHEET_SIZES[0], materialId, thickness),
+    [sizeId, customSize, materialId, thickness],
+  )
+  const [gcodeText, setGcodeText] = useState('')
+  const [gcodeError, setGcodeError] = useState('')
+  const [gcodeInfo, setGcodeInfo] = useState<{ lines: number; motions: number; minutes: number } | null>(null)
   const [job, setJob] = useState<ReturnType<typeof planLaser> | null>(null)
   // Rebuild the preview from the job when the theme switches to day mode.
   const preview = useMemo(() => (job ? laserPreviewSvg(job, light) : ''), [job, light])
@@ -2653,6 +2938,23 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId, 
   const [pictureRuns, setPictureRuns] = useState(0)
   const [pictureError, setPictureError] = useState('')
   const [pictureOpen, setPictureOpen] = useState(true)
+
+  // The material is shared with the nesting tab, so a change there must keep
+  // the laser thickness valid and refresh the preset instead of leaving a
+  // thickness the new material does not have.
+  useEffect(() => {
+    const nextThickness = material.thicknesses.includes(thickness)
+      ? thickness
+      : material.thicknesses[Math.min(3, material.thicknesses.length - 1)] ?? material.thicknesses[0]
+    if (nextThickness !== thickness) setThickness(nextThickness)
+    setKerf(material.kerf)
+    const nextPreset = laserPresetFor(materialId, nextThickness, mode === 'engrave' ? 'engrave' : 'cut')
+    setPower(nextPreset.powerPct)
+    setSpeed(nextPreset.speed)
+    setPasses(nextPreset.passes)
+    setFocus(nextPreset.focus)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [materialId])
 
   const parts = useMemo(() => meshes.map((mesh) => {
     const { width, depth } = footprint(mmGeometry(mesh.geometry, unitOf(mesh)))
@@ -2709,9 +3011,24 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId, 
     setLaserPlan(null)
   }
 
+  /** Add an existing laser program to the job, or replace the planned one. */
+  const addGcode = (replace: boolean) => {
+    const parsed = parseLaserGcode(gcodeText, { material: materialId, thickness, post, powerScale, kerf })
+    if (!parsed) {
+      setGcodeError(tx('laser_gcode_empty'))
+      return
+    }
+    const next = replace || !job ? parsed.job : addLaserOps(job, parsed.job.ops)
+    setJob(next)
+    setLaserPlan(next)
+    setGcodeInfo({ lines: parsed.lines, motions: parsed.motions, minutes: parsed.job.stats.minutes })
+    setGcodeError('')
+    onToast(tx('laser_gcode_added'))
+  }
+
   const run = () => {
     const layout = nestPro(parts, {
-      ...defaultNestConfig(sheetStock(SHEET_SIZES[0], materialId, thickness)),
+      ...defaultNestConfig(sheet),
       kerf, gap: 8, respectGrain: false,
     })
     const furniturePart = {
@@ -2789,6 +3106,22 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId, 
         </Field>
       </Row>
       <Row>
+        <Field text={tx('nest_sheet_size')}>
+          <select value={sizeId} style={input} onChange={(event) => setSizeId(event.target.value)}>
+            {SHEET_SIZES.map((entry) => <option key={entry.id} value={entry.id}>{tx(entry.labelKey.replace('ui.', ''))}</option>)}
+            <option value="custom">{tx('nest_custom')}</option>
+          </select>
+        </Field>
+        {sizeId === 'custom' ? (
+          <>
+            <Field text={tx('man_sheet_width')}>{numberInput(customSize.width, (value) => setCustomSize({ ...customSize, width: value }), 10)}</Field>
+            <Field text={tx('man_sheet_depth')}>{numberInput(customSize.depth, (value) => setCustomSize({ ...customSize, depth: value }), 10)}</Field>
+          </>
+        ) : (
+          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{sheet.width} × {sheet.depth} mm</span>
+        )}
+      </Row>
+      <Row>
         <Field text={tx('laser_power')}>{numberInput(power, setPower, 1)}</Field>
         <Field text={tx('laser_speed')}>{numberInput(speed, setSpeed, 10)}</Field>
         <Field text={tx('laser_passes')}>{numberInput(passes, setPasses, 1)}</Field>
@@ -2819,6 +3152,51 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId, 
           }}>{tx('man_export_gcode')}{simulationChecked ? '' : ' 🔒'}</button>
         )}
       </Row>
+      <details
+        data-laser-gcode-section
+        open
+        style={{ ...card, padding: '8px 10px' }}
+      >
+        <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>{tx('laser_gcode')}</summary>
+        <p style={{ fontSize: 11.5, lineHeight: 1.5, color: 'var(--text-dim)', margin: '6px 0 8px' }}>{tx('laser_gcode_note')}</p>
+        <Row>
+          <Field text={tx('laser_gcode_file')}>
+            <input
+              data-laser-gcode-file
+              type="file"
+              accept=".nc,.gcode,.tap,.ngc,.txt"
+              style={{ fontSize: 11 }}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                if (file) {
+                  void file.text().then((value) => {
+                    setGcodeText(value)
+                    setGcodeInfo(null)
+                    setGcodeError('')
+                  })
+                }
+                event.currentTarget.value = ''
+              }}
+            />
+          </Field>
+          <button data-laser-gcode-add style={button} onClick={() => addGcode(false)}>{tx('laser_gcode_parse')}</button>
+          <button data-laser-gcode-replace style={button} onClick={() => addGcode(true)}>{tx('laser_gcode_replace')}</button>
+        </Row>
+        <textarea
+          data-laser-gcode
+          value={gcodeText}
+          onChange={(event) => { setGcodeText(event.currentTarget.value); setGcodeError('') }}
+          rows={7}
+          spellCheck={false}
+          placeholder={'G21\nG90\nM4 S1000\nG0 X0 Y0\nG1 X10 Y0 F800'}
+          style={{ ...input, width: '100%', boxSizing: 'border-box', fontFamily: 'Consolas, monospace', fontSize: 11.5, resize: 'vertical' }}
+        />
+        <p style={{ fontSize: 11.5, color: 'var(--text-dim)', margin: '6px 0 0' }}>
+          {tx('laser_gcode_hint')}
+          {gcodeInfo ? ` · ${tx('laser_gcode_stats').replace('{{lines}}', String(gcodeInfo.lines)).replace('{{motions}}', String(gcodeInfo.motions)).replace('{{minutes}}', String(gcodeInfo.minutes))}` : ''}
+        </p>
+        {gcodeError && <p style={{ fontSize: 12, color: 'var(--danger)', margin: '4px 0 0' }}>{gcodeError}</p>}
+      </details>
       <details
         data-laser-image-section
         style={{ ...card, padding: '8px 10px' }}
@@ -2911,7 +3289,7 @@ function LaserTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId, 
   )
 }
 
-function SimulationTab({ tx, meshes, machine, furnitureJob, laserPlan, simulationCheckedFor, setSimulationChecked, simulationSource: source, setSimulationSource: setSource, simulationProcess, setSimulationProcess, light }: TabProps) {
+function SimulationTab({ tx, meshes, machine, furnitureJob, laserPlan, cncPlan, simulationCheckedFor, setSimulationChecked, simulationSource: source, setSimulationSource: setSource, simulationProcess, setSimulationProcess, light }: TabProps) {
   const simulationChecked = simulationCheckedFor === source
   const [stepIndex, setStepIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -2948,7 +3326,17 @@ function SimulationTab({ tx, meshes, machine, furnitureJob, laserPlan, simulatio
   }, [meshes])
 
   const laserTimeline = useMemo(() => simulateLaser(laserPlan ?? demoLaser), [laserPlan, demoLaser])
-  const fullTimeline = source === 'furniture' ? furnitureTimeline : laserTimeline
+  // A CNC program can come from the CAM planner or from an imported file.
+  const demoCam = useMemo(() => planCam(
+    meshes.map((mesh) => ({ name: mesh.name, geometry: mmGeometry(mesh.geometry, unitOf(mesh)) })),
+    {
+      toolId: CAM_TOOLS[1].id, materialId: 'wood', post: 'grbl',
+      stock: { width: 200, depth: 200, top: 0, bottom: -18 },
+      stepdown: 2, stepover: 0.45, ops: { face: false, contour: true, drill: false },
+    },
+  ), [meshes])
+  const camTimeline = useMemo(() => simulateCam(cncPlan ?? demoCam), [cncPlan, demoCam])
+  const fullTimeline = source === 'furniture' ? furnitureTimeline : source === 'laser' ? laserTimeline : camTimeline
   const timeline = useMemo(() => filterTimeline(fullTimeline, simulationProcess), [fullTimeline, simulationProcess])
   const total = timeline.steps.length
 
@@ -2964,10 +3352,13 @@ function SimulationTab({ tx, meshes, machine, furnitureJob, laserPlan, simulatio
   const current = timeline.steps[Math.min(stepIndex, Math.max(0, total - 1))]
   const setupLabel = (setup: string) => setup === 'laser'
     ? tx('man_tab_laser')
-    : tx((SETUP_NOTES.find((note) => note.setup === setup)?.labelKey ?? 'furn_setup_top').replace('ui.', ''))
+    : setup === 'cam'
+      ? tx('man_tab_cam')
+      : tx((SETUP_NOTES.find((note) => note.setup === setup)?.labelKey ?? 'furn_setup_top').replace('ui.', ''))
   const toolLabel = (id: string) => {
     if (id === 'none') return '—'
     if (id === 'laser') return tx('toolkind_laser')
+    if (id === 'cam') return tx('sim_tool_cam')
     const tool = toolById(id)
     return `T${tool.number} ${toolKindLabel(tool.kind, tool.diameter, tx)}`
   }
@@ -2979,9 +3370,10 @@ function SimulationTab({ tx, meshes, machine, furnitureJob, laserPlan, simulatio
       <Note text={tx('sim_note')} />
       <Row>
         <Field text={tx('sim_source')}>
-          <select value={source} style={input} onChange={(event) => setSource(event.currentTarget.value as 'furniture' | 'laser')}>
+          <select value={source} style={input} onChange={(event) => setSource(event.currentTarget.value as 'furniture' | 'laser' | 'cam')}>
             <option value="furniture">{tx('sim_source_furniture')}</option>
             <option value="laser">{tx('sim_source_laser')}</option>
+            <option value="cam">{tx('sim_source_cam')}</option>
           </select>
         </Field>
         <Field text={tx('sim_process')}>
@@ -3201,6 +3593,19 @@ function SettingsTab({ tx, onToast, machine, setMachine, materialId }: TabProps)
         </label>
       </Row>
       <p style={{ fontSize: 11.5, color: 'var(--text-dim)', margin: '4px 0 0' }}>{tx('settings_require_sim_note')}</p>
+      <Row>
+        <button
+          data-settings-reset
+          style={button}
+          onClick={() => { setMachine(DEFAULT_MACHINE); onToast(tx('settings_reset_done')) }}
+        >{tx('settings_reset')}</button>
+        <button
+          data-tools-clear
+          style={button}
+          disabled={!tools.some((tool) => isCustomTool(tool.id))}
+          onClick={() => { clearCustomTools(); setTools(allTools()); onToast(tx('settings_tools_cleared')) }}
+        >{tx('settings_tools_clear')}</button>
+      </Row>
 
       <div style={card} data-tool-library>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
@@ -3487,6 +3892,20 @@ function NestingTab({ meshes, tx, exportFile, onToast, materialId, setMaterialId
         </div>
       )}
       <Row>
+        <button data-nest-gcode style={button} onClick={() => {
+          const shapes = plan.placements.map((placement) => ({
+            outer: [
+              [placement.x, placement.y],
+              [placement.x + placement.width, placement.y],
+              [placement.x + placement.width, placement.y + placement.depth],
+              [placement.x, placement.y + placement.depth],
+            ] as Array<[number, number]>,
+          }))
+          const job = planLaser(shapes, { material: materialId, thickness, mode: 'cut', kerf: config.kerf })
+          const gcode = laserGcode(job, 'nesting', 'grbl')
+          exportFile({ data: gcode.text, encoding: 'utf8', suggestedName: 'nesting.nc', title: tx('nest_gcode') }, 'file', { name: 'nesting.nc' })
+          onToast(tx('nest_gcode_done'))
+        }}>{tx('nest_gcode')}</button>
         <button style={button} onClick={() => {
           exportFile({ data: nestProDxf(plan, config), encoding: 'utf8', suggestedName: 'nesting.dxf', title: 'DXF' }, 'file', { name: 'nesting.dxf' })
           onToast(tx('man_done'))
@@ -3593,7 +4012,10 @@ function MatesTab({ meshes, tx, onPose, onToast }: TabProps) {
         <Field text={tx('man_mate_value')}>{numberInput(value, setValue, 1)}</Field>
         <button
           style={button}
-          onClick={() => setMates([...mates, { id: `mate-${mates.length + 1}`, kind, a, b, axis, value }])}
+          onClick={() => {
+            if (!a || !b || a === b) { onToast(tx('man_mate_same_body')); return }
+            setMates([...mates, { id: `mate-${mates.length + 1}`, kind, a, b, axis, value }])
+          }}
         >{tx('man_add_mate')}</button>
       </Row>
       {mates.length > 0 && (
@@ -3656,6 +4078,7 @@ function MatesTab({ meshes, tx, onPose, onToast }: TabProps) {
 function BomTab({ meshes, tx, exportFile, onToast }: TabProps) {
   const [quantities, setQuantities] = useState<Record<string, number>>({})
   const [materials, setMaterials] = useState<Record<string, string>>({})
+  const [equationsText, setEquationsText] = useState('')
   const items: AssemblyItem[] = useMemo(() => meshes.map((mesh) => {
     const geometry = mmGeometry(mesh.geometry, unitOf(mesh))
     const material = materials[mesh.id] ?? 'steel'
@@ -3667,21 +4090,56 @@ function BomTab({ meshes, tx, exportFile, onToast }: TabProps) {
   }), [meshes, quantities, materials])
   const lines: BomLine[] = useMemo(() => rollupBom(items), [items])
   const totals = bomTotals(lines)
+  const parsedEquations = useMemo(() => parseBomEquations(equationsText), [equationsText])
+  const baseRows = useMemo(() => lines.map((line) => ({ Qty: line.quantity, Mass: line.massKg, Total: line.totalMass })), [lines])
+  const computed = useMemo(() => applyBomEquations(parsedEquations.equations, baseRows), [parsedEquations.equations, baseRows])
+  const equationErrors = [...parsedEquations.errors, ...computed.errors]
+  const formatValue = (value: number | null | undefined) => (value === null || value === undefined ? '—' : String(Math.round(value * 1000) / 1000))
 
   if (!meshes.length) return <Note text={tx('man_need_body')} />
 
+  const extraColumns = computed.columns
+  const csvHeader = [
+    tx('nest_col_pos'), tx('man_name'), tx('man_material'), tx('man_qty'),
+    `${tx('man_mass')} kg`, `${tx('man_bom_total')} kg`,
+    ...extraColumns,
+  ].join(';')
+  const quote = (value: string) => `"${value.replace(/"/g, '""')}"`
   const csv = [
-    ['Pos', 'Name', 'Material', 'Qty', 'Mass kg', 'Total kg'].join(';'),
-    ...lines.map((line) => [line.position, line.name, line.material, line.quantity, line.massKg, line.totalMass].join(';')),
+    csvHeader,
+    ...lines.map((line, rowIndex) => [
+      line.position, quote(line.name), quote(line.material), line.quantity, line.massKg, line.totalMass,
+      ...extraColumns.map((column) => formatValue(computed.rows[rowIndex]?.[column])),
+    ].join(';')),
   ].join('\n')
 
   return (
     <div>
       <Note text={tx('man_bom_note')} />
+      <div style={{ ...card, display: 'grid', gap: 6, marginBottom: 10 }}>
+        <strong data-bom-equations-title style={{ fontSize: 12 }}>{tx('man_bom_equations')}</strong>
+        <Note text={tx('man_bom_equations_hint')} />
+        <textarea
+          data-bom-equations
+          value={equationsText}
+          onChange={(event) => setEquationsText(event.currentTarget.value)}
+          placeholder="Double = Qty * 2"
+          spellCheck={false}
+          style={{ width: '100%', minHeight: 58, resize: 'vertical', fontFamily: 'monospace', fontSize: 12, background: 'var(--panel-raised)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 5, padding: 6, boxSizing: 'border-box' }}
+        />
+        {equationErrors.length > 0 && (
+          <span data-bom-equation-error style={{ fontSize: 11.5, color: '#f87171' }}>{tx('man_bom_equations_error')}: {equationErrors.join('; ')}</span>
+        )}
+        {extraColumns.length > 0 && (
+          <span data-bom-computed style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
+            {extraColumns.map((column) => `${column}: ${computed.rows.map((row) => formatValue(row[column])).join(', ')}`).join(' · ')}
+          </span>
+        )}
+      </div>
       <div style={card}>
         <Table
-          head={[tx('man_name'), tx('man_material'), tx('man_qty'), tx('man_mass')]}
-          rows={meshes.map((mesh) => [
+          head={[tx('man_name'), tx('man_material'), tx('man_qty'), tx('man_mass'), ...extraColumns]}
+          rows={meshes.map((mesh, rowIndex) => [
             mesh.name,
             <select
               key={mesh.id}
@@ -3700,6 +4158,7 @@ function BomTab({ meshes, tx, exportFile, onToast }: TabProps) {
               onChange={(event) => setQuantities({ ...quantities, [mesh.id]: Math.max(1, Number(event.target.value)) })}
             />,
             `${massKg(mmGeometry(mesh.geometry, unitOf(mesh)), materials[mesh.id] ?? 'steel').toFixed(3)} kg`,
+            ...extraColumns.map((column) => formatValue(computed.rows[rowIndex]?.[column])),
           ])}
         />
       </div>
@@ -4042,7 +4501,7 @@ function MacroTab({ tx, recorder, exportFile, onToast }: TabProps) {
         >{tx('man_export_script')}</button>
         {text.trim().length > 0 && (
           <span style={{ fontSize: 11.5, color: check.ok ? 'var(--ok)' : 'var(--danger)' }}>
-            {check.ok ? '✓' : `${tx('man_failed')}: ${check.message}`}
+            {check.ok ? '✓' : `${tx('man_failed')}: ${tx(check.message === 'braces' ? 'macro_err_braces' : check.message === 'parentheses' ? 'macro_err_parentheses' : 'macro_err_empty')}`}
           </span>
         )}
       </Row>

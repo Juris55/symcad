@@ -1,4 +1,5 @@
 import QRCode from 'qrcode'
+import i18n from '../../i18n'
 import { allFeatureOps, type FurniturePart } from './furniture'
 import { formatDimension } from './furnitureDimensions'
 import { edgeThicknessFor, type FurnitureProject, type PartEdge, type ProjectPart } from './furnitureProjects'
@@ -136,7 +137,7 @@ export function labelHtml(part: ProjectPart, name: string, texts: LabelTexts, qr
       ${options.showEdges ? `<div class="diagram">${edgeDiagram(part, texts)}</div>` : ''}
       ${options.showQr ? `<div class="qr">${qr}</div>` : ''}
     </div>
-    <footer><span>SymCad 0.13.73</span><span>${escapeHtml(texts.qrHint)}</span></footer>
+    <footer><span>SymCad 0.13.75</span><span>${escapeHtml(texts.qrHint)}</span></footer>
   </article>`
 }
 
@@ -174,7 +175,7 @@ export async function labelSheetHtml(project: FurnitureProject, names: Record<st
     for (let copy = 0; copy < Math.max(1, part.quantity); copy += 1) labels.push(label)
   }
   return `<!doctype html>
-<html lang="en">
+<html lang="${i18n.language || 'en'}">
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(texts.projectTitle)} — ${escapeHtml(texts.part)}</title>
@@ -206,7 +207,7 @@ export async function labelPreviewHtml(part: ProjectPart, name: string, texts: L
 export async function labelPrintHtml(part: ProjectPart, name: string, texts: LabelTexts, options: LabelOptions = DEFAULT_LABEL_OPTIONS): Promise<string> {
   const qr = options.showQr ? await qrSvg(partQrPayload(part, name, texts), 220) : ''
   return `<!doctype html>
-<html lang="en">
+<html lang="${i18n.language || 'en'}">
 <head>
 <meta charset="utf-8">
 <title>${escapeHtml(part.code)} — ${escapeHtml(name)}</title>

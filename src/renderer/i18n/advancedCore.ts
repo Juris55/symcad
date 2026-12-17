@@ -80,7 +80,7 @@ const de: AdvancedDict = {
   adv_export_iges_note: 'IGES 5.3 Typ 106 geschlossene Pfade — das Drahtmodell, das jeder Leser akzeptiert.',
   adv_export_done: 'Datei exportiert', adv_export_failed: 'Export fehlgeschlagen', adv_import_done: 'Modell importiert',
   adv_draw_title: 'Titel', adv_draw_number: 'Zeichnungsnr.', adv_draw_paper: 'Blatt', adv_draw_scale: 'Maßstab',
-  adv_draw_auto: 'Auto', adv_draw_sections: 'Schnitt A–A', adv_draw_dimensions: 'Maße mit Toleranz',
+  adv_draw_auto: 'Automatisch', adv_draw_sections: 'Schnitt A–A', adv_draw_dimensions: 'Maße mit Toleranz',
   adv_draw_bom: 'Stückliste', adv_draw_welding: 'Schweißhinweis', adv_draw_roughness: 'Rauheit Ra',
   adv_draw_rev: 'Rev.', adv_draw_date: 'Datum', adv_draw_description: 'Beschreibung', adv_draw_by: 'Von',
   adv_draw_tolerance: 'Allgemeintoleranz', adv_draw_export_pdf: 'PDF exportieren', adv_draw_export_dxf: 'DXF exportieren',

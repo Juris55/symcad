@@ -524,8 +524,12 @@ export function snapPoint(
 /* -------------------------------------------------------------------------- */
 
 export function dimensionLabel(dimension: SketchDimension, decimals: number, unitLabel: string): string {
-  if (dimension.kind === 'angle') return `${dimension.value.toFixed(Math.max(0, decimals - 1))}°`
+  if (dimension.kind === 'angle') {
+    const text = `${dimension.value.toFixed(Math.max(0, decimals - 1))}°`
+    return dimension.doubled ? `2× ${text}` : text
+  }
   if (dimension.kind === 'radius') return `R ${dimension.value.toFixed(decimals)} ${unitLabel}`
   if (dimension.kind === 'diameter') return `Ø ${dimension.value.toFixed(decimals)} ${unitLabel}`
+  if (dimension.kind === 'path') return `L ${dimension.value.toFixed(decimals)} ${unitLabel}`
   return `${dimension.value.toFixed(decimals)} ${unitLabel}`
 }

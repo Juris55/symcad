@@ -1,11 +1,13 @@
 import { create } from 'zustand'
 import type * as THREE from 'three'
 import type { FeatureOp } from '../features/geometry/featureTree'
+import type { MeshRecognition } from '../features/mesh/recognize'
+import type { AssemblyInfo } from '../features/assembly/tools'
 
 export type ActiveTool = 'orbit' | 'measure'
-export type MeasureMode = 'distance' | 'angle' | 'radius'
+export type MeasureMode = 'distance' | 'angle' | 'radius' | 'size'
 export type ViewKind = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom' | 'isometric' | 'fit' | 'home' | 'zoomIn' | 'zoomOut'
-export type ViewportMode = 'shaded' | 'wireframe' | 'ghost'
+export type ViewportMode = 'shaded' | 'wireframe' | 'ghost' | 'xray' | 'skeleton'
 export type Coord3 = [number, number, number]
 
 export interface ImportedMesh {
@@ -75,8 +77,19 @@ export interface ImportedMesh {
   /** Appearance: `color` is the rendered colour, `material` a preset id. */
   color?: string
   material?: string
+  /** Assembly tools: subassembly, flexible component and magnetic mate. */
+  assemblyInfo?: AssemblyInfo
   /** Editable hole list; `base` is the solid before any hole was cut. */
   holeFeature?: { base: THREE.BufferGeometry; holes: import('../features/solid/features').HoleSpec[] }
+  /** Thread feature on round surfaces; `base` is the solid before threading. */
+  threadFeature?: {
+    base: THREE.BufferGeometry
+    surfaces: import('../features/thread/types').ThreadBore[]
+    pitch?: number
+    standard?: string
+  }
+  /** Recognized plate, holes and pockets; edits rebuild geometry from `base`. */
+  recognition?: MeshRecognition
   /** Built-in part label, re-rendered in every interface language. */
   labelKey?: string
   /** Size/detail suffix kept next to the translated label. */
@@ -147,6 +160,21 @@ interface ToolState {
   registerSceneObject: (object: THREE.Object3D) => () => void
   viewportCanvas: HTMLCanvasElement | null
   setViewportCanvas: (canvas: HTMLCanvasElement | null) => void
+  /** Magnetic mate mode: Alt hides the hovered or selected component's face. */
+  mateMode: boolean
+  setMateMode: (on: boolean) => void
+  hoveredMeshId: string | null
+  lastHoveredMeshId: string | null
+  setHoveredMeshId: (id: string | null) => void
+  altHidden: string[]
+  hideAltFace: (id: string) => void
+  showAltFace: (id: string) => void
+  clearAltHidden: () => void
+  /** Break view: an opaque band hides the middle of the model. */
+  breakViewEnabled: boolean
+  breakViewAxis: 'x' | 'y'
+  setBreakViewEnabled: (enabled: boolean) => void
+  setBreakViewAxis: (axis: 'x' | 'y') => void
 }
 
 export const useToolStore = create<ToolState>((set) => ({
@@ -172,6 +200,9 @@ export const useToolStore = create<ToolState>((set) => ({
       if (next.length === 3) return { measurePoints: next, measureRadius: radiusThroughPoints(next[0], next[1], next[2]) }
       return { measurePoints: next, measureRadius: null }
     }
+    // Size mode reads the bounding box of the selected body or the whole
+    // assembly; a point pick has nothing to add.
+    if (state.measureMode === 'size') return {}
     if (next.length > 2) return { measurePoints: [point], measureDistance: null }
     if (next.length === 2) {
       const [a, b] = next
@@ -203,6 +234,19 @@ export const useToolStore = create<ToolState>((set) => ({
   },
   viewportCanvas: null,
   setViewportCanvas: (viewportCanvas) => set({ viewportCanvas }),
+  mateMode: false,
+  setMateMode: (mateMode) => set(mateMode ? { mateMode } : { mateMode, hoveredMeshId: null, altHidden: [] }),
+  hoveredMeshId: null,
+  lastHoveredMeshId: null,
+  setHoveredMeshId: (hoveredMeshId) => set(hoveredMeshId ? { hoveredMeshId, lastHoveredMeshId: hoveredMeshId } : { hoveredMeshId }),
+  altHidden: [],
+  hideAltFace: (id) => set((state) => ({ altHidden: state.altHidden.includes(id) ? state.altHidden : [...state.altHidden, id] })),
+  showAltFace: (id) => set((state) => ({ altHidden: state.altHidden.filter((entry) => entry !== id) })),
+  clearAltHidden: () => set({ altHidden: [] }),
+  breakViewEnabled: false,
+  breakViewAxis: 'x',
+  setBreakViewEnabled: (breakViewEnabled) => set({ breakViewEnabled }),
+  setBreakViewAxis: (breakViewAxis) => set({ breakViewAxis }),
 }))
 
 interface MeshState {
@@ -243,8 +287,13 @@ export const useMeshStore = create<MeshState>((set, get) => ({
   })),
   updateMesh: (id, patch) => {
     const structural = 'geometry' in patch
+    // Any geometry change that is not a recognized-feature rebuild invalidates
+    // the saved base: the panel would otherwise undo the edit it was built on.
+    const keepRecognition = !structural || 'recognition' in patch
     set((state) => {
-      const next = state.meshes.map((mesh) => (mesh.id === id ? { ...mesh, ...patch } : mesh))
+      const next = state.meshes.map((mesh) => (mesh.id === id
+        ? { ...mesh, ...patch, ...(keepRecognition ? {} : { recognition: undefined }) }
+        : mesh))
       return structural
         ? { past: [...state.past, state.meshes].slice(-MESH_HISTORY_LIMIT), future: [], meshes: next }
         : { meshes: next }

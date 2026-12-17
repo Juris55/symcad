@@ -8,6 +8,8 @@ import { SKETCH_SOLID_COMMANDS, SKETCH_TOOL_COMMANDS, type SketchSolidOperation,
 import { useSketchStore } from '../../store/useSketchStore'
 import { CommandGlyph } from '../../icons/registry'
 import type { GeneratedPartKind } from '../../features/geometry/standardParts'
+import type { SurfaceOpKind } from '../../features/geometry/surfaceOps'
+import type { SheetToolKind } from '../../features/geometry/sheetTools'
 
 export type { RibbonTab }
 
@@ -25,11 +27,31 @@ export interface RibbonActions {
   exportMesh(kind: 'stl' | 'obj' | 'ply' | 'glb'): void
   deleteSelectedMesh(): void
   splitBody(): void
+  /** Separate an imported STL into the bodies it contains. */
+  splitMeshParts(): void
   /** Drop the selected body onto the floor plane and centre it on X/Z. */
   groundSelectedMesh(): void
   combineMeshes(mode: 'union' | 'cut' | 'intersect'): void
   toggleSection(): void
+  toggleBreakView(): void
   openLibrary(): void
+  /** Solid part colors: one color for all solid trees or a color per solid tree. */
+  openSolidColors(): void
+  /** Solid skeleton view: pick how the inside of a solid part is shown. */
+  openSkeletonView(): void
+  /** Assembly tools dialog: mirror plane, form subassembly or dissolve subassembly. */
+  openAssemblyTools(mode: 'mirror' | 'subassembly' | 'dissolve'): void
+  /** Snap the selected component to the nearest visible component and enter mate mode. */
+  magneticMate(): void
+  /** Toggle the selected component (or its subassembly) between rigid and flexible. */
+  toggleFlexible(): void
+  /** Toggle mate mode, where Alt temporarily hides the hovered or selected face. */
+  toggleAltFaces(): void
+  /** Surface tools dialog: delete, replace or move a face, flatten or trim a surface. */
+  openSurfaceTool(kind: SurfaceOpKind): void
+  /** Sheet metal tools dialog: Vent or Tab and Slot. */
+  openSheetTool(kind: SheetToolKind): void
+  openAssemblyKits(kitId?: string): void
   addToLibrary(): void
   clearAll(): void
   addReference(): void
@@ -37,6 +59,8 @@ export interface RibbonActions {
   openSketch(tool: SketchTool): void
   openSketchSolid(operation: SketchSolidOperation): void
   openSolidFeature(kind: 'fillet' | 'chamfer' | 'shell' | 'hole' | 'draft' | 'thicken'): void
+  /** Emboss or engrave text on the selected body. */
+  openTextOnBody(): void
   /** Thread the round bores that already exist in the selected part. */
   threadExisting(): void
   toggleFlatPattern(): void
@@ -80,6 +104,7 @@ export default function Ribbon({ tab, actions }: { tab: RibbonTab; actions: Ribb
   const iconOrder = useAppStore((state) => state.iconOrder)
   const hiddenCommands = useAppStore((state) => state.hiddenCommands)
   const ribbonShowLabels = useAppStore((state) => state.ribbonShowLabels)
+  const ribbonLabelPosition = useAppStore((state) => state.ribbonLabelPosition)
   const iconLabelMode = useAppStore((state) => state.iconLabelMode)
   const sectionEnabled = useAppStore((state) => state.sectionEnabled)
   const tool = useToolStore((state) => state.tool)
@@ -91,14 +116,17 @@ export default function Ribbon({ tab, actions }: { tab: RibbonTab; actions: Ribb
   const sketchTool = useSketchStore((state) => state.tool)
 
   const showNames = ribbonShowLabels && iconLabelMode !== 'icons'
+  const ribbonClasses = `ribbon su-commandbar${showNames ? ' with-labels' : ''}${showNames && ribbonLabelPosition === 'right' ? ' labels-right' : ''}`
   const labelFor = (entry: RibbonEntry) => t(`app.${entry.key}`, { defaultValue: entry.label })
   const isActive = (entry: RibbonEntry) => {
     // The sketch tools live here only, so show which one is running.
     if (sketchActive && SKETCH_TOOL_COMMANDS[entry.key] === sketchTool) return true
-    if (entry.name === 'measure') return tool === 'measure' && measureMode === 'distance'
-    if (entry.name === 'dimAngle') return tool === 'measure' && measureMode === 'angle'
-    if (entry.name === 'dimRadius' || entry.name === 'dimDiameter') return tool === 'measure' && measureMode === 'radius'
-    if (entry.name === 'section') return sectionEnabled
+    if (entry.key === 'measure' || entry.key === 'measureInspect') return tool === 'measure' && measureMode === 'distance'
+    if (entry.key === 'measureSize' || entry.key === 'measureSizeInspect') return tool === 'measure' && measureMode === 'size'
+    if (entry.key === 'dimAngle' || entry.key === 'measureAngle') return tool === 'measure' && measureMode === 'angle'
+    if (entry.key === 'measureRadius' || entry.key === 'dimRadius' || entry.key === 'dimDiameter') return tool === 'measure' && measureMode === 'radius'
+    if (entry.key === 'section' || entry.key === 'sectionInspect') return sectionEnabled
+    if (entry.key === 'skeletonView') return viewportMode === 'xray' || viewportMode === 'skeleton' || viewportMode === 'wireframe' || viewportMode === 'ghost'
     return false
   }
 
@@ -110,7 +138,7 @@ export default function Ribbon({ tab, actions }: { tab: RibbonTab; actions: Ribb
   }))
 
   return (
-    <section className="ribbon su-commandbar" aria-label={t('app.workspace')}>
+    <section className={ribbonClasses} aria-label={t('app.workspace')}>
       <div className="su-commandbar-flow">
         {groups.filter((group) => group.entries.length > 0).map((group) => (
           <Fragment key={`${tab}-${group.caption}`}>
@@ -137,13 +165,13 @@ export default function Ribbon({ tab, actions }: { tab: RibbonTab; actions: Ribb
             <span className="su-commandbar-group">SymCad AI</span>
             {textToCadEnabled && (
               <button type="button" className={`su-commandbar-button${showNames ? '' : ' icon-only'}`} data-command="textToCad" title={t('app.textToCad')} onClick={() => actions.openAi('text')}>
-                <CommandGlyph name="ai" fallback={Sparkles} role="ai" size={18} />
+                <CommandGlyph name="textToCad" fallback={Sparkles} role="ai" size={18} />
                 {showNames && <span>{t('app.textToCad')}</span>}
               </button>
             )}
             {visionEnabled && (
               <button type="button" className={`su-commandbar-button${showNames ? '' : ' icon-only'}`} data-command="drawingAnalysis" title={t('app.drawingAnalysis')} onClick={() => actions.openAi('vision')}>
-                <CommandGlyph name="ai" fallback={Sparkles} role="ai" size={18} />
+                <CommandGlyph name="drawingAnalysis" fallback={Sparkles} role="ai" size={18} />
                 {showNames && <span>{t('app.drawingAnalysis')}</span>}
               </button>
             )}
@@ -155,10 +183,10 @@ export default function Ribbon({ tab, actions }: { tab: RibbonTab; actions: Ribb
           <CommandGlyph name="cube" fallback={Cuboid} role="view" size={18} />
         </button>
         <button type="button" className={`su-commandbar-button icon-only${viewportMode === 'wireframe' ? ' active' : ''}`} title={t('app.viewportModeWireframe')} aria-label={t('app.viewportModeWireframe')} onClick={() => setViewportMode('wireframe')}>
-          <CommandGlyph name="section" fallback={Box} role="view" size={18} />
+          <CommandGlyph name="viewportWireframe" fallback={Box} role="view" size={18} />
         </button>
         <button type="button" className={`su-commandbar-button icon-only${viewportMode === 'ghost' ? ' active' : ''}`} title={t('app.viewportModeGhost')} aria-label={t('app.viewportModeGhost')} onClick={() => setViewportMode('ghost')}>
-          <CommandGlyph name="visibility" fallback={Eye} role="view" size={18} />
+          <CommandGlyph name="viewportGhost" fallback={Eye} role="view" size={18} />
         </button>
         <button type="button" className={`su-commandbar-button icon-only${gridVisible ? ' active' : ''}`} title={t('app.grid')} aria-label={t('app.grid')} onClick={toggleGrid}>
           <CommandGlyph name="grid" fallback={Grid2X2} role="view" size={18} />
@@ -183,9 +211,9 @@ export default function Ribbon({ tab, actions }: { tab: RibbonTab; actions: Ribb
  * both always offer exactly the same commands.
  */
 export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label: string) {
-  const generated: Record<string, 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus' | 'prism' | 'bolt' | 'nut' | 'threadedRod' | 'threadedCylinder' | 'gear' | 'pulley' | 'sketch' | 'sheetMetalBracket'> = {
+  const generated: Record<string, 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus' | 'prism' | 'bolt' | 'nut' | 'threadedRod' | 'threadedCylinder' | 'gear' | 'pulley' | 'sketch' | 'sheetMetalBracket' | 'universalHandle'> = {
       primitiveBox: 'box', cylinder: 'cylinder', sphere: 'sphere', cone: 'cone', torus: 'torus', prism: 'prism',
-      nut: 'nut', gear: 'gear', pulley: 'pulley',
+      nut: 'nut', gear: 'gear', pulley: 'pulley', universalHandle: 'universalHandle',
     }
     if (generated[entry.key]) {
       actions.openPartBuilder(generated[entry.key])
@@ -235,13 +263,21 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       case 'arrayLinear': actions.patternMeshes('linear'); break
       case 'arrayCircular': actions.patternMeshes('circular'); break
       case 'insertComponent': case 'insertExisting': actions.openLibrary(); break
+      case 'assemblyKits': actions.openAssemblyKits(); break
+      case 'boxWithLid': actions.openAssemblyKits('boxLid'); break
       case 'viewCubeLabel': actions.requestView('isometric'); break
       case 'explodeView': actions.explodeMeshes(); break
       case 'interference': actions.checkInterference(); break
       case 'datumAxis': actions.addDatum('axis'); break
       case 'datumPoint': actions.addDatum('point'); break
       case 'plane': case 'pickPlane': actions.addDatum('plane'); break
-      case 'surfaceSplit': actions.splitBody(); break
+      case 'trimSurface': actions.openSurfaceTool('trim'); break
+      case 'surfaceDeleteFace': actions.openSurfaceTool('deleteFace'); break
+      case 'surfaceReplaceFace': actions.openSurfaceTool('replaceFace'); break
+      case 'surfaceMoveFace': actions.openSurfaceTool('moveFace'); break
+      case 'surfaceFlatten': actions.openSurfaceTool('flatten'); break
+      case 'sheetVent': actions.openSheetTool('vent'); break
+      case 'sheetTabSlot': actions.openSheetTool('tabSlot'); break
       case 'sheetFromSurface': actions.openPartBuilder('sheetMetalBracket'); break
       // "Joint" assembles the selected bodies into one solid.
       case 'joint': actions.combineMeshes('union'); break
@@ -251,6 +287,7 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       case 'meshRepair': actions.repairMesh(); break
       case 'recognise': case 'recogniseInspect': actions.recogniseFeatures(); break
       case 'measure': case 'measureInspect': actions.startMeasure('distance'); break
+      case 'measureSize': actions.startMeasure('size'); break
       case 'measureAngle': actions.startMeasure('angle'); break
       case 'measureRadius': actions.startMeasure('radius'); break
       case 'dimRadius': case 'dimDiameter': actions.startMeasure('radius'); break
@@ -262,6 +299,7 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       case 'chamfer': actions.openSolidFeature('chamfer'); break
       case 'shell': actions.openSolidFeature('shell'); break
       case 'hole': actions.openSolidFeature('hole'); break
+      case 'textOnBody': actions.openTextOnBody(); break
       case 'thread': actions.threadExisting(); break
       case 'draft': actions.openSolidFeature('draft'); break
       case 'thicken': case 'surfaceThicken': actions.openSolidFeature('thicken'); break
@@ -275,6 +313,7 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       case 'exportGlb': actions.exportMesh('glb'); break
       case 'deleteMesh': actions.deleteSelectedMesh(); break
       case 'splitBody': actions.splitBody(); break
+      case 'splitMeshParts': actions.splitMeshParts(); break
       case 'cutMesh': actions.combineMeshes('cut'); break
       case 'mergeMeshes': actions.combineMeshes('union'); break
       case 'intersectMeshes': actions.combineMeshes('intersect'); break
@@ -282,7 +321,17 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       case 'booleanUnion': actions.combineMeshes('union'); break
       case 'booleanIntersect': actions.combineMeshes('intersect'); break
       case 'section': case 'sectionInspect': actions.toggleSection(); break
+      case 'breakView': actions.toggleBreakView(); break
+      case 'sketchPicture': actions.openSketch('select'); break
       case 'library': actions.openLibrary(); break
+      case 'solidColors': actions.openSolidColors(); break
+      case 'skeletonView': actions.openSkeletonView(); break
+      case 'mirrorComponents': actions.openAssemblyTools('mirror'); break
+      case 'formSubassembly': actions.openAssemblyTools('subassembly'); break
+      case 'dissolveSubassembly': actions.openAssemblyTools('dissolve'); break
+      case 'magneticMate': actions.magneticMate(); break
+      case 'flexibleComponent': actions.toggleFlexible(); break
+      case 'altHiddenFaces': actions.toggleAltFaces(); break
       case 'addToLibrary': actions.addToLibrary(); break
       case 'clearAll': actions.clearAll(); break
       case 'reference': actions.addReference(); break

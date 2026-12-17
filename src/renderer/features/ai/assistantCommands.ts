@@ -56,16 +56,17 @@ const num = (text: string, patterns: RegExp[]): number | undefined => {
   return undefined
 }
 
-const SKETCH_WORDS = /(skic|sketch|eskiz|эскиз|skizze|visand|brėžin)/
-const REPAIR_WORDS = /(salab|labot|sakārt|fix|repair|почин|исправ|repar|korrigier|\btais\b|paranda)/
-const PRINT_WORDS = /(druk|print|печат|3d print|atbalst|support|stütz)/
+const SKETCH_WORDS = /(skic|sketch|eskiz|эскиз|ескіз|skizze|visand|brėžin)/
+const REPAIR_WORDS = /(salab|labot|sakārt|fix|repair|почин|исправ|виправ|repar|korrigier|taisyt|taisī|taiso|parand|түзет)/
+const PRINT_WORDS = /(druk|druck|print|spausd|atram|печат|друк|3d|atbalst|support|stütz|басып|тірек)/
+const GEAR_WORDS = /(zobrat|gear|шестерн|zahnrad|krumpliarat|hammasrat|тісті)/
 const PROFILE_WORDS: Array<{ profile: string; pattern: RegExp }> = [
-  { profile: 'circle', pattern: /(apl|circle|окруж|круг|kreis|apskrit|ring)/ },
+  { profile: 'circle', pattern: /(apl|circle|окруж|круг|коло|kreis|apskrit|ring|шеңбер)/ },
   { profile: 'slot', pattern: /(grop|slot|паз|langloch|griovel)/ },
   { profile: 'ellipse', pattern: /(elips|эллипс|ellipse)/ },
   { profile: 'polygon', pattern: /(daudzstūr|polygon|многоуг|hexagon|sešstūr|hulknurk|көпбұрыш)/ },
   { profile: 'square', pattern: /(kvadrāt|square|квадрат)/ },
-  { profile: 'rect', pattern: /(taisnstūr|rectangle|прямоуг|rechteck|stačiakamp|ristkülik|тіктөрт)/ },
+  { profile: 'rect', pattern: /(taisnstūr|rectangle|прямоуг|прямокут|rechteck|stačiakamp|ristkülik|тіктөрт)/ },
 ]
 
 /** Execute one local assistant command. */
@@ -93,13 +94,13 @@ export function runAssistantCommand(text: string, context: AssistantContext): As
   }
 
   const profile = PROFILE_WORDS.find((entry) => entry.pattern.test(lower))
-  if (SKETCH_WORDS.test(lower) || (profile && /\d/.test(lower)) || /(zobrat|gear|шестерн|zahnrad|krumpliarat)/.test(lower)) {
-    const gearRequested = /(zobrat|gear|шестерн|zahnrad|krumpliarat)/.test(lower)
+  if (SKETCH_WORDS.test(lower) || (profile && /\d/.test(lower)) || GEAR_WORDS.test(lower)) {
+    const gearRequested = GEAR_WORDS.test(lower)
     const pair = /(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)/.exec(lower)
     const first = pair ? Number(pair[1].replace(',', '.')) : undefined
     const second = pair ? Number(pair[2].replace(',', '.')) : undefined
-    const diameter = num(lower, [/(?:d|diametr\w*|диаметр\w*|durchmesser|skersmuo|läbimõõt|диаметр)\s*=?\s*(\d+(?:[.,]\d+)?)/, /ø\s*(\d+(?:[.,]\d+)?)/])
-    const height = num(lower, [/(?:h|height|augstum\w*|высот\w*|höhe|aukšt\w*|kõrgus|биіктік)\s*=?\s*(\d+(?:[.,]\d+)?)/]) ?? 10
+    const diameter = num(lower, [/(?:d|diameter|diametr\w*|диаметр\w*|діаметр\w*|durchmesser|skersmuo|läbimõõt)\s*=?\s*(\d+(?:[.,]\d+)?)/, /ø\s*(\d+(?:[.,]\d+)?)/])
+    const height = num(lower, [/(?:h|height|augstum\w*|высот\w*|висот\w*|höhe|aukšt\w*|kõrgus|биіктік)\s*=?\s*(\d+(?:[.,]\d+)?)/]) ?? 10
     const teeth = num(lower, [/(?:z|zob\w*|teeth|зуб\w*|zähne|dant\w*|hamb\w*|тіс)\s*=?\s*(\d+(?:[.,]\d+)?)/])
     const moduleSize = num(lower, [/(?:m|modul\w*|модул\w*|moodul)\s*=?\s*(\d+(?:[.,]\d+)?)/])
 

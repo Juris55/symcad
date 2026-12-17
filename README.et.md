@@ -28,7 +28,7 @@ konfigureeritud AI-päring ja ainult siis, kui kasutad AI-käsku.
 
 ## Olek
 
-Arendusversioon. SymCad sobib päris tööks, kuid on veel alfa:
+SymCad on nüüd beetaversioonis. See sobib päris tööks, kuid on veel beeta:
 
 - Geomeetria on parameetriline ja võrgupõhine. Päris B-Rep-tuum, STEP/IGES-vahetus
   ja PDF-joonised **ei ole veel teostatud**.
@@ -57,14 +57,14 @@ Arendusversioon. SymCad sobib päris tööks, kuid on veel alfa:
   OpenAI-ühilduva endpointi kaudu, mille ise seadistad.
 - **Keeled** — läti, vene, inglise, ukraina, saksa, leedu, eesti ja kasahhi.
 
-## Mis on uus versioonis 0.13.74
+## Mis on uus versioonis 0.13.75
 
-- **Aken ei muutu enam valgeks.** 6 sekundi pärast ilmub väike paneel „SymCad töötab“. 45 sekundi pärast saab akna uuesti laadida ja kavand jääb alles.
-- **Paigaldaja ilma administraatoriõigusteta.** Uus ühe kasutaja NSIS-paigaldaja kirjutab ainult profiili ja näeb seetõttu välja nagu tavaline programm.
-- **Väljasurumise alguskõrgus.** Teine keha võib alata sketsi tasapinnast kõrgemal. Näiteks alus 110 × 40 × 10 mm ja plokk 80 × 40 × 20 mm selle peal annavad ühe 30 mm kõrguse detaili.
-- **Turvalisem esimene käivitus Windowsis.** Skript lisab SymCadi kausta ja `electron.exe` / `SymCad.exe` Microsoft Defendri eranditesse.
+- **Beeta staatus.** Liides, juhend ja dokumentatsioon nimetavad SymCadi nüüd beetaversiooniks.
+- **Kõik kaheksa keelt kontrollitud.** Parandati eesti ja kasahhi sõnastus, AI nimetused ja tehnilised terminid; igal tekstil on tõlge kõigis keeltes.
+- **Nimed on tõlgitud kõikjal.** Detailiredaktor, joonise detailid ja mudelipuu näitavad tõlgitud nimesid, mitte algseid identifikaatoreid; keele vahetamisel uueneb ka lehe keeleatribuut.
+- **Kõik testid rohelised.** 718 testi (714 läbivad, 4 vahele jäetud), sealhulgas lõiketasandi lohistamise kontroll X-, Y- ja Z-teljel.
 
-Täielik nimekiri on failis `docs/release-0.13.74.md`.
+Täielik nimekiri on failis `docs/release-0.13.75.md`.
 
 ## Allalaadimine
 
@@ -116,4 +116,4 @@ komponente. Nende litsentsid on loetletud
 
 ---
 
-**SymCad 0.13.74** · kohalik CAD-keskkond
+**SymCad 0.13.75** · kohalik CAD-keskkond

@@ -28,7 +28,7 @@ configure yourself, and only when you use an AI command.
 
 ## Status
 
-A development build. SymCad is usable for real work, but it is still an alpha:
+SymCad is now in beta. It is usable for real work, but it is still a beta:
 
 - The geometry is parametric and mesh based. A true B-Rep kernel, STEP/IGES
   exchange and PDF drawings are **not implemented yet**.
@@ -56,14 +56,14 @@ A development build. SymCad is usable for real work, but it is still an alpha:
 - **Languages** — Latvian, Russian, English, Ukrainian, German, Lithuanian,
   Estonian and Kazakh.
 
-## What is new in 0.13.74
+## What is new in 0.13.75
 
-- **No more white, frozen window.** After 6 seconds a small "SymCad is working" panel appears. After 45 seconds you can reload the window and keep your design.
-- **An installer without administrator rights.** The new single-user NSIS installer writes only to your profile, so it looks like a normal application to antivirus software.
-- **Start height for extrusions.** A second body can begin above the sketch plane. For example, a 110 × 40 × 10 mm base and an 80 × 40 × 20 mm block on top give one part 30 mm high.
-- **Safer first launch on Windows.** A script adds the SymCad folder and `electron.exe` / `SymCad.exe` to Microsoft Defender exclusions.
+- **Beta status.** The interface, manual and documentation now call SymCad a beta.
+- **All eight languages checked.** Estonian and Kazakh wording, AI names and technical terms were corrected; every key exists in every language.
+- **Localized names everywhere.** Part builder, drawing parts and the feature tree show translated names instead of raw identifiers, and the page language updates when you switch languages.
+- **Full test suite green.** 718 tests (714 pass, 4 skipped), including the X, Y and Z cutting-plane drag checks.
 
-The full list is in `docs/release-0.13.74.md`.
+The full list is in `docs/release-0.13.75.md`.
 
 ## Download
 
@@ -114,4 +114,4 @@ licences are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.74** · local-first CAD for the desktop
+**SymCad 0.13.75** · local-first CAD for the desktop

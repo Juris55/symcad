@@ -71,7 +71,7 @@ it('cuts a blind slanted bore to its own slanted depth', { timeout: 60000 }, () 
 it('applies a slanted bore for every outline', { timeout: 180000 }, () => {
   const sizes: Record<HoleShape, [number, number]> = {
     round: [8, 8], oval: [14, 8], egg: [12, 9], halfRound: [12, 8],
-    square: [10, 10], rect: [14, 8], hex: [12, 10], slot: [16, 6],
+    square: [10, 10], rect: [14, 8], hex: [12, 10], triangle: [13, 10], slot: [16, 6],
   }
   for (const shape of Object.keys(sizes) as HoleShape[]) {
     const [width, height] = sizes[shape]

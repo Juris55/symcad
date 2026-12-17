@@ -54,6 +54,27 @@ const openTab = async (client, key) => {
   await sleep(320)
 }
 
+/** The pre-G-code gate: watch the simulation and mark it checked. */
+const acknowledgeSimulation = async (client, source) => {
+  await openTab(client, 'simulation')
+  await client.evaluate(`(() => {
+    const select = document.querySelector('[role="dialog"] [data-tab-pane="active"] select')
+    if (!select) return false
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+    setter.call(select, ${JSON.stringify(source)})
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  })()`)
+  await sleep(400)
+  const clicked = await client.evaluate(`(() => {
+    const button = document.querySelector('[data-sim-checked]')
+    button?.click()
+    return Boolean(button)
+  })()`)
+  await sleep(300)
+  return clicked
+}
+
 const latest = (extension, prefix = '') => {
   const files = readdirSync(exportDir)
     .filter((name) => name.toLowerCase().endsWith(extension) && name.startsWith(prefix))
@@ -157,6 +178,8 @@ const main = async () => {
     await sleep(1800)
     const cam = await dialogText(client)
     record('CAM: trajektorijas aprēķinātas', /Padeve\s+\d+ mm\/min/.test(cam) && /Griezuma garums\s+\d+ mm/.test(cam), (cam.match(/Padeve\s+\d+ mm\/min/) || [''])[0])
+    record('Simulācija: drošības slēgs pieprasa pārbaudi', await acknowledgeSimulation(client, 'cam'), '')
+    await openTab(client, 'cam')
     await clickText(client, '[role="dialog"] button', 'Eksportēt G-kodu')
     const gcode = await waitExport('.nc')
     record('CAM: G-kods saglabāts', /G1/.test(gcode.contents) && /G21/.test(gcode.contents), gcode.file.split(/[\\/]/).at(-1))
@@ -196,7 +219,7 @@ const main = async () => {
     record('Specifikācija: masa un gabali', bomMass > 0 && /2 gab\./.test(bom), `${bomMass} kg`)
     await clickText(client, '[role="dialog"] button', 'Eksportēt CSV')
     const csv = await waitExport('.csv')
-    record('Specifikācija: CSV saglabāts', csv.contents.split('\n').length >= 3 && csv.contents.includes('Pos;Name'), csv.file.split(/[\\/]/).at(-1))
+    record('Specifikācija: CSV saglabāts', csv.contents.split('\n').length >= 3 && csv.contents.split('\n')[0] === 'Pozīcija;Nosaukums;Materiāls;Daudzums;Masa kg;Kopā kg' && !csv.contents.includes('Pos;Name'), csv.contents.split('\n')[0])
 
     // 7. Collision check + explode.
     await openTab(client, 'clash')

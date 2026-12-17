@@ -18,6 +18,13 @@ export default defineConfig({
   server: {
     port: 5199,
     open: false,
+    // Unit tests and demo exports write generated files under .tmp/. Watching
+    // them reloaded the open harness in the middle of browser checks and could
+    // leave a pending symcadDebugOpen() promise unresolved. Only application
+    // sources should invalidate the harness page.
+    watch: {
+      ignored: ['**/.tmp/**', '**/out/**', '**/dist/**', '**/docs/**', '**/demo/**', '**/tests/**', '**/scripts/**'],
+    },
   },
   build: {
     target: 'esnext',

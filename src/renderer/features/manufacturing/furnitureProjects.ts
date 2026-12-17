@@ -305,6 +305,12 @@ export interface ProjectOptions {
   doorMaterial: string
   /** Worktop material id. */
   worktopMaterial: string
+  /** Wood colouring: natural material colours, one colour for all, or per part. */
+  woodColorMode?: 'material' | 'single' | 'perPart'
+  /** The single colour used for every wooden part in `single` mode. */
+  woodColor?: string
+  /** Per-part colours keyed by part code, used in `perPart` mode. */
+  partColors?: Record<string, string>
   /** Back panel mounting: nailed on rear or recessed into a groove. */
   backMount: 'nailed' | 'grooved'
   /** Glazed frame doors instead of solid panels. */
@@ -348,6 +354,9 @@ const PROJECT_COMMON = {
   legHeight: 0,
   doorMaterial: 'mdf',
   worktopMaterial: 'solidOak',
+  woodColorMode: 'material' as 'material' | 'single' | 'perPart',
+  woodColor: '#c99a5b',
+  partColors: {} as Record<string, string>,
   backMount: 'nailed' as 'nailed' | 'grooved',
   handleType: 'bar' as HandleType,
   handleProfile: 'l49' as HandleProfile,

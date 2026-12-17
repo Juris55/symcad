@@ -55,6 +55,26 @@ describe('hole head relief', () => {
     expect(removed('countersink')).toBeGreaterThan(removed('simple') + 200)
   }, 30000)
 
+  it('cuts a triangular hole that removes less material than a round bore', () => {
+    const triangular = (() => {
+      const geometry = base()
+      const result = applyMeshFeature(geometry, 'hole', {
+        ...options,
+        holeShape: 'triangle',
+        holeWidth: 12,
+        holeHeight: 12,
+        holeRotation: 0,
+        centers: [{ x: 0, z: 0 }],
+      } as never)
+      expect(result.geometry).toBeDefined()
+      return volumeOf(geometry) - volumeOf(result.geometry!)
+    })()
+    // Half of the 12 x 12 box against a 12 mm circle: the corner outline cuts
+    // about 800 mm³ less through a 20 mm thick plate.
+    expect(triangular).toBeGreaterThan(500)
+    expect(triangular).toBeLessThan(removed('simple') + 400)
+  }, 30000)
+
   it('also countersinks a hole drilled into a side wall', () => {
     const sideRemoved = (holeType: 'simple' | 'countersink') => {
       const geometry = base()

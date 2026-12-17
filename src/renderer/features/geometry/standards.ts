@@ -35,10 +35,63 @@ export const METRIC_THREADS: MetricThreadSize[] = [
   { size: 'M24', diameter: 24, coarse: 3, fine: [2, 1.5], headAcrossFlats: 36, headHeight: 15, nutHeight: 19 },
   { size: 'M30', diameter: 30, coarse: 3.5, fine: [2, 1.5], headAcrossFlats: 46, headHeight: 18.7, nutHeight: 24 },
   { size: 'M36', diameter: 36, coarse: 4, fine: [3, 2], headAcrossFlats: 55, headHeight: 22.5, nutHeight: 29 },
+  { size: 'M39', diameter: 39, coarse: 4, fine: [3, 2, 1.5], headAcrossFlats: 60, headHeight: 24.5, nutHeight: 31 },
+  { size: 'M42', diameter: 42, coarse: 4.5, fine: [3, 2, 1.5], headAcrossFlats: 65, headHeight: 26, nutHeight: 34 },
+  { size: 'M45', diameter: 45, coarse: 4.5, fine: [3, 2, 1.5], headAcrossFlats: 70, headHeight: 28, nutHeight: 36 },
+  { size: 'M48', diameter: 48, coarse: 5, fine: [3, 2, 1.5], headAcrossFlats: 75, headHeight: 30, nutHeight: 38 },
+  { size: 'M52', diameter: 52, coarse: 5, fine: [4, 3, 2, 1.5], headAcrossFlats: 80, headHeight: 33, nutHeight: 42 },
+  { size: 'M56', diameter: 56, coarse: 5.5, fine: [4, 3, 2, 1.5], headAcrossFlats: 85, headHeight: 35, nutHeight: 45 },
+  { size: 'M60', diameter: 60, coarse: 5.5, fine: [4, 3, 2, 1.5], headAcrossFlats: 90, headHeight: 38, nutHeight: 48 },
+  { size: 'M64', diameter: 64, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 95, headHeight: 40, nutHeight: 52 },
+  { size: 'M68', diameter: 68, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 100, headHeight: 43, nutHeight: 56 },
+  { size: 'M72', diameter: 72, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 105, headHeight: 45, nutHeight: 60 },
+  { size: 'M76', diameter: 76, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 110, headHeight: 48, nutHeight: 62 },
+  { size: 'M80', diameter: 80, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 115, headHeight: 50, nutHeight: 64 },
+  { size: 'M85', diameter: 85, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 120, headHeight: 53, nutHeight: 68 },
+  { size: 'M90', diameter: 90, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 130, headHeight: 56, nutHeight: 72 },
+  { size: 'M95', diameter: 95, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 135, headHeight: 59, nutHeight: 76 },
+  { size: 'M100', diameter: 100, coarse: 6, fine: [4, 3, 2, 1.5], headAcrossFlats: 145, headHeight: 62, nutHeight: 80 },
 ]
 
 export function threadSizeFor(diameter: number): MetricThreadSize | undefined {
   return METRIC_THREADS.find((entry) => Math.abs(entry.diameter - diameter) < 0.01)
+}
+
+/** Coarse ISO pitch for a diameter; nearest standard size covers big parts. */
+export function threadPitchForDiameter(diameter: number): number {
+  if (!(diameter > 0)) return 1
+  const exact = threadSizeFor(diameter)
+  if (exact) return exact.coarse
+  let best: MetricThreadSize | undefined
+  for (const entry of METRIC_THREADS) {
+    if (!best || Math.abs(entry.diameter - diameter) < Math.abs(best.diameter - diameter)) best = entry
+  }
+  // A diameter far outside the table (very small or huge) falls back to the
+  // old 0.13·d rule, capped like a hand tap.
+  if (!best || Math.abs(best.diameter - diameter) > Math.max(best.diameter * 0.25, 4)) {
+    return Math.max(0.2, Math.min(6, Number((diameter * 0.13).toFixed(2)) || 1))
+  }
+  return best.coarse
+}
+
+/** Flat list of standard ISO metric threads for the Thread dialog. */
+export interface StandardThreadChoice {
+  key: string
+  size: string
+  diameter: number
+  pitch: number
+  coarse: boolean
+}
+
+export function standardThreadChoices(): StandardThreadChoice[] {
+  const choices: StandardThreadChoice[] = []
+  for (const entry of METRIC_THREADS) {
+    choices.push({ key: `std:${entry.size}:${entry.coarse}`, size: entry.size, diameter: entry.diameter, pitch: entry.coarse, coarse: true })
+    for (const fine of entry.fine) {
+      choices.push({ key: `std:${entry.size}:${fine}`, size: entry.size, diameter: entry.diameter, pitch: fine, coarse: false })
+    }
+  }
+  return choices
 }
 
 /** Standard module series (ISO 54 / DIN 780). */

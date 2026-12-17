@@ -108,14 +108,16 @@ export function TextField({ value, onChange, label, placeholder, type = 'text', 
   )
 }
 
-export function ActionButton({ children, onClick, tone = 'normal', title, disabled = false, ...rest }: {
+export function ActionButton({ children, onClick, tone = 'normal', title, disabled = false, dataCommand, dataAction, ...rest }: {
   children: ReactNode
   onClick: () => void
   tone?: 'normal' | 'accent' | 'danger'
   title?: string
   disabled?: boolean
+  dataCommand?: string
+  dataAction?: string
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'onClick' | 'title' | 'disabled'>) {
-  return <button type="button" {...rest} title={title} className={`su-button su-${tone}`} onClick={onClick} disabled={disabled}>{children}</button>
+  return <button type="button" {...rest} data-command={dataCommand} data-action={dataAction} title={title} className={`su-button su-${tone}`} onClick={onClick} disabled={disabled}>{children}</button>
 }
 
 export function ColorField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {

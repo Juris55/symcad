@@ -10,7 +10,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
  * thousands of open edges and reports the part as damaged.
  *
  * This pass welds vertices by position (not by normal, so hard edges stay
- * joined), drops duplicate/degenerate triangles, splits every triangle edge at
+ * joined), drops duplicate/degenerate triangles, splits every boundary edge at
  * the vertices that sit on it, and closes the few small holes that remain.
  * Narrow cracks left by coplanar CSG seams are zipped closed so they never turn
  * into overlapping sliver patches.
@@ -24,7 +24,7 @@ export interface RepairReport {
 
 type Tri = [number, number, number]
 
-const areaOf = (coords: Float32Array, a: number, b: number, c: number): number => {
+const areaOf = (coords: ArrayLike<number>, a: number, b: number, c: number): number => {
   const ux = coords[b * 3] - coords[a * 3]
   const uy = coords[b * 3 + 1] - coords[a * 3 + 1]
   const uz = coords[b * 3 + 2] - coords[a * 3 + 2]
@@ -36,6 +36,9 @@ const areaOf = (coords: Float32Array, a: number, b: number, c: number): number =
 
 const edgeKey = (a: number, b: number, count: number): number =>
   a < b ? a * count + b : b * count + a
+
+const distanceBetween = (coords: ArrayLike<number>, a: number, b: number): number =>
+  Math.hypot(coords[a * 3] - coords[b * 3], coords[a * 3 + 1] - coords[b * 3 + 1], coords[a * 3 + 2] - coords[b * 3 + 2])
 
 interface WeldResult {
   coords: Float32Array
@@ -140,6 +143,34 @@ function isManifold(uses: Map<number, number>): boolean {
   if (!uses.size) return false
   for (const count of uses.values()) if (count !== 2) return false
   return true
+}
+
+interface UnionFind {
+  find: (vertex: number) => number
+  union: (a: number, b: number) => boolean
+}
+
+function createUnionFind(count: number): UnionFind {
+  const parent = new Int32Array(count)
+  for (let i = 0; i < count; i += 1) parent[i] = i
+  const find = (vertex: number): number => {
+    let root = vertex
+    while (parent[root] !== root) root = parent[root]
+    while (parent[vertex] !== root) {
+      const next = parent[vertex]
+      parent[vertex] = root
+      vertex = next
+    }
+    return root
+  }
+  const union = (a: number, b: number): boolean => {
+    const rootA = find(a)
+    const rootB = find(b)
+    if (rootA === rootB) return false
+    parent[rootB] = rootA
+    return true
+  }
+  return { find, union }
 }
 
 /** Fast check for an already clean mesh: exact position keys, no repair needed. */
@@ -335,25 +366,11 @@ function collapseShortDefects(
 ): { coords: Float32Array; triangles: Tri[] } | null {
   const count = coords.length / 3
   const uses = edgeUses(triangles, count)
-  const parent = new Int32Array(count)
-  for (let i = 0; i < count; i += 1) parent[i] = i
-  const find = (x: number): number => {
-    let root = x
-    while (parent[root] !== root) root = parent[root]
-    while (parent[x] !== root) { const next = parent[x]; parent[x] = root; x = next }
-    return root
-  }
+  const { find, union } = createUnionFind(count)
   let merged = 0
   const mergeShortEdge = (a: number, b: number) => {
-    const dx = coords[a * 3] - coords[b * 3]
-    const dy = coords[a * 3 + 1] - coords[b * 3 + 1]
-    const dz = coords[a * 3 + 2] - coords[b * 3 + 2]
-    if (dx * dx + dy * dy + dz * dz > limit * limit) return
-    const ra = find(a)
-    const rb = find(b)
-    if (ra === rb) return
-    parent[rb] = ra
-    merged += 1
+    if (distanceBetween(coords, a, b) > limit) return
+    if (union(a, b)) merged += 1
   }
   for (const tri of triangles) {
     let touchesNonmanifold = false
@@ -399,14 +416,7 @@ function zipBoundary(
     if (bucket) bucket.push(vertex)
     else buckets.set(key, [vertex])
   }
-  const parent = new Int32Array(count)
-  for (let i = 0; i < count; i += 1) parent[i] = i
-  const find = (x: number): number => {
-    let root = x
-    while (parent[root] !== root) root = parent[root]
-    while (parent[x] !== root) { const next = parent[x]; parent[x] = root; x = next }
-    return root
-  }
+  const { find, union } = createUnionFind(count)
   let merged = 0
   for (const vertex of boundary) {
     const cx = Math.floor(coords[vertex * 3] / cell)
@@ -424,11 +434,7 @@ function zipBoundary(
             const ddy = coords[vertex * 3 + 1] - coords[other * 3 + 1]
             const ddz = coords[vertex * 3 + 2] - coords[other * 3 + 2]
             if (ddx * ddx + ddy * ddy + ddz * ddz > limit * limit) continue
-            const ra = find(vertex)
-            const rb = find(other)
-            if (ra === rb) continue
-            parent[rb] = ra
-            merged += 1
+            if (union(vertex, other)) merged += 1
           }
         }
       }
@@ -659,20 +665,177 @@ function fillSmallHoles(coords: Float32Array, triangles: Tri[]): number {
   return filled
 }
 
+/**
+ * Close a slit made of two boundary edges that meet at one vertex and whose
+ * other two vertices already share a manifold edge. CSG occasionally leaves
+ * this V-shaped pair (for example where a lip re-enters a rounded lid); it is
+ * not a closed hole loop, so fillSmallHoles cannot traverse it. Adding the one
+ * missing triangle with the winding opposite to both boundary edges closes it
+ * without touching neighbouring faces.
+ */
+function closeTwoEdgeSlits(coords: Float32Array, triangles: Tri[]): number {
+  const count = coords.length / 3
+  const uses = edgeUses(triangles, count)
+  const boundary: Array<{ a: number; b: number }> = []
+  for (const tri of triangles) {
+    for (let edge = 0; edge < 3; edge += 1) {
+      const a = tri[edge]
+      const b = tri[(edge + 1) % 3]
+      if (uses.get(edgeKey(a, b, count)) === 1) boundary.push({ a, b })
+    }
+  }
+  const byVertex = new Map<number, number[]>()
+  boundary.forEach((edge, index) => {
+    for (const vertex of [edge.a, edge.b]) {
+      const list = byVertex.get(vertex)
+      if (list) list.push(index)
+      else byVertex.set(vertex, [index])
+    }
+  })
+  const faceKeys = new Set(triangles.map((tri) => [...tri].sort((x, y) => x - y).join('_')))
+  const added: Tri[] = []
+  const used = new Set<number>()
+  for (const [joint, near] of byVertex) {
+    if (near.length < 2 || near.length > 8) continue
+    for (let i = 0; i < near.length; i += 1) {
+      for (let j = i + 1; j < near.length; j += 1) {
+        if (used.has(near[i]) || used.has(near[j])) continue
+        const first = boundary[near[i]]
+        const second = boundary[near[j]]
+        const a = first.a === joint ? first.b : first.a
+        const c = second.a === joint ? second.b : second.a
+        if (a === c || a === joint || c === joint) continue
+        const thirdUses = uses.get(edgeKey(a, c, count)) ?? 0
+        if (thirdUses < 2) continue
+        const key = [a, joint, c].sort((x, y) => x - y).join('_')
+        if (faceKeys.has(key)) continue
+        // The new face must traverse both boundary edges in the opposite
+        // direction to the existing triangle that owns each boundary edge.
+        const candidates: Tri[] = [[joint, a, c], [joint, c, a]]
+        const fill = candidates.find((tri) => {
+          const directed = new Set([`${tri[0]}>${tri[1]}`, `${tri[1]}>${tri[2]}`, `${tri[2]}>${tri[0]}`])
+          return directed.has(`${first.b}>${first.a}`) && directed.has(`${second.b}>${second.a}`) &&
+            areaOf(coords, tri[0], tri[1], tri[2]) > 1e-10
+        })
+        if (!fill) continue
+        added.push(fill)
+        faceKeys.add(key)
+        used.add(near[i]); used.add(near[j])
+      }
+    }
+  }
+  if (added.length) triangles.push(...added)
+  return added.length
+}
+
+function geometryDiagonal(geometry: BufferGeometry): number {
+  const position = geometry.getAttribute('position')
+  if (!position || position.count === 0) return 0
+  let minX = Infinity; let minY = Infinity; let minZ = Infinity
+  let maxX = -Infinity; let maxY = -Infinity; let maxZ = -Infinity
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i); const y = position.getY(i); const z = position.getZ(i)
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z)
+  }
+  return Math.hypot(maxX - minX, maxY - minY, maxZ - minZ)
+}
+
+/** Build a non-indexed geometry from welded coordinates and triangles. */
+function geometryFromTriangles(coords: ArrayLike<number>, triangles: Iterable<Tri | null>): BufferGeometry {
+  const kept: Tri[] = []
+  for (const tri of triangles) if (tri) kept.push(tri)
+  const output = new Float32Array(kept.length * 9)
+  let write = 0
+  for (const tri of kept) {
+    for (const vertex of tri) {
+      output[write] = coords[vertex * 3]
+      output[write + 1] = coords[vertex * 3 + 1]
+      output[write + 2] = coords[vertex * 3 + 2]
+      write += 3
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(output, 3))
+  geometry.computeVertexNormals()
+  geometry.computeBoundingBox()
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
+/**
+ * Give every connected shell one consistent winding, then point its closed
+ * volume outward. A closed, consistently wound shell is what STL viewers need
+ * for stable normals; a few triangles left flipped by hole filling or face
+ * cancellation otherwise show up as black/inside-out patches in Flash Studio
+ * and other slicers even when the edge count is watertight.
+ */
+function orientTrianglesConsistently(coords: ArrayLike<number>, triangles: Tri[]): Tri[] {
+  const count = coords.length / 3
+  const oriented = triangles.map((tri) => [...tri] as Tri)
+  const edges = new Map<number, Array<{ tri: number; forward: boolean }>>()
+  for (let index = 0; index < oriented.length; index += 1) {
+    const tri = oriented[index]
+    for (let edge = 0; edge < 3; edge += 1) {
+      const from = tri[edge]
+      const to = tri[(edge + 1) % 3]
+      const key = edgeKey(from, to, count)
+      const list = edges.get(key)
+      const use = { tri: index, forward: from < to }
+      if (list) list.push(use)
+      else edges.set(key, [use])
+    }
+  }
+  const flip = new Uint8Array(oriented.length)
+  const visited = new Uint8Array(oriented.length)
+  for (let seed = 0; seed < oriented.length; seed += 1) {
+    if (visited[seed]) continue
+    visited[seed] = 1
+    const queue = [seed]
+    for (let head = 0; head < queue.length; head += 1) {
+      const current = queue[head]
+      const tri = oriented[current]
+      for (let edge = 0; edge < 3; edge += 1) {
+        const from = tri[edge]
+        const to = tri[(edge + 1) % 3]
+        const uses = edges.get(edgeKey(from, to, count))
+        if (!uses || uses.length !== 2) continue
+        const here = uses[0].tri === current ? uses[0] : uses[1]
+        const other = uses[0].tri === current ? uses[1] : uses[0]
+        if (visited[other.tri]) continue
+        visited[other.tri] = 1
+        flip[other.tri] = flip[current] ^ (here.forward === other.forward ? 1 : 0)
+        queue.push(other.tri)
+      }
+    }
+  }
+  // Flip the whole mesh only when its total signed volume is inward. Do not
+  // flip individual nested components: the wall of a cavity is a separate
+  // closed shell whose correct winding is intentionally opposite to the outer
+  // skin of the same hollow solid.
+  let volume = 0
+  for (let index = 0; index < oriented.length; index += 1) {
+    const [a, b0, c0] = oriented[index]
+    const b = flip[index] ? c0 : b0
+    const c = flip[index] ? b0 : c0
+    const ax = coords[a * 3], ay = coords[a * 3 + 1], az = coords[a * 3 + 2]
+    const bx = coords[b * 3], by = coords[b * 3 + 1], bz = coords[b * 3 + 2]
+    const cx = coords[c * 3], cy = coords[c * 3 + 1], cz = coords[c * 3 + 2]
+    volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
+  }
+  if (volume < 0) for (let index = 0; index < flip.length; index += 1) flip[index] ^= 1
+  return oriented.map((tri, index) => flip[index] ? [tri[0], tri[2], tri[1]] : tri)
+}
+
 export function repairForExport(source: BufferGeometry, tolerance?: number, force = false): BufferGeometry {
   if (!force && isClean(source)) return source.clone()
-  source.computeBoundingBox()
-  const box = source.boundingBox
-  const size = box
-    ? Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z)
-    : 1
+  const size = geometryDiagonal(source)
   const weld = tolerance ?? Math.max(1e-6, size * 5e-6)
   const areaFloor = Math.max(1e-14, weld * weld * 0.001)
   const welded = weldByPosition(source, weld, areaFloor)
   if (!welded) return source.clone()
-  let { coords } = welded
-  const { triangles: initial } = welded
-  let triangles = initial
+  let { coords, triangles } = welded
   if (triangles.length === 0) return source.clone()
 
   const shortLimit = Math.max(weld * 4, size * 0.04)
@@ -706,6 +869,9 @@ export function repairForExport(source: BufferGeometry, tolerance?: number, forc
     }
     uses = edgeUses(triangles, coords.length / 3)
     if (!isManifold(uses)) {
+      if (closeTwoEdgeSlits(coords, triangles)) {
+        uses = edgeUses(triangles, coords.length / 3)
+      }
       for (let round = 0; round < 3; round += 1) {
         const added = fillSmallHoles(coords, triangles)
         if (!added) break
@@ -713,30 +879,24 @@ export function repairForExport(source: BufferGeometry, tolerance?: number, forc
     }
     const cancelled = cancelDuplicateFaces(triangles)
     if (cancelled.length === triangles.length) break
+    // Cancelling a coincident face pair must not reopen the shell. In rare
+    // tangent unions the cancelled pair shares edges with two different
+    // neighbours, which leaves a two-edge gap that cannot be filled as a loop.
+    // Keep the closed mesh in that case instead of trading manifold for holes.
+    const openBefore = countOpenEdges(triangles, coords.length / 3)
+    const openAfter = countOpenEdges(cancelled, coords.length / 3)
+    if (openAfter > openBefore) break
     triangles = cancelled
   }
 
-  const output = new Float32Array(triangles.length * 9)
-  let write = 0
-  for (const tri of triangles) {
-    for (const vertex of tri) {
-      output[write] = coords[vertex * 3]
-      output[write + 1] = coords[vertex * 3 + 1]
-      output[write + 2] = coords[vertex * 3 + 2]
-      write += 3
-    }
-  }
-  const repaired = new BufferGeometry()
-  repaired.setAttribute('position', new Float32BufferAttribute(output, 3))
-  repaired.computeVertexNormals()
-  repaired.computeBoundingBox()
-  repaired.computeBoundingSphere()
-  return repaired
+  return geometryFromTriangles(coords, orientTrianglesConsistently(coords, triangles))
 }
 
-/** Distance between two welded vertices of a millimetre print mesh. */
-const dist = (coords: Float64Array, a: number, b: number): number =>
-  Math.hypot(coords[a * 3] - coords[b * 3], coords[a * 3 + 1] - coords[b * 3 + 1], coords[a * 3 + 2] - coords[b * 3 + 2])
+function countOpenEdges(triangles: Tri[], vertexCount: number): number {
+  let open = 0
+  for (const uses of edgeUses(triangles, vertexCount).values()) if (uses === 1) open += 1
+  return open
+}
 
 /**
  * Strip zero-area sliver triangles from a mesh already in print millimetres.
@@ -750,11 +910,7 @@ const dist = (coords: Float64Array, a: number, b: number): number =>
 export function removePrintSlivers(geometry: BufferGeometry, referenceSize?: number): BufferGeometry {
   const position = geometry.getAttribute('position')
   if (!position || position.count < 3) return geometry
-  geometry.computeBoundingBox()
-  const box = geometry.boundingBox
-  const diagonal = referenceSize ?? (box
-    ? Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) || 1
-    : 1)
+  const diagonal = referenceSize ?? (geometryDiagonal(geometry) || 1)
   // A triangle whose altitude is under 10 nanometres is a zero-area facet in
   // float32 millimetres; its vertices are collinear at print precision.
   const heightLimit = 1e-5
@@ -787,22 +943,13 @@ export function removePrintSlivers(geometry: BufferGeometry, referenceSize?: num
   }
   const coords = new Float64Array(coordList)
   const count = coords.length / 3
-  const areaOfTri = (a: number, b: number, c: number): number => {
-    const ux = coords[b * 3] - coords[a * 3]
-    const uy = coords[b * 3 + 1] - coords[a * 3 + 1]
-    const uz = coords[b * 3 + 2] - coords[a * 3 + 2]
-    const vx = coords[c * 3] - coords[a * 3]
-    const vy = coords[c * 3 + 1] - coords[a * 3 + 1]
-    const vz = coords[c * 3 + 2] - coords[a * 3 + 2]
-    return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2
-  }
   const heightOf = (tri: Tri): number => {
-    const longest = Math.max(dist(coords, tri[0], tri[1]), dist(coords, tri[1], tri[2]), dist(coords, tri[2], tri[0]))
-    return longest > 0 ? 2 * areaOfTri(tri[0], tri[1], tri[2]) / longest : 0
+    const longest = Math.max(distanceBetween(coords, tri[0], tri[1]), distanceBetween(coords, tri[1], tri[2]), distanceBetween(coords, tri[2], tri[0]))
+    return longest > 0 ? 2 * areaOf(coords, tri[0], tri[1], tri[2]) / longest : 0
   }
   /** Rotate the triangle so its longest edge is p1 -> p0 and m is the middle vertex. */
   const longEdgeForm = (tri: Tri): Tri => {
-    const lengths = [dist(coords, tri[0], tri[1]), dist(coords, tri[1], tri[2]), dist(coords, tri[2], tri[0])]
+    const lengths = [distanceBetween(coords, tri[0], tri[1]), distanceBetween(coords, tri[1], tri[2]), distanceBetween(coords, tri[2], tri[0])]
     let edge = 0
     if (lengths[1] > lengths[edge]) edge = 1
     if (lengths[2] > lengths[edge]) edge = 2
@@ -883,13 +1030,13 @@ export function removePrintSlivers(geometry: BufferGeometry, referenceSize?: num
       if (sharedSet.has(id)) continue
       const next = tri.map((vertex) => (vertex === v ? u : vertex)) as Tri
       if (next[0] === next[1] || next[1] === next[2] || next[0] === next[2]) return false
-      if (!(areaOfTri(next[0], next[1], next[2]) > 0)) return false
+      if (!(areaOf(coords, next[0], next[1], next[2]) > 0)) return false
     }
     for (const id of affected) removeTri(id)
     for (const [id, tri] of copies) {
       const next = tri.map((vertex) => (vertex === v ? u : vertex)) as Tri
       if (next[0] === next[1] || next[1] === next[2] || next[0] === next[2]) continue
-      if (!(areaOfTri(next[0], next[1], next[2]) > 0)) continue
+      if (!(areaOf(coords, next[0], next[1], next[2]) > 0)) continue
       tris[id] = next
       addTri(id)
     }
@@ -915,7 +1062,6 @@ export function removePrintSlivers(geometry: BufferGeometry, referenceSize?: num
     const first: Tri = [p0, m, d]
     const second: Tri = [m, p1, d]
     if (heightOf(first) <= heightLimit || heightOf(second) <= heightLimit) return false
-    if (!(areaOfTri(first[0], first[1], first[2]) > 0) || !(areaOfTri(second[0], second[1], second[2]) > 0)) return false
     removeTri(id)
     removeTri(otherId)
     tris[id] = first
@@ -933,8 +1079,8 @@ export function removePrintSlivers(geometry: BufferGeometry, referenceSize?: num
       if (!tri) continue
       if (heightOf(tri) > heightLimit) continue
       const [p0, m, p1] = longEdgeForm(tri)
-      const leg0 = dist(coords, p0, m)
-      const leg1 = dist(coords, m, p1)
+      const leg0 = distanceBetween(coords, p0, m)
+      const leg1 = distanceBetween(coords, m, p1)
       const legs: Array<[number, number]> = leg0 <= leg1 ? [[leg0, p0], [leg1, p1]] : [[leg1, p1], [leg0, p0]]
       let collapsed = false
       for (const [length, keep] of legs) {
@@ -956,49 +1102,39 @@ export function removePrintSlivers(geometry: BufferGeometry, referenceSize?: num
   }
   if (!changed) return geometry
 
-  let remaining = 0
-  for (const tri of tris) if (tri) remaining += 1
-  const output = new Float32Array(remaining * 9)
-  let write = 0
-  for (const tri of tris) {
-    if (!tri) continue
-    for (const vertex of tri) {
-      output[write] = coords[vertex * 3]
-      output[write + 1] = coords[vertex * 3 + 1]
-      output[write + 2] = coords[vertex * 3 + 2]
-      write += 3
-    }
-  }
-  const cleaned = new BufferGeometry()
-  cleaned.setAttribute('position', new Float32BufferAttribute(output, 3))
-  cleaned.computeVertexNormals()
-  cleaned.computeBoundingBox()
-  cleaned.computeBoundingSphere()
+  const cleaned = geometryFromTriangles(coords, tris)
   geometry.dispose()
   return cleaned
 }
 
 /** Diagnostic used by the unit tests: triangle/degenerate/boundary counts. */
 export function repairStats(geometry: BufferGeometry, tolerance = 1e-4): RepairReport {
-  const source = geometry.index ? geometry.toNonIndexed() : geometry
-  const position = source.getAttribute('position')
-  const key = (index: number) => `${Math.round(position.getX(index) / tolerance)}:${Math.round(position.getY(index) / tolerance)}:${Math.round(position.getZ(index) / tolerance)}`
-  const edges = new Map<string, number>()
-  let degenerate = 0
-  for (let triangle = 0; triangle < position.count; triangle += 3) {
-    const keys = [key(triangle), key(triangle + 1), key(triangle + 2)]
-    if (keys[0] === keys[1] || keys[1] === keys[2] || keys[0] === keys[2]) { degenerate += 1; continue }
-    for (let edge = 0; edge < 3; edge += 1) {
-      const a = keys[edge]
-      const b = keys[(edge + 1) % 3]
-      const id = a < b ? `${a}|${b}` : `${b}|${a}`
-      edges.set(id, (edges.get(id) ?? 0) + 1)
+  const indexed = geometry.index !== null
+  const source = indexed ? geometry.toNonIndexed() : geometry
+  try {
+    const position = source.getAttribute('position')
+    if (!position || position.count < 3) return { triangles: 0, degenerate: 0, boundary: 0, filled: 0 }
+    const cell = tolerance > 0 ? tolerance : 1e-4
+    const key = (index: number) => `${Math.round(position.getX(index) / cell)}:${Math.round(position.getY(index) / cell)}:${Math.round(position.getZ(index) / cell)}`
+    const edges = new Map<string, number>()
+    let degenerate = 0
+    for (let triangle = 0; triangle + 2 < position.count; triangle += 3) {
+      const keys = [key(triangle), key(triangle + 1), key(triangle + 2)]
+      if (keys[0] === keys[1] || keys[1] === keys[2] || keys[0] === keys[2]) { degenerate += 1; continue }
+      for (let edge = 0; edge < 3; edge += 1) {
+        const a = keys[edge]
+        const b = keys[(edge + 1) % 3]
+        const id = a < b ? `${a}|${b}` : `${b}|${a}`
+        edges.set(id, (edges.get(id) ?? 0) + 1)
+      }
     }
-  }
-  return {
-    triangles: position.count / 3,
-    degenerate,
-    boundary: [...edges.values()].filter((uses) => uses === 1).length,
-    filled: 0,
+    return {
+      triangles: Math.floor(position.count / 3),
+      degenerate,
+      boundary: [...edges.values()].filter((uses) => uses === 1).length,
+      filled: 0,
+    }
+  } finally {
+    if (indexed) source.dispose()
   }
 }

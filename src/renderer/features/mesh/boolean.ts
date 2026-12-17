@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, Euler, Float32BufferAttribute, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three'
+import { Box3, BoxGeometry, BufferGeometry, Euler, Float32BufferAttribute, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three'
 import { ADDITION, Brush, Evaluator, INTERSECTION, SUBTRACTION } from 'three-bvh-csg'
 import type { ImportedMesh } from '../../store/useToolStore'
 
@@ -133,21 +133,43 @@ export function booleanMeshes(meshes: ImportedMesh[], mode: BooleanMode): Buffer
 
 export type SplitAxis = 'x' | 'y' | 'z'
 
+/** Exact world-space bounds, baked the same way as the split itself. */
+export function worldBoundsOf(mesh: ImportedMesh): Box3 | null {
+  const geometry = bakeGeometry(mesh)
+  geometry.computeBoundingBox()
+  const box = geometry.boundingBox?.clone() ?? null
+  geometry.dispose()
+  return box
+}
+
 /**
- * Split a mesh into two halves with a plane through its centre. Both halves are
- * returned in world space so they can be stored with an identity transform,
- * exactly like the boolean results.
+ * Split a mesh into two halves at a ratio along the chosen world axis. Both
+ * halves are returned in world space, so they can be stored with an identity
+ * transform exactly like the boolean results.
  */
-export function splitMeshGeometry(mesh: ImportedMesh, axis: SplitAxis = 'x'): [BufferGeometry, BufferGeometry] | null {
-  const baked = toBrush(mesh).geometry.clone()
-  baked.computeBoundingBox()
-  const bounds = baked.boundingBox
+export function splitMeshGeometry(mesh: ImportedMesh, axis: SplitAxis = 'x', ratio = 0.5): [BufferGeometry, BufferGeometry] | null {
+  const source = toBrush(mesh).geometry
+  source.computeBoundingBox()
+  const bounds = source.boundingBox
   if (!bounds) return null
-  const center = bounds.getCenter(new Vector3())
-  const plane = axis === 'x' ? center.x : axis === 'y' ? center.y : center.z
+  // The caller can cut anywhere along the body. Keep the plane clear of the
+  // outer faces, otherwise one half is empty and the cut looks like a failure.
+  const at = Math.min(0.98, Math.max(0.02, ratio))
+  const plane = axis === 'x'
+    ? bounds.min.x + (bounds.max.x - bounds.min.x) * at
+    : axis === 'y'
+      ? bounds.min.y + (bounds.max.y - bounds.min.y) * at
+      : bounds.min.z + (bounds.max.z - bounds.min.z) * at
   const evaluator = new Evaluator()
   evaluator.useGroups = false
   const material = new MeshStandardMaterial()
+  // Bake the mesh once; both halves reuse it instead of transforming the
+  // dense geometry again for each cut.
+  const sourceBrush = () => {
+    const brush = new Brush(source.clone(), material)
+    brush.updateMatrixWorld(true)
+    return brush
+  }
 
   const half = (positive: boolean): Brush => {
     const min = bounds.min.clone()
@@ -168,7 +190,7 @@ export function splitMeshGeometry(mesh: ImportedMesh, axis: SplitAxis = 'x'): [B
   }
 
   const result = (positive: boolean): BufferGeometry | null => {
-    const brush = evaluator.evaluate(toBrush(mesh), half(positive), INTERSECTION)
+    const brush = evaluator.evaluate(sourceBrush(), half(positive), INTERSECTION)
     const geometry = brush.geometry.clone()
     const position = geometry.getAttribute('position')
     if (!position || position.count === 0) return null

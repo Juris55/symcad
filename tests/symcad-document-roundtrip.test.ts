@@ -241,6 +241,37 @@ describe('.symcad save and open cycle', () => {
     })
   })
 
+  it('keeps the thread feature and recognition data through save and open', () => {
+    const base = boxBase()
+    const mesh = createMeshFromGeometry('Threaded box', base.clone())
+    mesh.threadFeature = {
+      base: base.clone(),
+      surfaces: [
+        { id: 'round-internal-y-0', x: 0, y: 0, z: 0, radius: 4, kind: 'internal', axis: 'y', length: 20, threaded: true },
+        { id: 'round-internal-y-1', x: 12, y: 0, z: 0, radius: 4, kind: 'internal', axis: 'y', length: 20, threaded: false },
+      ],
+      pitch: 1.25,
+      standard: 'auto',
+    }
+    mesh.recognition = {
+      plate: {
+        width: 40, depth: 60, thickness: 20, baseWidth: 40, baseDepth: 60, baseThickness: 20,
+        top: 20, minY: 0, minX: -20, maxX: 20, minZ: -30, maxZ: 30,
+      },
+      features: [],
+      base: base.clone(),
+    }
+    const saved = parseSymCadDocument(saveDocument(mesh))
+    const reopened = savedToMesh(saved.meshes![0])!
+    expect(saved.meshes![0].threadFeature?.surfaces).toHaveLength(2)
+    expect(reopened.threadFeature?.pitch).toBe(1.25)
+    expect(reopened.threadFeature?.standard).toBe('auto')
+    expect(reopened.threadFeature?.surfaces.filter((surface) => surface.threaded)).toHaveLength(1)
+    expect(positionsOf(reopened.threadFeature!.base)).toEqual(positionsOf(base))
+    expect(reopened.recognition?.plate.top).toBe(20)
+    expect(positionsOf(reopened.recognition!.base)).toEqual(positionsOf(base))
+  })
+
   it('survives a second save and open without stacking the fillet', () => {
     const { mesh } = filletedSolid()
     const first = savedToMesh(parseSymCadDocument(saveDocument(mesh)).meshes![0])!

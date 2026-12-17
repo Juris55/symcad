@@ -23,6 +23,7 @@ export interface RecentFile {
   path: string
   name: string
   openedAt: number
+  pinned?: boolean
 }
 
 /** Everything the user can tune. Kept separate from actions so a reset can
@@ -152,6 +153,7 @@ export interface AppState extends SettingsFields {
   toggleHiddenCommand: (name: string) => void
   resetIconOrder: () => void
   addRecentFile: (file: { path: string; name: string }) => void
+  toggleRecentPin: (path: string) => void
   removeRecentFile: (path: string) => void
   clearRecentFiles: () => void
   applyLayoutPreset: (preset: LayoutPreset) => void
@@ -332,11 +334,17 @@ export const useAppStore = create<AppState>()(persist((set) => ({
   })),
   resetIconOrder: () => set({ iconOrder: [], hiddenCommands: [] }),
 
-  addRecentFile: (file) => set((state) => ({
-    recentFiles: [
-      { path: file.path, name: file.name, openedAt: Date.now() },
-      ...state.recentFiles.filter((entry) => entry.path !== file.path),
-    ].slice(0, Math.max(1, state.recentLimit)),
+  addRecentFile: (file) => set((state) => {
+    const existing = state.recentFiles.find((entry) => entry.path === file.path)
+    return {
+      recentFiles: [
+        { path: file.path, name: file.name, openedAt: Date.now(), ...(existing?.pinned ? { pinned: true } : {}) },
+        ...state.recentFiles.filter((entry) => entry.path !== file.path),
+      ].slice(0, Math.max(1, state.recentLimit)),
+    }
+  }),
+  toggleRecentPin: (path) => set((state) => ({
+    recentFiles: state.recentFiles.map((entry) => entry.path === path ? { ...entry, pinned: !entry.pinned } : entry),
   })),
   removeRecentFile: (path) => set((state) => ({ recentFiles: state.recentFiles.filter((entry) => entry.path !== path) })),
   clearRecentFiles: () => set({ recentFiles: [] }),

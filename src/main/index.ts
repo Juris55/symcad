@@ -1405,10 +1405,51 @@ ipcMain.handle('document:take-pending', async () => {
 })
 ipcMain.handle('document:save', async (_event, request: SaveFileRequest) => {
   const safeName = (request.suggestedName || 'Untitled.symcad').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Untitled.symcad'
-  // Ask for a folder and write the project ourselves: Windows' save-as dialog
-  // checks the target folder and refuses protected ones with its "administrator
-  // rights" message before SymCad ever sees a path.
   const suggested = defaultFolder()
+  const bytes = typeof request.contents === 'string' ? Buffer.byteLength(request.contents, 'utf8') : 0
+  logger.info('Document save requested', { suggestedName: safeName, bytes, backupCount: request.backupCount ?? 0 })
+  const wrote = async (target: string, requestedFolder?: string) => {
+    rememberFolder(dirname(target))
+    await rotateBackups(target, request.backupCount ?? 0)
+    try {
+      await writeFile(target, request.contents, 'utf8')
+      logger.info('Document saved into the chosen path', { filePath: target, bytes })
+      return { canceled: false as const, filePath: target }
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code ?? '' : ''
+      const reason = error instanceof Error ? `${code} ${error.message}`.trim() : String(error)
+      logger.warn('The chosen path refused the project; delivering into project data', { target, reason })
+      try {
+        const saved = await saveIntoProjectData(safeName, request.contents, { requestedFolder: requestedFolder ?? dirname(target), reason })
+        return { canceled: false as const, filePath: saved.filePath, message: saved.message }
+      } catch (second) {
+        logger.error('Delivering the project into project data failed', second)
+        return { canceled: false as const, message: `Saglabāt neizdevās: ${reason}` }
+      }
+    }
+  }
+  // Standard Save As dialog: lets the user choose any folder (Desktop,
+  // Downloads, ...) and the file name in one step. The old folder-only picker
+  // could not be used to pick Downloads/Desktop on every Windows setup.
+  try {
+    const saved = await dialog.showSaveDialog(currentWindow(), {
+      title: 'Saglabāt SymCad dokumentu (Save SymCad document)',
+      defaultPath: join(suggested, safeName),
+      buttonLabel: 'Saglabāt',
+      filters: [{ name: 'SymCad document', extensions: ['symcad'] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    })
+    if (saved.canceled || !saved.filePath) {
+      logger.info('Document save canceled', { suggested })
+      return { canceled: true }
+    }
+    const target = saved.filePath.toLowerCase().endsWith('.symcad') ? saved.filePath : `${saved.filePath}.symcad`
+    return await wrote(target)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    logger.warn('Save As dialog failed; falling back to the folder picker', { reason })
+  }
+  // Fallback: folder picker, then write the project ourselves.
   let picked
   try {
     picked = await dialog.showOpenDialog(currentWindow(), {
@@ -1423,26 +1464,13 @@ ipcMain.handle('document:save', async (_event, request: SaveFileRequest) => {
     const saved = await saveIntoProjectData(safeName, request.contents, { reason })
     return { canceled: false, filePath: saved.filePath, message: saved.message }
   }
-  if (picked.canceled || !picked.filePaths[0]) return { canceled: true }
+  if (picked.canceled || !picked.filePaths[0]) {
+    logger.info('Document folder picker canceled', { suggested })
+    return { canceled: true }
+  }
   const folder = picked.filePaths[0]
   rememberFolder(folder)
-  const target = join(folder, safeName)
-  await rotateBackups(target, request.backupCount ?? 0)
-  try {
-    await writeFile(target, request.contents)
-    return { canceled: false, filePath: target }
-  } catch (error) {
-    const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code ?? '' : ''
-    const reason = error instanceof Error ? `${code} ${error.message}`.trim() : String(error)
-    logger.warn('The chosen folder refused the project; delivering into project data', { target, reason })
-    try {
-      const saved = await saveIntoProjectData(safeName, request.contents, { requestedFolder: folder, reason })
-      return { canceled: false, filePath: saved.filePath, message: saved.message }
-    } catch (second) {
-      logger.error('Delivering the project into project data failed', second)
-      return { canceled: false, message: `Saglabāt neizdevās: ${reason}` }
-    }
-  }
+  return await wrote(join(folder, safeName), folder)
 })
 
 /** Keep up to `count` copies of the previous file as `<name>.bak1..bakN`. */
@@ -2234,12 +2262,60 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
     logger.info('Export written into the test folder', { filePath: target })
     return { canceled: false, filePath: target }
   }
-  // Ask for a FOLDER and write the file here. Windows' save-as dialog checks
-  // the target folder against the same security policy before it returns a
-  // path, and answers with "you need administrator rights" — the user never
-  // sees a choice. A folder picker does not write, so the actual write decides
-  // between the chosen folder and the guaranteed project copy.
   const suggested = defaultFolder()
+  const extension = safeName.includes('.') ? safeName.slice(safeName.lastIndexOf('.')) : ''
+  const ext = extension.replace('.', '').toLowerCase()
+  const filterNames: Record<string, string> = {
+    stl: 'STL 3D model', obj: 'OBJ 3D model', ply: 'PLY mesh', glb: 'glTF binary', gltf: 'glTF',
+    '3mf': '3MF model', step: 'STEP model', stp: 'STEP model', iges: 'IGES model', igs: 'IGES model',
+    dxf: 'DXF drawing', svg: 'SVG image', png: 'PNG image', jpg: 'JPEG image', jpeg: 'JPEG image',
+    nc: 'G-code', gcode: 'G-code', tap: 'G-code', csv: 'CSV table', json: 'JSON', md: 'Markdown',
+    html: 'HTML page', txt: 'Text file', zip: 'ZIP archive', pdf: 'PDF document',
+  }
+  const filters = ext
+    ? [{ name: filterNames[ext] ?? `${ext.toUpperCase()} file`, extensions: [ext] }, { name: 'All files', extensions: ['*'] }]
+    : undefined
+  logger.info('Export requested', { title: request.title, suggestedName: safeName, bytes: payload.length, suggested })
+  const writeExport = async (target: string): Promise<{ canceled: false; filePath?: string; message?: string }> => {
+    try {
+      await writeFile(target, payload)
+      logger.info('Export saved into the chosen path', { filePath: target, bytes: payload.length })
+      return { canceled: false, filePath: target }
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code ?? '' : ''
+      const reason = error instanceof Error ? `${code} ${error.message}`.trim() : String(error)
+      logger.warn('The chosen path refused the export; delivering into project data', { target, reason })
+      try {
+        return await saveIntoProjectData(safeName, payload, { requestedFolder: dirname(target), reason })
+      } catch (second) {
+        logger.error('Delivering the export into project data failed', second)
+        return { canceled: false, message: `Saglabāt neizdevās: ${reason}` }
+      }
+    }
+  }
+  // Standard Save As dialog: the user can pick Downloads, Desktop or any other
+  // folder and the file name in one step.
+  try {
+    const saved = await dialog.showSaveDialog(currentWindow(), {
+      title: request.title ? `${request.title} — Saglabāt kā` : 'Saglabāt kā',
+      defaultPath: join(suggested, safeName),
+      buttonLabel: 'Saglabāt',
+      filters,
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    })
+    if (saved.canceled || !saved.filePath) {
+      logger.info('Export dialog canceled', { title: request.title, suggested })
+      return { canceled: true }
+    }
+    let target = saved.filePath
+    if (extension && !target.toLowerCase().endsWith(extension.toLowerCase())) target = `${target}${extension}`
+    rememberFolder(dirname(target))
+    return await writeExport(target)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    logger.warn('Export Save As dialog failed; falling back to the folder picker', { reason })
+  }
+  // Fallback: folder picker, then write the file ourselves.
   let picked
   try {
     picked = await dialog.showOpenDialog(currentWindow(), {
@@ -2262,21 +2338,7 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
   rememberFolder(folder)
   logger.info('Export folder chosen', { folder, file: safeName })
   const target = uniqueExportPath(folder, safeName)
-  try {
-    await writeFile(target, payload)
-    logger.info('Export saved into the chosen folder', { filePath: target })
-    return { canceled: false, filePath: target }
-  } catch (error) {
-    const code = error instanceof Error && 'code' in error ? (error as NodeJS.ErrnoException).code ?? '' : ''
-    const reason = error instanceof Error ? `${code} ${error.message}`.trim() : String(error)
-    logger.warn('The chosen folder refused the export; delivering into project data', { target, reason })
-    try {
-      return await saveIntoProjectData(safeName, payload, { requestedFolder: folder, reason })
-    } catch (second) {
-      logger.error('Delivering the export into project data failed', second)
-      return { canceled: false, message: `Saglabāt neizdevās: ${reason}` }
-    }
-  }
+  return await writeExport(target)
 })
 ipcMain.handle('mesh:open', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {

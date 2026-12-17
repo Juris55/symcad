@@ -1,9 +1,12 @@
 import { Euler, Matrix4, Quaternion, Vector3, type Box3 } from 'three'
+import { BED_LEVEL } from './ground'
 
 /**
- * Position that drops a body onto the floor plane (world Y = 0) and centres it
- * on X/Z. The geometry's local bounding box is scaled and offset, so imported
- * meshes with their own scale still land exactly on the grid.
+ * Position that drops a body onto the printer bed and centres it on X/Z. The
+ * bed is the visible grid, not world Y = 0: grounding to the origin left every
+ * "lie on the bed" command floating 10 mm above the grid. The geometry's local
+ * bounding box is scaled and offset, so imported meshes with their own scale
+ * still land exactly on the bed.
  */
 /**
  * World-space X extent of a body's local bounding box after scale, rotation
@@ -72,5 +75,6 @@ export function groundPlacement(
   const floorY = box.min.y * scaleY + position[1]
   // Avoid returning -0 for already-centred bodies.
   const zero = (value: number) => (value === 0 ? 0 : value)
-  return [zero(-centerX), position[1] - floorY, zero(-centerZ)]
+  // The lowest point goes to the bed level, which is where the grid is drawn.
+  return [zero(-centerX), position[1] - floorY + BED_LEVEL, zero(-centerZ)]
 }

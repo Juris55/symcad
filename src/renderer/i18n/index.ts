@@ -7,6 +7,7 @@ import { workspaceResources } from './workspace'
 import { ribbonResources } from './ribbon'
 import { toolResources } from './tools'
 import { libraryResources } from './library'
+import { assemblyResources } from './assembly'
 import { materialResources } from './materials'
 import { referenceResources } from './reference'
 import { paramResources } from './params'
@@ -39,6 +40,15 @@ import { manufacturing14Resources } from './manufacturing14'
 import { manufacturing15Resources } from './manufacturing15'
 import { manufacturing16Resources } from './manufacturing16'
 import { manufacturing17Resources } from './manufacturing17'
+import { manufacturing18Resources } from './manufacturing18'
+import { manufacturing19Resources } from './manufacturing19'
+import { woodColorResources } from './woodColors'
+import { sketchVideoResources } from './sketchVideo'
+import { solidColorResources } from './solidColors'
+import { assemblyToolResources } from './assemblyTools'
+import { surfaceToolResources } from './surfaceTools'
+import { sheetBomResources } from './sheetBom'
+import { sketchExtrasResources } from './sketchExtras'
 import { advancedCommandResources } from './advancedCommands'
 
 const supported = Object.keys(resources) as SupportedLanguage[]
@@ -67,6 +77,7 @@ for (const language of supported) {
         ...(ribbonResources[language] ?? ribbonResources.en),
         ...(toolResources[language] ?? toolResources.en),
         ...(libraryResources[language] ?? libraryResources.en),
+        ...(assemblyResources[language] ?? assemblyResources.en),
         ...(materialResources[language] ?? materialResources.en),
         ...(referenceResources[language] ?? referenceResources.en),
         ...(paramResources[language] ?? paramResources.en),
@@ -95,6 +106,15 @@ for (const language of supported) {
         ...(manufacturing15Resources[language] ?? manufacturing15Resources.en),
         ...(manufacturing16Resources[language] ?? manufacturing16Resources.en),
         ...(manufacturing17Resources[language] ?? manufacturing17Resources.en),
+        ...(manufacturing18Resources[language] ?? manufacturing18Resources.en),
+        ...(manufacturing19Resources[language] ?? manufacturing19Resources.en),
+        ...(woodColorResources[language] ?? woodColorResources.en),
+        ...(sketchVideoResources[language] ?? sketchVideoResources.en),
+        ...(solidColorResources[language] ?? solidColorResources.en),
+        ...(assemblyToolResources[language] ?? assemblyToolResources.en),
+        ...(surfaceToolResources[language] ?? surfaceToolResources.en),
+        ...(sheetBomResources[language] ?? sheetBomResources.en),
+        ...(sketchExtrasResources[language] ?? sketchExtrasResources.en),
       },
       start: startResources[language] ?? startResources.en,
       ai: aiResources[language] ?? aiResources.en,
@@ -123,11 +143,26 @@ void i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 })
 
+/**
+ * Tell the browser which language the interface is in. Spell check, hyphenation,
+ * screen readers and the font fallback for Cyrillic versus Latin all read this
+ * attribute, and until now it stayed at the language baked into index.html.
+ */
+const applyDocumentLanguage = (language: string | undefined) => {
+  if (typeof document === 'undefined' || !language) return
+  document.documentElement.lang = language
+  document.documentElement.dir = 'ltr'
+}
+
+applyDocumentLanguage(i18n.language)
+i18n.on('languageChanged', applyDocumentLanguage)
+
 /** Language packs imported by the user override the built-in strings. */
 loadSavedLanguagePacks(i18n)
 
 export const changeLanguage = (language: SupportedLanguage) => {
   localStorage.setItem('symcad-language', language)
+  applyDocumentLanguage(language)
   return i18n.changeLanguage(language)
 }
 

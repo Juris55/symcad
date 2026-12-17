@@ -551,7 +551,7 @@ export function buildDrawingSheet(parts: DrawingPart[], options: DrawingOptions)
     { x: titleX + 4, y: titleY + 13, text: `${labels.scale} 1:${Math.round(scale * 100) / 100}`, size: 3, layer: 'table' },
     { x: titleX + 4, y: titleY + 6, text: `${options.author} · ${date}`, size: 3, layer: 'table' },
     { x: titleX + 114, y: titleY + 13, text: `ISO 2768-${options.toleranceClass}`, size: 3, layer: 'table' },
-    { x: titleX + 114, y: titleY + 6, text: 'SymCad 0.13.73', size: 3, layer: 'table' },
+    { x: titleX + 114, y: titleY + 6, text: 'SymCad 0.13.75', size: 3, layer: 'table' },
     { x: frame.left + 2, y: frame.bottom - 7, text: `Ra ${options.roughness} · ${labels.generalTolerance} ISO 2768-${options.toleranceClass}`, size: 2.8, layer: 'note' },
   )
   if (options.bom) {
@@ -743,10 +743,26 @@ export function drawingToPdf(sheet: DrawingSheet): Uint8Array {
   return new TextEncoder().encode(body)
 }
 
-/** CSV for Excel (semicolon separated, decimal comma for Latvian Excel). */
-export function bomToCsv(rows: BomRow[]): string {
-  const header = 'Poz.;Nosaukums;Materiāls;Daudzums;Masa, kg'
-  const body = rows.map((row) => `${row.position};"${row.name.replace(/"/g, '""')}";${row.material};${row.quantity};${row.mass.toFixed(3).replace('.', ',')}`)
+export interface BomCsvHeaders {
+  position: string
+  name: string
+  material: string
+  quantity: string
+  mass: string
+}
+
+/** CSV for a spreadsheet (semicolon separated). The headers are passed in the
+ *  interface language; the default keeps the Latvian column names for callers
+ *  that export without a language context. */
+export function bomToCsv(rows: BomRow[], headers?: BomCsvHeaders, decimal: ',' | '.' = ','): string {
+  const labels = headers ?? {
+    position: 'Poz.', name: 'Nosaukums', material: 'Materiāls', quantity: 'Daudzums', mass: 'Masa, kg',
+  }
+  const quoted = (value: string) => `"${value.replace(/"/g, '""')}"`
+  const header = [labels.position, labels.name, labels.material, labels.quantity, labels.mass].join(';')
+  const body = rows.map((row) => [
+    row.position, quoted(row.name), quoted(row.material), row.quantity, row.mass.toFixed(3).replace('.', decimal),
+  ].join(';'))
   return [header, ...body, ''].join('\r\n')
 }
 

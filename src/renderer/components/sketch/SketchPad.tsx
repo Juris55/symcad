@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
 import {
-  Box, Calculator, Check, CheckCheck, Cuboid, Layers, Magnet, Maximize2, Minus, Move3D, Plus, Redo2, RotateCcw, Ruler, Trash2, Undo2, X,
+  Box, Calculator, Check, CheckCheck, Cuboid, Image as ImageIcon, Layers, Lock, LockOpen, Magnet, Maximize2, Minus, Move3D, Plus, Redo2, RotateCcw, Ruler, Scissors, Trash2, Undo2, X,
 } from 'lucide-react'
 import type { BufferGeometry } from 'three'
 import * as THREE from 'three'
 import type { CommandIconName } from '../../../shared/ipc'
 import { TAB_GROUPS } from '../ribbon/commands'
 import { useAppStore } from '../../store/useAppStore'
-import { useMeshStore } from '../../store/useToolStore'
+import { useMeshStore, useToolStore } from '../../store/useToolStore'
 import { useSketchStore } from '../../store/useSketchStore'
 import {
   angleOf, dimensionLabel as formatDimension, dist, entityBounds, mirrorEntity, mirrorPoint, newId, offsetEntity,
@@ -26,6 +26,8 @@ import {
   measureDimension, pickReference, refPoint, setEntityField, type EntityField,
 } from '../../features/sketch/edit'
 import { evaluateExpression } from '../../features/sketch/expression'
+import { entityAnchor, entityLength, linearPatternCopies, virtualSharp } from '../../features/sketch/videoTools'
+import { readImagePixels, traceImageToLines } from '../../features/sketch/sketchExtras'
 import {
   constrainCoincident, constrainEqual, constrainHorizontal, constrainParallel, constrainPerpendicular,
   constrainTangent, constrainVertical, type ConstraintError, type ConstraintResult,
@@ -38,7 +40,7 @@ import {
 const MM_PER_UNIT: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 }
 const TEXT_COLORS = SKETCH_TEXT_COLORS
 const PLANES: SketchPlane[] = ['xy', 'xz', 'yz']
-const OPERATIONS: SketchSolidOperation[] = ['extrude', 'revolve', 'sweep', 'loft']
+const OPERATIONS: SketchSolidOperation[] = ['extrude', 'extrudeCut', 'revolve', 'revolveCut', 'sweep', 'sweepCut', 'loft']
 const SHAPES: SketchTool[] = [
   'line', 'rect', 'rectCenter', 'square', 'squareCenter', 'circle', 'circleCenter', 'circle3pt', 'arc', 'arcCenter',
   'polygon', 'slot', 'ellipse', 'spline', 'polyline', 'point', 'text', 'gear',
@@ -66,7 +68,7 @@ for (const group of TAB_GROUPS.design) {
 }
 
 interface SketchPadProps {
-  onSolid: (geometry: BufferGeometry, name: string, meta: SketchSolidMeta) => void
+  onSolid: (geometry: BufferGeometry, name: string, meta: SketchSolidMeta) => boolean | void
   onNotify: (message: string) => void
   /** A modelling failure: shown in red until dismissed. */
   onError?: (message: string, detail?: string) => void
@@ -141,7 +143,19 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
   const { t } = useTranslation()
   const unit = useAppStore((state) => state.measurementUnit)
   const decimals = useAppStore((state) => state.decimals)
+  const angleDecimals = useAppStore((state) => state.angleDecimals)
+  const measureTool = useToolStore((state) => state.tool)
+  const measureMode = useToolStore((state) => state.measureMode)
+  const measurePoints = useToolStore((state) => state.measurePoints)
+  const measureDistance = useToolStore((state) => state.measureDistance)
+  const measureAngle = useToolStore((state) => state.measureAngle)
+  const measureRadius = useToolStore((state) => state.measureRadius)
+  const addMeasurePoint = useToolStore((state) => state.addMeasurePoint)
+  const clearMeasure = useToolStore((state) => state.clearMeasure)
   const sketch = useSketchStore()
+  // The picture lives in the sketch store, so it is saved with the sketch.
+  const sketchPicture = sketch.picture
+  const setSketchPicture = sketch.setPicture
   const propertiesVisible = useAppStore((state) => state.propertiesVisible)
   const meshes = useMeshStore((state) => state.meshes)
 
@@ -158,6 +172,9 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
   const [cursor, setCursor] = useState<Pt | null>(null)
   const [snapKind, setSnapKind] = useState<string>('free')
   const [filletPicks, setFilletPicks] = useState<{ first?: string; second?: string }>({})
+  const sharpPick = useRef<{ id: string; point: Pt } | null>(null)
+  /** True when a right/middle drag panned the view, so right click does not undo a trim. */
+  const panMoved = useRef(false)
   const [hoverId, setHoverId] = useState<string | null>(null)
   const [dimensionEdit, setDimensionEdit] = useState<{ id: string; x: number; y: number; text: string } | null>(null)
   /**
@@ -167,6 +184,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
   const [quickSize, setQuickSize] = useState<{ id: string; field: EntityField; text: string; sx: number; sy: number } | null>(null)
   /** The dimension list is a panel of its own, so it stays closed until asked for. */
   const [dimsOpen, setDimsOpen] = useState(false)
+  const [pictureBusy, setPictureBusy] = useState(false)
   const panning = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null)
   const dragging = useRef<{ ids: string[]; last: Pt; moved: boolean } | null>(null)
 
@@ -395,6 +413,28 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       return
     }
 
+    // Virtual sharp point: pick two entities and place a point where they
+    // would meet if the corner between them were sharp.
+    if (tool === 'sharpPoint') {
+      const hit = pickEntity(point, state.entities, tolerance)
+      if (!hit) { onNotify(t('ui.sk_pick_entity')); return }
+      const first = sharpPick.current
+      if (!first) {
+        sharpPick.current = { id: hit.entity.id, point }
+        state.select([hit.entity.id])
+        onNotify(t('ui.sk_virtual_sharp_pick'))
+        return
+      }
+      if (first.id === hit.entity.id) { onNotify(t('ui.sk_need_second_entity')); return }
+      const hint = { x: (first.point.x + point.x) / 2, y: (first.point.y + point.y) / 2 }
+      const at = virtualSharp(state.entities, first.id, hit.entity.id, hint)
+      sharpPick.current = null
+      if (!at) { onNotify(t('ui.sk_virtual_sharp_failed')); return }
+      state.addEntities([{ id: newId('sharp'), kind: 'point', at, virtualSharp: true }])
+      onNotify(t('ui.sk_virtual_sharp_added'))
+      return
+    }
+
     if (tool === 'fillet' || tool === 'chamfer') {
       const hit = pickEntity(point, state.entities, tolerance)
       if (!hit) { onNotify(t('ui.sk_pick_entity')); return }
@@ -444,6 +484,40 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
         value: tool === 'dimRadius' ? circle.radius : circle.radius * 2,
         // Bound to the circle, so a typed value drives this exact entity.
         refs: [{ entity: hit.entity.id, anchor: 'center' }],
+      }])
+      return
+    }
+
+    // Path length dimension: one click on an entity measures its full length.
+    if (tool === 'dimPath') {
+      const hit = pickEntity(point, state.entities, tolerance)
+      if (!hit) { onNotify(t('ui.sk_pick_entity')); return }
+      const length = entityLength(hit.entity)
+      if (!(length > 0.01)) { onNotify(t('ui.sk_dim_need_profile')); return }
+      state.addEntities([], [{
+        id: newId('dim'), kind: 'path', points: [entityAnchor(hit.entity)], value: length,
+        refs: [{ entity: hit.entity.id, anchor: 'edge' }],
+      }])
+      return
+    }
+
+    // Angle to the horizontal axis: one click on a line. Hold Shift for a
+    // symmetric (doubled) angle around the axis.
+    if (tool === 'dimAngleAxis') {
+      const hit = pickEntity(point, state.entities, tolerance)
+      if (!hit) { onNotify(t('ui.sk_pick_entity')); return }
+      if (hit.entity.kind !== 'line') { onNotify(t('ui.sk_angle_axis_line')); return }
+      const line = hit.entity
+      const vertex = line.a
+      const other = line.b
+      const length = dist(vertex, other)
+      if (!(length > 0.01)) return
+      const axis = { x: vertex.x + length, y: vertex.y }
+      state.addEntities([], [{
+        id: newId('dim'), kind: 'angle', points: [axis, vertex, other],
+        value: Math.abs(angleOf(vertex, other)),
+        refs: [{ entity: line.id, anchor: 'edge' }],
+        ...(additive ? { doubled: true } : {}),
       }])
       return
     }
@@ -541,6 +615,29 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       state.addEntities(copies)
       // Leave the copies unselected, so another click cannot multiply a pattern
       // that is already there and freeze the sketch with thousands of circles.
+      state.select([])
+      onNotify(`${t('ui.sk_pattern_done')}: ${count}`)
+      return
+    }
+
+    // Linear sketch pattern: select the entities, then click the origin and the
+    // direction of the pattern. Count and spacing come from the footer fields.
+    if (tool === 'linearPattern') {
+      if (!selected.length) {
+        const hit = pickEntity(point, state.entities, tolerance)
+        if (hit) { state.select([hit.entity.id]); onNotify(t('ui.sk_linear_pattern_pick')) }
+        else onNotify(t('ui.sk_need_selection'))
+        return
+      }
+      if (!clicks.length) { setClicks([point]); return }
+      const origin = clicks[0]
+      setClicks([])
+      const count = Math.max(2, Math.min(48, Math.round(state.patternCount)))
+      const spacing = Math.max(0.1, state.patternSpacing)
+      if (count * selected.length > 400) { onNotify(t('ui.sk_pattern_too_many')); return }
+      const copies = linearPatternCopies(selected, origin, point, count, spacing)
+      if (!copies.length) { onNotify(t('ui.sk_linear_pattern_direction')); return }
+      state.addEntities(copies)
       state.select([])
       onNotify(`${t('ui.sk_pattern_done')}: ${count}`)
       return
@@ -695,6 +792,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     const { sx, sy } = pointerPosition(event)
     if (event.button === 1 || event.button === 2) {
       panning.current = { startX: sx, startY: sy, originX: view.x, originY: view.y }
+      panMoved.current = false
       event.currentTarget.setPointerCapture(event.pointerId)
       return
     }
@@ -703,6 +801,16 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     // popup itself stops pointer events, so its own clicks never reach here.
     if (quickSize) setQuickSize(null)
     const world = toWorld(sx, sy)
+    const snapped = snapPoint(world, sketch.entities, sketch.gridStep, { grid: sketch.snapGrid, entity: sketch.snapEntity }, 10 / view.zoom)
+    // The ribbon Measure command must work in the sketch too: pick snapped
+    // sketch points and show the value in the drawing, not in the 3D viewport
+    // that is not rendered while the sketch is open.
+    if (measureTool === 'measure') {
+      setCursor(snapped.point)
+      setSnapKind(snapped.kind)
+      if (measureMode !== 'size') addMeasurePoint([snapped.point.x, snapped.point.y, 0])
+      return
+    }
     // Dragging with the Select tool moves what is under the cursor: press on an
     // element (text notes included) and pull it. Before, elements could only be
     // moved with the two-click Move tool, so a placed text could not be nudged.
@@ -716,12 +824,19 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
         return
       }
     }
-    const snapped = snapPoint(world, sketch.entities, sketch.gridStep, { grid: sketch.snapGrid, entity: sketch.snapEntity }, 10 / view.zoom)
     handleClick(snapped.point, event.shiftKey)
   }
 
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     const { sx, sy } = pointerPosition(event)
+    if (measureTool === 'measure') {
+      const world = toWorld(sx, sy)
+      const snapped = snapPoint(world, sketch.entities, sketch.gridStep, { grid: sketch.snapGrid, entity: sketch.snapEntity }, 10 / view.zoom)
+      setCursor(snapped.point)
+      setSnapKind(snapped.kind)
+      setHoverId(null)
+      return
+    }
     if (dragging.current) {
       const world = toWorld(sx, sy)
       const delta = { x: world.x - dragging.current.last.x, y: world.y - dragging.current.last.y }
@@ -734,6 +849,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       return
     }
     if (panning.current) {
+      if (Math.abs(sx - panning.current.startX) > 2 || Math.abs(sy - panning.current.startY) > 2) panMoved.current = true
       setView((current) => ({
         ...current,
         x: panning.current!.originX + (sx - panning.current!.startX),
@@ -754,9 +870,36 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     dragging.current = null
   }
 
+  // Escape clears a measure pick; choosing a sketch tool leaves measure mode.
+  useEffect(() => {
+    if (measureTool !== 'measure') return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      clearMeasure()
+      useToolStore.getState().setTool('orbit')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [measureTool, clearMeasure])
+  // Opening a sketch leaves 3D measure mode behind. Otherwise the first draw
+  // clicks would be consumed as measure picks and the rectangle would never
+  // appear. The user can start Measure again from the sketch ribbon.
+  useEffect(() => {
+    if (useToolStore.getState().tool === 'measure') useToolStore.getState().setTool('orbit')
+  }, [])
+  const lastSketchTool = useRef(sketch.tool)
+  useEffect(() => {
+    if (lastSketchTool.current !== sketch.tool && measureTool === 'measure') {
+      useToolStore.getState().setTool('orbit')
+    }
+    lastSketchTool.current = sketch.tool
+  }, [sketch.tool, measureTool])
+
   // Tool changes start a fresh constraint / dimension pick.
   useEffect(() => {
     constraintPick.current = null
+    sharpPick.current = null
     setClicks([])
     setFilletPicks({})
     setDimensionEdit(null)
@@ -919,6 +1062,15 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       }
       case 'point': {
         const [cx, cy] = toScreen(entity.at)
+        if (entity.virtualSharp) {
+          return (
+            <g key={entity.id}>
+              <circle cx={cx} cy={cy} r={4.5} fill="none" stroke={stroke} strokeWidth={1.4} strokeDasharray="2 2" />
+              <line x1={cx - 4} y1={cy} x2={cx + 4} y2={cy} stroke={stroke} strokeWidth={1.2} />
+              <line x1={cx} y1={cy - 4} x2={cx} y2={cy + 4} stroke={stroke} strokeWidth={1.2} />
+            </g>
+          )
+        }
         return <circle key={entity.id} cx={cx} cy={cy} r={3} fill={stroke} stroke="none" />
       }
       case 'text': {
@@ -1048,6 +1200,24 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
 
   const renderDimension = (dimension: SketchDimension) => {
     const label = formatDimension(dimension, decimals, unit)
+    if (dimension.kind === 'path') {
+      const anchor = dimension.points[0]
+      if (!anchor) return null
+      const at = toScreen(anchor)
+      return (
+        <g key={dimension.id} className="sketch-dimension">
+          <g className="sketch-dimension-hit" onPointerDown={(event) => { event.stopPropagation(); openDimensionEditor(dimension, at[0] + 6, at[1] - 6) }}>
+            <rect className="sketch-dim-chip" x={at[0] - 4} y={at[1] - 22} width={Math.max(34, label.length * 7) + 16} height={16} rx={4} />
+            <text x={at[0] + 6} y={at[1] - 10} className="sketch-dimension-label" fontSize={10.5}>{label}</text>
+          </g>
+          <g className="sketch-dim-delete" onPointerDown={(event) => { event.stopPropagation(); sketch.removeDimension(dimension.id); onNotify(t('ui.sk_dim_deleted')) }}>
+            <title>{t('ui.sk_delete')}</title>
+            <rect className="sketch-dim-chip" x={at[0] + Math.max(34, label.length * 7) - 2} y={at[1] - 22} width={14} height={16} rx={4} />
+            <text className="sketch-dim-delete-cross" x={at[0] + Math.max(34, label.length * 7) + 5} y={at[1] - 10} fontSize={9}>✕</text>
+          </g>
+        </g>
+      )
+    }
     if (dimension.kind === 'angle') {
       const [first, vertex, third] = dimension.points
       if (!first || !vertex || !third) return null
@@ -1107,6 +1277,74 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     )
   }
 
+  const renderMeasure = () => {
+    if (measureTool !== 'measure') return null
+    const chip = (text: string, x: number, y: number) => {
+      const width = Math.max(40, text.length * 6.2 + 14)
+      return (
+        <g>
+          <rect x={x + 7} y={y - 25} width={width} height={18} rx={4} className="sketch-measure-chip" />
+          <text x={x + 14} y={y - 12} className="sketch-measure-text">{text}</text>
+        </g>
+      )
+    }
+    if (measureMode === 'size') {
+      if (!sketch.entities.length) return null
+      const bounds = sketch.entities.map(entityBounds).reduce((box, next) => ({
+        minX: Math.min(box.minX, next.minX), minY: Math.min(box.minY, next.minY),
+        maxX: Math.max(box.maxX, next.maxX), maxY: Math.max(box.maxY, next.maxY),
+      }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity })
+      const [x1, y1] = toScreen({ x: bounds.minX, y: bounds.maxY })
+      const [x2, y2] = toScreen({ x: bounds.maxX, y: bounds.minY })
+      const label = `${toDisplay(bounds.maxX - bounds.minX).toFixed(decimals)} × ${toDisplay(bounds.maxY - bounds.minY).toFixed(decimals)} ${unit}`
+      return (
+        <g pointerEvents="none" className="sketch-measure">
+          <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} className="sketch-measure-box" />
+          {chip(label, (x1 + x2) / 2 - 30, Math.min(y1, y2) + 6)}
+        </g>
+      )
+    }
+    if (!measurePoints.length) return null
+    const points = measurePoints.map((point) => toScreen({ x: point[0], y: point[1] }))
+    const dot = ([x, y]: [number, number], key: number) => <circle key={key} cx={x} cy={y} r={3} className="sketch-measure-dot" />
+    if (measureMode === 'angle') {
+      const label = points.length < 2 ? t('app.pickSecondPoint')
+        : points.length < 3 ? t('ui.measure_pick_third')
+          : `${(measureAngle ?? 0).toFixed(angleDecimals)}°`
+      return (
+        <g pointerEvents="none" className="sketch-measure">
+          {points.length > 1 && <line x1={points[0][0]} y1={points[0][1]} x2={points[1][0]} y2={points[1][1]} />}
+          {points.length > 2 && <line x1={points[1][0]} y1={points[1][1]} x2={points[2][0]} y2={points[2][1]} />}
+          {points.map(dot)}
+          {chip(label, points[Math.min(1, points.length - 1)][0], points[Math.min(1, points.length - 1)][1])}
+        </g>
+      )
+    }
+    if (measureMode === 'radius') {
+      const label = points.length < 2 ? t('app.pickSecondPoint')
+        : points.length < 3 ? t('ui.measure_pick_third')
+          : measureRadius === null || measureRadius === 0 ? t('ui.measure_pick_third')
+            : `R ${toDisplay(measureRadius).toFixed(decimals)} ${unit} · Ø ${toDisplay(measureRadius * 2).toFixed(decimals)} ${unit}`
+      return (
+        <g pointerEvents="none" className="sketch-measure">
+          {points.length > 1 && <line x1={points[0][0]} y1={points[0][1]} x2={points[1][0]} y2={points[1][1]} />}
+          {points.length > 2 && <line x1={points[1][0]} y1={points[1][1]} x2={points[2][0]} y2={points[2][1]} />}
+          {points.length > 2 && <line x1={points[2][0]} y1={points[2][1]} x2={points[0][0]} y2={points[0][1]} />}
+          {points.map(dot)}
+          {chip(label, points[Math.min(1, points.length - 1)][0], points[Math.min(1, points.length - 1)][1])}
+        </g>
+      )
+    }
+    const label = measureDistance === null ? t('app.pickSecondPoint') : `${toDisplay(measureDistance).toFixed(decimals)} ${unit}`
+    return (
+      <g pointerEvents="none" className="sketch-measure">
+        {points.length > 1 && <line x1={points[0][0]} y1={points[0][1]} x2={points[1][0]} y2={points[1][1]} />}
+        {points.map(dot)}
+        {chip(label, (points[0][0] + (points[1]?.[0] ?? points[0][0])) / 2 - 20, (points[0][1] + (points[1]?.[1] ?? points[0][1])) / 2)}
+      </g>
+    )
+  }
+
   const createSolid = () => {
     const state = useSketchStore.getState()
     const operation = state.solidOp
@@ -1119,17 +1357,21 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       symmetric: state.symmetric,
     })
     if (!result.geometry) {
-      const key = result.error === 'sweep_path' ? 'ui.sk_sweep_path'
-        : result.error === 'loft_loops' ? 'ui.sk_loft_loops'
-          : result.error === 'construction_only' ? 'ui.sk_construction_only' : 'ui.sk_no_profile'
+      const error = result.error ?? 'no_profile'
+      const key = error === 'sweep_path' ? 'ui.sk_sweep_path'
+        : error === 'loft_loops' ? 'ui.sk_loft_loops'
+          : error === 'construction_only' ? 'ui.sk_construction_only'
+            : error === 'axis_cross' ? 'ui.sk_axis_cross'
+              : error === 'build_failed' ? 'ui.sk_build_failed' : 'ui.sk_no_profile'
       // A profile that cannot become a solid is a real modelling error, not a
-      // friendly hint: it stays in the red error list.
-      if (onError) onError(t(key), `${t(`ui.sk_op_${operation}`)} · ${result.error ?? 'no_profile'}`)
+      // friendly hint: it stays in the red error list. Both lines are
+      // translated; the raw error code stays in the console only.
+      if (onError) onError(t(key), `${t(`ui.sk_op_${operation}`)} · ${t(`ui.sk_err_detail_${error}`, { defaultValue: error })}`)
       else onNotify(t(key))
       return
     }
     const linked = state.solidLink?.operation === operation
-    onSolid(result.geometry, t(`ui.sk_op_${operation}`), {
+    const accepted = onSolid(result.geometry, t(`ui.sk_op_${operation}`), {
       operation,
       depth: state.depth,
       start: state.start,
@@ -1138,7 +1380,9 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       symmetric: state.symmetric,
       linkedMeshId: linked ? state.solidLink!.meshId : undefined,
     })
-    onNotify(linked ? t('ui.sk_rebuilt') : `${t('ui.sk_created')}: ${t(`ui.sk_op_${operation}`)}`)
+    if (accepted === false) return
+    const isCut = operation === 'extrudeCut' || operation === 'revolveCut' || operation === 'sweepCut'
+    if (!isCut) onNotify(linked ? t('ui.sk_rebuilt') : `${t('ui.sk_created')}: ${t(`ui.sk_op_${operation}`)}`)
     state.closeSolid()
   }
 
@@ -1155,9 +1399,66 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
 
   const operationIcon = (operation: SketchSolidOperation) => {
     if (operation === 'extrude') return <Cuboid size={14} />
+    if (operation === 'extrudeCut') return <Scissors size={14} />
     if (operation === 'revolve') return <RotateCcw size={14} />
+    if (operation === 'revolveCut') return <Scissors size={14} />
     if (operation === 'sweep') return <Move3D size={14} />
+    if (operation === 'sweepCut') return <Scissors size={14} />
     return <Layers size={14} />
+  }
+
+  const onPictureFile = (file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? '')
+      if (!dataUrl) { onNotify(t('ui.pic_none')); return }
+      const image = new Image()
+      image.onload = () => {
+        setSketchPicture({ dataUrl, width: image.naturalWidth || 64, height: image.naturalHeight || 64, mmWidth: 80 })
+        onNotify(t('ui.pic_loaded'))
+      }
+      image.onerror = () => onNotify(t('ui.pic_none'))
+      image.src = dataUrl
+    }
+    reader.onerror = () => onNotify(t('ui.pic_none'))
+    reader.readAsDataURL(file)
+  }
+
+  const runAutoTrace = async () => {
+    if (!sketchPicture) { onNotify(t('ui.pic_none')); return }
+    setPictureBusy(true)
+    try {
+      const pixels = await readImagePixels(sketchPicture.dataUrl, 64)
+      const existing = useSketchStore.getState().entities
+      const traced = traceImageToLines(pixels, {
+        widthMm: sketchPicture.mmWidth, threshold: 128, minLength: 0.4, maxLines: 300, existing,
+      })
+      if (!traced.length) { onNotify(t('ui.pic_no_new')); return }
+      useSketchStore.getState().addEntities(traced)
+      onNotify(t('ui.pic_traced', { count: traced.length }))
+    } catch {
+      onNotify(t('ui.pic_no_contour'))
+    } finally {
+      setPictureBusy(false)
+    }
+  }
+
+  const toggleDimensionLock = (dimension: SketchDimension) => {
+    if (dimension.kind !== 'linear') return
+    const state = useSketchStore.getState()
+    if (dimension.orientLock) {
+      const unlocked = { ...dimension, orientLock: undefined }
+      state.setDimensions(state.dimensions.map((entry) => entry.id === dimension.id
+        ? measureDimension(unlocked, state.entities) : entry))
+      onNotify(t('ui.dim_locked_off'))
+      return
+    }
+    const [start, end] = dimension.points
+    const horizontal = !start || !end || Math.abs(end.x - start.x) >= Math.abs(end.y - start.y)
+    const locked = measureDimension({ ...dimension, orientLock: horizontal ? 'horizontal' : 'vertical' }, state.entities)
+    state.setDimensions(state.dimensions.map((entry) => entry.id === dimension.id ? locked : entry))
+    onNotify(t('ui.dim_locked_on', { axis: t(horizontal ? 'ui.dim_axis_h' : 'ui.dim_axis_v') }))
   }
 
   return (
@@ -1189,7 +1490,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
             <input type="number" min={0.1} step={0.5} value={sketch.gridStep} onChange={(event) => sketch.setOption('gridStep', Math.max(0.1, Number(event.currentTarget.value) || 1))} />
             <small>mm</small>
           </label>
-          <button type="button" className={`sketch-icon${dimsOpen && sketch.dimensions.length > 0 ? ' on' : ''}`} title={t('ui.sk_dims_title')} onClick={() => setDimsOpen((open) => !open)}><Ruler size={15} /></button>
+          <button type="button" data-sketch-dims-toggle className={`sketch-icon${dimsOpen && sketch.dimensions.length > 0 ? ' on' : ''}`} title={t('ui.sk_dims_title')} onClick={() => setDimsOpen((open) => !open)}><Ruler size={15} /></button>
           <button type="button" className="sketch-icon" title={t('ui.sk_zoom_fit')} onClick={fitView}><Maximize2 size={15} /></button>
           <button type="button" className="sketch-icon" title={t('ui.sk_zoom_in', { defaultValue: 'Zoom in' })} onClick={() => zoomStep(1)}><Plus size={15} /></button>
           <button type="button" className="sketch-icon" title={t('ui.sk_zoom_out', { defaultValue: 'Zoom out' })} onClick={() => zoomStep(-1)}><Minus size={15} /></button>
@@ -1222,7 +1523,14 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                 openQuickSize(hit.entity, event.clientX - rect.left, event.clientY - rect.top)
               }
             }}
-            onContextMenu={(event) => event.preventDefault()}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              // Right click in Trim mode undoes the last trim without leaving the tool.
+              if (sketch.tool === 'trim' && !panMoved.current) {
+                const state = useSketchStore.getState()
+                if (state.past.length) { state.undo(); onNotify(t('ui.sk_trim_undo')) }
+              }
+            }}
           >
             <rect width={size.w} height={size.h} fill="transparent" />
             {gridLines.vertical.map(([x, major], index) => (
@@ -1241,10 +1549,29 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                 </g>
               )
             })()}
+            {sketchPicture && (() => {
+              const pictureHeight = sketchPicture.mmWidth * sketchPicture.height / Math.max(1, sketchPicture.width)
+              const [px1, py1] = toScreen({ x: -sketchPicture.mmWidth / 2, y: pictureHeight / 2 })
+              const [px2, py2] = toScreen({ x: sketchPicture.mmWidth / 2, y: -pictureHeight / 2 })
+              return (
+                <image
+                  data-sketch-picture-image
+                  href={sketchPicture.dataUrl}
+                  x={Math.min(px1, px2)}
+                  y={Math.min(py1, py2)}
+                  width={Math.abs(px2 - px1)}
+                  height={Math.abs(py2 - py1)}
+                  opacity={0.45}
+                  preserveAspectRatio="none"
+                  pointerEvents="none"
+                />
+              )
+            })()}
             {sketch.entities.map((entity) => renderEntity(entity))}
             {sketch.dimensions.map(renderDimension)}
             {previewEntities.map((entity) => renderEntity(entity as SketchEntity, true))}
             {guide()}
+            {renderMeasure()}
             {cursor && (
               <g pointerEvents="none">
                 <circle cx={toScreen(cursor)[0]} cy={toScreen(cursor)[1]} r={snapKind === 'free' ? 2.2 : 3.2} fill="none" stroke="#ffd166" strokeWidth={1.3} />
@@ -1253,7 +1580,47 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
               </g>
             )}
           </svg>
-          <div className="sketch-hint">{t('ui.sk_hint')}</div>
+          <div className="sketch-hint">{measureTool === 'measure'
+            ? measureMode === 'size' ? t('ui.measure_size_sketch')
+              : measureMode === 'angle' ? t('ui.measure_angle_hint')
+                : measureMode === 'radius' ? t('ui.measure_radius_hint') : t('app.measureHint')
+            : t('ui.sk_hint')}</div>
+          <div
+            className="sketch-picture-panel"
+            data-sketch-picture
+            style={{ position: 'absolute', left: 10, bottom: 34, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', background: 'var(--panel-raised, #1c2229)', color: 'var(--text, #e6edf3)', border: '1px solid var(--border, #2b3440)', borderRadius: 6, padding: '5px 8px', fontSize: 11, zIndex: 4, maxWidth: 'calc(100% - 24px)' }}
+          >
+            <strong><ImageIcon size={12} /> {t('ui.pic_title')}</strong>
+            <label style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <input
+                data-sketch-picture-input
+                type="file"
+                accept="image/*"
+                style={{ display: 'none' }}
+                onChange={(event) => { onPictureFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}
+              />
+              <span>{t('ui.pic_choose')}</span>
+            </label>
+            {sketchPicture && (
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {t('ui.pic_width')}
+                <input
+                  data-sketch-picture-width
+                  type="number"
+                  min={1}
+                  style={{ width: 56 }}
+                  value={sketchPicture.mmWidth}
+                  onChange={(event) => setSketchPicture({ ...sketchPicture, mmWidth: Math.max(1, Number(event.currentTarget.value) || 1) })}
+                />
+              </label>
+            )}
+            <button type="button" data-sketch-autotrace disabled={!sketchPicture || pictureBusy} onClick={() => void runAutoTrace()}>
+              {t('ui.pic_autotrace')}
+            </button>
+            {sketchPicture && (
+              <button type="button" data-sketch-picture-clear onClick={() => setSketchPicture(null)}>{t('ui.pic_clear')}</button>
+            )}
+          </div>
           {sketch.tool === 'text' && (
             <div className="sketch-text-panel">
               <label>
@@ -1511,6 +1878,17 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                         dimension.kind === 'angle' ? value : value * (MM_PER_UNIT[unit] || 1),
                       )}
                     />
+                    {dimension.kind === 'linear' && (
+                      <button
+                        type="button"
+                        data-dim-lock={dimension.id}
+                        className={`sketch-dim-lock${dimension.orientLock ? ' on' : ''}`}
+                        title={t(dimension.orientLock ? 'ui.dim_unlock' : 'ui.dim_lock')}
+                        aria-label={t(dimension.orientLock ? 'ui.dim_unlock' : 'ui.dim_lock')}
+                        aria-pressed={Boolean(dimension.orientLock)}
+                        onClick={() => toggleDimensionLock(dimension)}
+                      >{dimension.orientLock ? <Lock size={12} /> : <LockOpen size={12} />}</button>
+                    )}
                     <button
                       type="button"
                       title={t('ui.sk_calc_hint')}
@@ -1534,7 +1912,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                   </button>
                 ))}
               </div>
-              {sketch.solidOp === 'extrude' && (
+              {(sketch.solidOp === 'extrude' || sketch.solidOp === 'extrudeCut') && (
                 <>
                   <label className="sketch-solid-field">{t('ui.sk_depth')}
                     <input type="number" step={1} value={toDisplay(sketch.depth)} onChange={(event) => sketch.setOption('depth', Math.max(0.2, (Number(event.currentTarget.value) || 1) * (MM_PER_UNIT[unit] || 1)))} />
@@ -1545,9 +1923,10 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                     <small>{unit}</small>
                   </label>
                   <p className="sketch-solid-note">{t('ui.sk_start_hint')}</p>
+                  {sketch.solidOp === 'extrudeCut' && <p className="sketch-solid-note">{t('ui.sk_cut_note')}</p>}
                 </>
               )}
-              {sketch.solidOp === 'revolve' && (
+              {(sketch.solidOp === 'revolve' || sketch.solidOp === 'revolveCut') && (
                 <>
                   <label className="sketch-solid-field">{t('ui.sk_angle')}
                     <input type="number" step={5} min={1} max={360} value={sketch.angle} onChange={(event) => sketch.setOption('angle', Math.min(360, Math.max(1, Number(event.currentTarget.value) || 360)))} />
@@ -1559,10 +1938,12 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                   </div>
                 </>
               )}
-              {sketch.solidOp === 'sweep' && <p className="sketch-solid-note">{t('ui.sk_sweep_note')}</p>}
+              {sketch.solidOp === 'revolveCut' && <p className="sketch-solid-note">{t('ui.sk_cut_note')}</p>}
+              {(sketch.solidOp === 'sweep' || sketch.solidOp === 'sweepCut') && <p className="sketch-solid-note">{t('ui.sk_sweep_note')}</p>}
+              {sketch.solidOp === 'sweepCut' && <p className="sketch-solid-note">{t('ui.sk_cut_note')}</p>}
               {sketch.solidOp === 'loft' && <p className="sketch-solid-note">{t('ui.sk_loft_note')}</p>}
               <label className="sketch-solid-check">
-                <input type="checkbox" checked={sketch.symmetric} onChange={(event) => sketch.setOption('symmetric', event.currentTarget.checked)} disabled={sketch.solidOp !== 'extrude'} />
+                <input type="checkbox" checked={sketch.symmetric} onChange={(event) => sketch.setOption('symmetric', event.currentTarget.checked)} disabled={sketch.solidOp !== 'extrude' && sketch.solidOp !== 'extrudeCut'} />
                 {t('ui.sk_symmetric')}
               </label>
               <button type="button" className="sketch-solid-create" onClick={createSolid}>
@@ -1638,6 +2019,22 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
         {sketch.tool === 'circularPattern' && (
           <span className="sketch-foot-item sketch-foot-hint">{t('ui.sk_pattern_hint')}</span>
         )}
+        {sketch.tool === 'linearPattern' && (
+          <>
+            <label className="sketch-inline-field">{t('ui.sk_pattern_count')}
+              <input type="number" min={2} max={48} step={1} value={sketch.patternCount} onChange={(event) => sketch.setOption('patternCount', Math.max(2, Math.min(48, Math.round(Number(event.currentTarget.value) || 2))))} />
+            </label>
+            <label className="sketch-inline-field">{t('ui.sk_pattern_spacing')}
+              <input type="number" min={0.1} step={1} value={sketch.patternSpacing} onChange={(event) => sketch.setOption('patternSpacing', Math.max(0.1, Number(event.currentTarget.value) || 10))} />
+              <small>{unit}</small>
+            </label>
+            <span className="sketch-foot-item sketch-foot-hint">{t('ui.sk_linear_pattern_hint')}</span>
+          </>
+        )}
+        {(sketch.tool === 'dimPath' || sketch.tool === 'dimAngleAxis' || sketch.tool === 'sharpPoint') && (
+          <span className="sketch-foot-item sketch-foot-hint">{t(`ui.sk_${sketch.tool}_hint`)}</span>
+        )}
+        {sketch.tool === 'trim' && <span className="sketch-foot-item sketch-foot-hint">{t('ui.sk_trim_undo_hint')}</span>}
         <span className="sketch-foot-spacer" />
         {sketch.selection.length > 0 && (
           <>

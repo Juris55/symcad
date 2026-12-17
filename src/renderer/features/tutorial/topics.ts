@@ -4,8 +4,8 @@ export type TutorialKind =
   | 'start' | 'create' | 'sketch' | 'feature' | 'pattern' | 'boolean' | 'thread'
   | 'gear' | 'pulley' | 'drawing' | 'tree' | 'import' | 'export' | 'library'
   | 'settings' | 'view' | 'ai' | 'shortcut' | 'sheet' | 'sheetFlat' | 'sheetApps' | 'assembly'
-  | 'measure' | 'inspect' | 'search' | 'first' | 'hinge' | 'holeMark' | 'holeRemove' | 'holeShapes'
-  | 'whatsNew' | 'mfgImage' | 'adv'
+  | 'measure' | 'inspect' | 'search' | 'first' | 'reference' | 'hinge' | 'holeMark' | 'holeRemove' | 'holeShapes'
+  | 'whatsNew' | 'mfgImage' | 'adv' | 'sketchBox' | 'sketchHandle'
   | 'mfgOverview' | 'mfgFlow' | 'mfgParts' | 'mfgSides' | 'mfgDoors' | 'mfgShelves' | 'mfgHeight'
   | 'mfgJoinery' | 'mfgSim' | 'mfgGate' | 'mfgLaser' | 'mfgNesting' | 'mfgSettings' | 'mfgExtended'
   | 'mfgProjects' | 'mfgSplit' | 'mfgLabels' | 'mfgQr' | 'mfgEdit' | 'mfgHardware'
@@ -25,8 +25,9 @@ export interface TutorialTopic {
 export const TUTORIAL_GROUPS: TutorialGroup[] = ['start', 'design', 'solid', 'sheet', 'patterns', 'library', 'files', 'inspect', 'manufacturing', 'advanced', 'settings']
 
 export const TUTORIAL_TOPICS: TutorialTopic[] = [
-  { id: 'first-steps', group: 'start', titleKey: 'start.tutorial', kind: 'first', image: 'start.png' },
-  { id: 'whats-new', group: 'start', titleKey: 'tutorial.t_whats_new', kind: 'whatsNew', image: 'mfg-furniture3d.png', detailKey: 'detail_whats_new' },
+  { id: 'first-steps', group: 'start', titleKey: 'start.tutorial', kind: 'first', image: 'start.png', detailKey: 'detail_whats_new' },
+  { id: 'whats-new', group: 'start', titleKey: 'tutorial.t_whats_new', kind: 'whatsNew', image: 'mfg-furniture3d.png', detailKey: 'detail_whats_new_01375' },
+  { id: 'reference-drawing', group: 'start', titleKey: 'ui.reference_image', kind: 'reference', image: 'workspace.png', detailKey: 'detail_reference' },
   { id: 'start-screen', group: 'start', titleKey: 'start.title', kind: 'start', image: 'start.png' },
   { id: 'workspace', group: 'start', titleKey: 'app.workspace', kind: 'view', image: 'workspace.png' },
   { id: 'new-part', group: 'start', titleKey: 'start.new_part', kind: 'create', tab: 'app.design', commandKey: 'app.newDesign', image: 'start.png' },
@@ -45,6 +46,8 @@ export const TUTORIAL_TOPICS: TutorialTopic[] = [
   { id: 'sketch-pattern', group: 'design', titleKey: 'ui.tut_sketch_pattern', kind: 'pattern', tab: 'app.design', commandKey: 'app.patternSketch', image: 'sketch-pattern.png', detailKey: 'detail_sketch_pattern' },
   { id: 'many-holes', group: 'patterns', titleKey: 'ui.tut_many_holes', kind: 'pattern', tab: 'app.design', commandKey: 'app.mirrorSketch', image: 'many-holes-sketch.png', detailKey: 'detail_many_holes' },
   { id: 'finish-sketch', group: 'design', titleKey: 'ui.sk_finish', kind: 'sketch', tab: 'app.design', image: 'extrude.png' },
+  { id: 'box-from-sketches', group: 'design', titleKey: 'tutorial.t_box_sketches', kind: 'sketchBox', tab: 'app.design', commandKey: 'app.sketchCreate', image: 'box-lid.png', detailKey: 'detail_box_sketches' },
+  { id: 'universal-handle', group: 'design', titleKey: 'tutorial.t_universal_handle', kind: 'sketchHandle', tab: 'app.solid', commandKey: 'ui.universal_handle', image: 'housing.png', detailKey: 'detail_universal_handle' },
 
   { id: 'extrude', group: 'solid', titleKey: 'app.extrude', kind: 'create', tab: 'app.solid', commandKey: 'app.extrude', image: 'extrude.png' },
   { id: 'revolve', group: 'solid', titleKey: 'app.revolve', kind: 'create', tab: 'app.solid', commandKey: 'app.revolve', image: 'housing.png' },
@@ -274,6 +277,7 @@ export const TUTORIAL_IMAGE_KEYS: Record<string, string> = {
   'mfg-hardware.png': 'mfg-hardware',
   'mfg-materials.png': 'mfg-materials', 'mfg-catalog.png': 'mfg-catalog', 'mfg-cutlayout.png': 'mfg-cutlayout',
   'mfg-part-ops.png': 'mfg-part-ops', 'mfg-fittings.png': 'mfg-fittings', 'settings-updates.png': 'settings-updates',
+  'solid-colors.png': 'solid-colors', 'skeleton-view.png': 'skeleton-view', 'measure-size.png': 'measure-size',
   // Advanced tools chapters.
   'adv-overview.png': 'adv-overview', 'adv-exchange.png': 'adv-exchange', 'adv-drawings.png': 'adv-drawings',
   'adv-kinematics.png': 'adv-kinematics', 'adv-fea.png': 'adv-fea', 'adv-standards.png': 'adv-standards',
@@ -288,13 +292,16 @@ export const TUTORIAL_IMAGE_KEYS: Record<string, string> = {
  * picture, while the second image may reuse a family photo.
  */
 export const TUTORIAL_GALLERY: Record<string, string[]> = {
-  'first-steps': ['start.png', 'box.png', 'hole-threaded4.png', 'hinge.png'],
-  'whats-new': ['mfg-furniture3d.png', 'mfg-projects.png', 'mfg-edit.png'],
+  'first-steps': ['start.png', 'mfg-projects.png', 'mfg-edit.png', 'mfg-hardware.png', 'mfg-overview.png', 'mfg-split.png', 'mfg-laser.png', 'mfg-nesting.png', 'mfg-sim.png', 'hole-shapes.png', 'hole-heads.png', 'solid-colors.png', 'skeleton-view.png', 'measure-size.png'],
+  'reference-drawing': ['workspace.png', 'box.png', 'extrude.png', 'boolean.png', 'primitive-family.png'],
+  'whats-new': ['mfg-furniture3d.png', 'mfg-projects.png', 'mfg-edit.png', 'mfg-hardware.png', 'mfg-overview.png', 'mfg-split.png', 'mfg-laser.png', 'mfg-nesting.png', 'mfg-sim.png', 'hole-shapes.png', 'hole-heads.png', 'solid-colors.png', 'skeleton-view.png', 'measure-size.png', 'settings-updates.png'],
   'start-screen': ['start.png'],
   workspace: ['workspace.png'],
   'new-part': ['sketch.png', 'workspace.png'],
   'new-assembly': ['assembly-bolt-nut.png', 'assembly-box-screws.png', 'box-lid.png'],
   'box-lid': ['box-lid.png', 'assembly-box-screws.png', 'box-shell.png'],
+  'box-from-sketches': ['box-lid.png', 'box-shell.png', 'sketch.png', 'extrude.png'],
+  'universal-handle': ['housing.png', 'revolve.png', 'sketch.png', 'extrude.png'],
   open: ['library.png', 'add-to-library.png'],
   save: ['workspace.png', 'tree.png'],
   recent: ['start.png', 'truck.png'],

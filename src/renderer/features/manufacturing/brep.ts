@@ -354,7 +354,7 @@ export function exportStepBrep(parts: BrepPart[], options: BrepExportOptions = {
     'ISO-10303-21;',
     'HEADER;',
     "FILE_DESCRIPTION(('SymCad analytic B-Rep (planes and cylinders merged into faces)'),'2;1');",
-    `FILE_NAME('${(options.name ?? 'SymCad').replace(/'/g, '')}','${timestamp}',('${options.author ?? 'SymCad'}'),('SymCad'),'SymCad 0.13.73','SymCad','');`,
+    `FILE_NAME('${(options.name ?? 'SymCad').replace(/'/g, '')}','${timestamp}',('${options.author ?? 'SymCad'}'),('SymCad'),'SymCad 0.13.75','SymCad','');`,
     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 2 1 1 }'));",
     'ENDSEC;',
     'DATA;',

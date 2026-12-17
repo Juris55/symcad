@@ -238,7 +238,7 @@ const main = async () => {
     record('Izklāšana: izlietojums un izmaksa', /Izlietojums:\s*[\d.]+ %/.test(nesting) && /€/.test(nesting), (nesting.match(/Izlietojums:\s*[\d.]+ %/) || [''])[0])
     const cutList = await clickText(client, '[role="dialog"] button', 'Griezumu saraksts')
     const cutListFile = await waitExport('.csv', 'cut-list')
-    record('Izklāšana: griezumu saraksts', cutList.ok && /Sheet;Pos;Part/.test(cutListFile.contents) && /Utilisation/.test(cutListFile.contents), cutListFile.file.split(/[\\/]/).at(-1))
+    record('Izklāšana: griezumu saraksts', cutList.ok && /Loksne;Pozīcija;Detaļa/.test(cutListFile.contents) && /Durtiņas/.test(cutListFile.contents), cutListFile.file.split(/[\\/]/).at(-1))
     await clickText(client, '[role="dialog"] button', 'Eksportēt DXF')
     const nestDxf = await waitExport('.dxf', 'nesting')
     record('Izklāšana: DXF ar atgriezumiem', /SHEET/.test(nestDxf.contents) && /OFFCUT/.test(nestDxf.contents), nestDxf.file.split(/[\\/]/).at(-1))

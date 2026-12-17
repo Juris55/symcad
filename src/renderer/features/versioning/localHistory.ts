@@ -27,6 +27,7 @@ export interface HistorySnapshot {
 
 const MAX_TOTAL_BYTES = 3_500_000
 const MAX_SNAPSHOTS = 20
+const PART_DIMENSION_KEYS = ['width', 'depth', 'height', 'holeDiameter', 'holeSpacing'] as const
 
 function trianglesOfBuffer(base64?: string): number {
   if (!base64) return 0
@@ -39,13 +40,18 @@ export function summarizeDocument(contents: string): SnapshotSummary {
   try {
     const document = JSON.parse(contents) as {
       name?: string
-      part?: Record<string, number>
+      part?: Record<string, unknown>
       sketches?: unknown[]
       configurations?: unknown[]
       meshes?: Array<{ geometry?: { position?: string } }>
     }
     const meshes = document.meshes ?? []
     const triangles = meshes.reduce((total, mesh) => total + trianglesOfBuffer(mesh.geometry?.position), 0)
+    const part: Record<string, number> = {}
+    for (const key of PART_DIMENSION_KEYS) {
+      const value = document.part?.[key]
+      if (typeof value === 'number' && Number.isFinite(value)) part[key] = value
+    }
     return {
       name: String(document.name ?? 'SymCad'),
       meshes: meshes.length,
@@ -53,30 +59,71 @@ export function summarizeDocument(contents: string): SnapshotSummary {
       sketches: Array.isArray(document.sketches) ? document.sketches.length : 0,
       configurations: Array.isArray(document.configurations) ? document.configurations.length : 0,
       bytes: contents.length,
-      part: { ...(document.part ?? {}) },
+      part,
     }
   } catch {
     return { name: 'SymCad', meshes: 0, triangles: 0, sketches: 0, configurations: 0, bytes: contents.length, part: {} }
   }
 }
 
-/** Human-readable changes between two snapshots. */
-export function compareSnapshots(first: HistorySnapshot, second: HistorySnapshot): string[] {
-  const changes: string[] = []
+export type SnapshotChangeKind = 'meshes' | 'triangles' | 'sketches' | 'configurations' | 'part' | 'geometry'
+
+export interface SnapshotChange {
+  kind: SnapshotChangeKind
+  key?: string
+  before?: string
+  after?: string
+}
+
+/** Serialized documents carry a save timestamp; it must not count as a geometry change. */
+function comparableContents(contents: string): string {
+  try {
+    const parsed = JSON.parse(contents) as Record<string, unknown>
+    if (parsed && typeof parsed === 'object') {
+      delete parsed.savedAt
+      return JSON.stringify(parsed)
+    }
+  } catch { /* older or foreign text is compared as-is */ }
+  return contents
+}
+
+/** Structured differences between two snapshots, ready for localized labels. */
+export function compareSnapshotChanges(first: HistorySnapshot, second: HistorySnapshot): SnapshotChange[] {
+  const changes: SnapshotChange[] = []
   const a = first.summary
   const b = second.summary
-  if (a.meshes !== b.meshes) changes.push(`meshes: ${a.meshes} → ${b.meshes}`)
-  if (a.triangles !== b.triangles) changes.push(`triangles: ${a.triangles} → ${b.triangles}`)
-  if (a.sketches !== b.sketches) changes.push(`sketches: ${a.sketches} → ${b.sketches}`)
-  if (a.configurations !== b.configurations) changes.push(`configurations: ${a.configurations} → ${b.configurations}`)
-  const keys = new Set([...Object.keys(a.part), ...Object.keys(b.part)])
+  const counts: Array<['meshes' | 'triangles' | 'sketches' | 'configurations', number, number]> = [
+    ['meshes', a.meshes, b.meshes],
+    ['triangles', a.triangles, b.triangles],
+    ['sketches', a.sketches, b.sketches],
+    ['configurations', a.configurations, b.configurations],
+  ]
+  for (const [kind, before, after] of counts) {
+    if (before !== after) changes.push({ kind, before: String(before), after: String(after) })
+  }
+  const dimensionKeys = new Set<string>(PART_DIMENSION_KEYS)
+  const keys = new Set([...Object.keys(a.part), ...Object.keys(b.part)].filter((key) => dimensionKeys.has(key)))
   for (const key of keys) {
     const before = a.part[key]
     const after = b.part[key]
-    if (before !== after) changes.push(`${key}: ${before ?? '—'} → ${after ?? '—'}`)
+    if (before !== after) changes.push({ kind: 'part', key, before: before === undefined ? '—' : String(before), after: after === undefined ? '—' : String(after) })
   }
-  if (!changes.length && first.contents !== second.contents) changes.push('geometry updated, sizes unchanged')
+  if (!changes.length && comparableContents(first.contents) !== comparableContents(second.contents)) changes.push({ kind: 'geometry' })
   return changes
+}
+
+/** Human-readable changes between two snapshots, in English for logs and tests. */
+export function compareSnapshots(first: HistorySnapshot, second: HistorySnapshot): string[] {
+  return compareSnapshotChanges(first, second).map((change) => {
+    switch (change.kind) {
+      case 'meshes': return `meshes: ${change.before} → ${change.after}`
+      case 'triangles': return `triangles: ${change.before} → ${change.after}`
+      case 'sketches': return `sketches: ${change.before} → ${change.after}`
+      case 'configurations': return `configurations: ${change.before} → ${change.after}`
+      case 'part': return `${change.key}: ${change.before} → ${change.after}`
+      default: return 'geometry updated, sizes unchanged'
+    }
+  })
 }
 
 interface StorageLike {

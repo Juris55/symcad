@@ -15,6 +15,13 @@ interface FeatureTreePanelProps {
 
 const ADDABLE: FeatureKind[] = ['boss', 'hole', 'pocket', 'ventPattern']
 
+const PARAM_LABEL_OVERRIDES: Partial<Record<FeatureKind, Record<string, string>>> = {
+  importedBase: {
+    width: 'ui.ft_size_x', height: 'ui.ft_size_y', length: 'ui.ft_size_z',
+    x: 'ui.p_x', y: 'ui.p_y', z: 'ui.p_z',
+  },
+}
+
 /**
  * SolidWorks-style feature tree: rows are replayed top to bottom, so deleting a
  * row removes that operation from the solid and moving a row changes the order.
@@ -54,19 +61,21 @@ export default function FeatureTreePanel({ mesh, onChange }: FeatureTreePanelPro
     if (op.kind === 'boss') return `Ø${p.diameter ?? 0} × ${p.height ?? 0}`
     if (op.kind === 'hole') return `Ø${p.diameter ?? 0} × ${p.depth ?? 0}`
     if (op.kind === 'pocket') return `${p.width ?? 0} × ${p.height ?? 0} × ${p.depth ?? 0}`
-    if (op.kind === 'importedBase') return `${Math.round(p.length ?? 0)} × ${Math.round(p.width ?? 0)} × ${Math.round(p.height ?? 0)}`
+    if (op.kind === 'importedBase') return `${Math.round(p.width ?? 0)} × ${Math.round(p.height ?? 0)} × ${Math.round(p.length ?? 0)}`
     return `${p.count ?? 0} × ${p.width ?? 0} × ${p.height ?? 0}`
   }
 
   const active = ops.find((op) => op.id === selected)
+  const hasImportedStep = ops.some((op) => op.kind === 'importedBase')
 
   return (
     <div className="property-section feature-tree">
       <div className="property-heading">{t('ui.ft_title', { defaultValue: 'Feature tree' })}<ChevronDown size={13} /></div>
       <p className="su-note">{t('ui.ft_hint', { defaultValue: 'Steps run top to bottom. Move, disable or delete a step and the part is rebuilt.' })}</p>
+      {hasImportedStep && <p className="su-note" data-ft-imported-note>{t('ui.ft_imported_note', { defaultValue: 'STL body with editable size. Change width, height or length to resize it.' })}</p>}
       <ol className="ft-list">
         {ops.map((op, index) => (
-          <li key={op.id} className={`ft-row${selected === op.id ? ' on' : ''}${op.enabled === false ? ' off' : ''}`}>
+          <li key={op.id} data-ft-kind={op.kind} className={`ft-row${selected === op.id ? ' on' : ''}${op.enabled === false ? ' off' : ''}`}>
             <button type="button" className="ft-main" onClick={() => setSelected(op.id)}>
               <span className="ft-index">{index + 1}</span>
               <span className="ft-name">{op.label ? t(op.label) : t(FEATURE_LABEL_KEYS[op.kind], { defaultValue: op.kind })}</span>
@@ -86,8 +95,8 @@ export default function FeatureTreePanel({ mesh, onChange }: FeatureTreePanelPro
         <div className="ft-params">
           <div className="ft-params-title">{t(FEATURE_LABEL_KEYS[active.kind], { defaultValue: active.kind })}</div>
           {FEATURE_PARAM_KEYS[active.kind].map((key) => (
-            <label className="ft-param" key={key}>
-              <span>{t(PARAM_LABEL_KEYS[key] ?? key, { defaultValue: key })}</span>
+            <label className="ft-param" key={key} data-ft-param={key}>
+              <span>{t(PARAM_LABEL_OVERRIDES[active.kind]?.[key] ?? PARAM_LABEL_KEYS[key] ?? `ui.p_${key}`, { defaultValue: key })}</span>
               <input
                 type="number"
                 step="0.1"
@@ -102,7 +111,7 @@ export default function FeatureTreePanel({ mesh, onChange }: FeatureTreePanelPro
 
       <div className="ft-add">
         {ADDABLE.map((kind) => (
-          <button type="button" key={kind} onClick={() => add(kind)}>
+          <button type="button" key={kind} data-ft-add={kind} onClick={() => add(kind)}>
             <Plus size={12} />{t(FEATURE_LABEL_KEYS[kind], { defaultValue: kind })}
           </button>
         ))}

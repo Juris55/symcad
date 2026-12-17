@@ -64,7 +64,7 @@ try {
     groups: document.querySelectorAll('.tutorial-group-title').length,
     title: document.querySelector('.tutorial-brand strong')?.innerText ?? '',
   }))()`)
-  check('114 tēmas vienpadsmit grupās', base.topics === 114 && base.groups === 11, base)
+  check('117 tēmas vienpadsmit grupās', base.topics === 117 && base.groups === 11, base)
 
   // The manual also covers the Advanced tools tabs and the new production
   // chapters; each must open with its own localized picture.
@@ -113,7 +113,7 @@ try {
       }
     })()`)
     const localized = state.images.some((image) => image.src.includes(`/loc-${language}-sketch`))
-    check(`${language}: virsraksts, apraksts un lokalizēts attēls`, state.title === expectedTitle && state.detail.length > 60 && localized && state.images.every((image) => image.width > 0) && state.nav === 114, state)
+    check(`${language}: virsraksts, apraksts un lokalizēts attēls`, state.title === expectedTitle && state.detail.length > 60 && localized && state.images.every((image) => image.width > 0) && state.nav === 117, state)
     await shot(`69-pamaciba-${language}.png`)
   }
 

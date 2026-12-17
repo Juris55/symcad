@@ -12,6 +12,11 @@ const record = (name, ok, detail = '') => {
 
 /** The fillet command needs a real solid, not the parametric demo plate. */
 const createBox = async (client) => {
+  // The card above the properties used to show the raw generator id ("box"),
+  // so this check looked for that word. It now shows the translated name
+  // ("Kaste", "Box", "Quader"...), which is correct; wait for the card to
+  // change instead of depending on one language or on the old raw id.
+  const before = await client.evaluate("document.querySelector('.object-card')?.innerText || ''")
   await clickText(client, '.workspace-tab', 'cietvielas')
   await sleep(400)
   const box = await clickLabel(client, '^(Kaste|Box)$')
@@ -19,7 +24,10 @@ const createBox = async (client) => {
   await waitFor(() => client.evaluate("!!document.querySelector('.part-builder-modal')"), 'part builder open')
   await sleep(250)
   await clickText(client, '.part-builder-modal button', 'Izveidot detaļu')
-  await waitFor(async () => ((await client.evaluate("document.querySelector('.object-card')?.innerText || ''")) || '').includes('box'), 'box created')
+  await waitFor(async () => {
+    const text = await client.evaluate("document.querySelector('.object-card')?.innerText || ''")
+    return !!text && text !== before
+  }, 'box created')
   await sleep(500)
 }
 
@@ -82,6 +90,11 @@ const setSize = (client, value) => client.evaluate(`(() => {
 async function savePhase(port) {
   const { child, client } = await launch(port, 'run1')
   await waitFor(async () => (await client.evaluate('document.body.innerText.length')) > 200, 'app ready')
+  // Clicking ribbon buttons through the start screen works in the DOM, but a
+  // real user leaves the launch screen first. Do the same so the test covers
+  // the same state a person sees.
+  await client.evaluate("document.querySelector('.start-back')?.click()")
+  await sleep(500)
   await createBox(client)
   log('start state', JSON.stringify(await probe(client)))
 

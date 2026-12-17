@@ -1,5 +1,6 @@
 import type { SupportedLanguage } from './resources'
 import type { TutorialDict } from './tutorial'
+import whatsNew1375 from '../../shared/tutorial/whatsNew1375.json'
 
 /**
  * The "what is new" chapter and the 3D-picture chapter.
@@ -9,9 +10,8 @@ import type { TutorialDict } from './tutorial'
  * to the project chapters, in every interface language.
  */
 const en: TutorialDict = {
-  t_whats_new: 'What is new in 0.13.73',
-  s_whatsNew: 'Realistic furniture projects, a 3D picture for the customer, adding and removing parts, and the update fix.',
-  detail_whats_new: 'Furniture projects are now built the way a shop builds them: multi-door cabinets have real partitions, shelves are split per bay, kitchen units and chests stand on the black Ø30 adjustable legs, and every door or drawer has a visible handle. In the 3D review you can zoom, show hinges and runners, and save a finished PNG picture for the customer. The part editor can add or remove a shelf, a partition, a hole or a milling feature. The update check no longer stops at a 403 error. Wall units now order the left and right Blum cabinet hangers automatically, and the 3D review draws both under the top panel.',
+  t_whats_new: 'What is new in 0.13.75',
+  s_whatsNew: 'Realistic furniture projects, a 3D picture for the customer, adding and removing parts, STL splitting, CNC laser nesting with G-code and simulation, a triangular hole, and the update fix.',
   st_whats_1: 'Open Tools → Production → Furniture project and choose a ready model.',
   st_whats_2: 'Review the 3D: partitions, shelves, legs and handles.',
   st_whats_3: 'In the part editor add or remove a shelf, partition, hole or milling feature.',
@@ -27,27 +27,25 @@ const en: TutorialDict = {
 }
 
 const lv: TutorialDict = {
-  t_whats_new: 'Kas jauns 0.13.73',
-  s_whatsNew: 'Reālistiski mēbeļu projekti, 3D attēls klientam, detaļu pievienošana un noņemšana un atjauninājumu labojums.',
-  detail_whats_new: 'Mēbeļu projekti tagad tiek būvēti kā cehā: daudzdurvju skapjiem ir īstas starpsienas, plaukti sadalīti pa nodalījumiem, virtuves un kumodes stāv uz melnajām Ø30 regulējamajām kājām, un katrām durvīm vai atvilktnei ir redzams rokturis. 3D apskatā vari tuvināt un attālināt, ieslēgt eņģes un vadotnes un saglabāt skaistu PNG attēlu klientam. Detaļu redaktorā vari pievienot vai noņemt plauktu, starpsienu, urbumu un frēzējumu. Atjauninājumu pārbaude vairs neapstājas ar 403 kļūdu. Augšējie skapīši tagad automātiski pasūta kreiso un labo Blum skapīšu uzkari, un 3D apskatā abas ir redzamas zem augšējā paneļa.',
+  t_whats_new: 'Kas jauns 0.13.75',
+  s_whatsNew: 'Reālistiski mēbeļu projekti, 3D attēls klientam, detaļu pievienošana un noņemšana, STL sadalīšana, CNC lāzera nestings ar G-kodu un simulāciju, trijstūra caurums un atjauninājumu labojums.',
   st_whats_1: 'Atver Rīki → Ražošana → Mēbeļu projekts un izvēlies gatavu modeli.',
   st_whats_2: 'Apskati 3D: pārbaudi starpsienas, plauktus, kājas un rokturus.',
   st_whats_3: 'Detaļu redaktorā pievieno vai noņem plauktu, starpsienu, urbumu vai frēzējumu.',
-  st_whats_4: 'Iestatījumos → Atjauninājumi pārbaudi versiju; GitHub limita gadījumā programma izmanto publisko releases plūsmu.',
+  st_whats_4: 'Iestatījumos → Atjauninājumi pārbaudi versiju; GitHub limita gadījumā programma izmanto publisko laidienu plūsmu.',
   t_mfg_image: 'Mēbeles attēls klientam',
   s_mfgImage: 'Saglabā 3D skatu kā PNG attēlu ar fonu un ēnu.',
   detail_mfg_image: '3D apskatā pagriez un pietuvini mēbeli, vajadzības gadījumā ieslēdz “Rādīt eņģes un vadotnes”, tad spied “Saglabāt attēlu”. SymCad saglabā PNG ar tumšo fonu un ēnu — gatavu nosūtīt klientam.',
   st_img_1: 'Atver gatavu mēbeli 3D apskatā.',
   st_img_2: 'Pagriez un pietuvini vajadzīgo skatu; vajadzības gadījumā ieslēdz eņģes un vadotnes.',
   st_img_3: 'Spied “Saglabāt attēlu” un izvēlies faila vietu.',
-  detail_mfg_projects: 'Cilne “Mēbeļu projekts” veido gatavu mēbeli no ceha izmēriem: korpusu ar sāniem, augšu, apakšu, aizmuguri un plauktiem, virtuves skapīšus ar cokolu un darba virsmu, drēbju skapi, plauktu sienu, kumodi ar atvilktņu kastēm, naktsgaldiņu, TV skapi, galdu vai rakstāmgaldu. Daudzdurvju skapjiem tagad ir starpsienas, plaukti sadalīti pa nodalījumiem, kājas ir melnās regulējamās, un katrai fasādei ir rokturis. Jebkurš mainītais izmērs pārrēķina detaļu sarakstu. Bez CNC tā pati specifikācija kļūst par bezmaksas griezumu sarakstu un A4 izklājumu. 3D skatu var saglabāt kā PNG attēlu.',
+  detail_mfg_projects: 'Cilnē “Mēbeļu projekts” veido gatavu mēbeli no ceha izmēriem: korpusu ar sāniem, augšu, apakšu, aizmuguri un plauktiem, virtuves skapīšus ar cokolu un darba virsmu, drēbju skapi, plauktu sienu, kumodi ar atvilktņu kastēm, naktsgaldiņu, TV skapi, galdu vai rakstāmgaldu. Daudzdurvju skapjiem tagad ir starpsienas, plaukti sadalīti pa nodalījumiem, kājas ir melnās regulējamās, un katrai fasādei ir rokturis. Jebkurš mainītais izmērs pārrēķina detaļu sarakstu. Bez CNC tā pati specifikācija kļūst par bezmaksas griezumu sarakstu un A4 izklājumu. 3D skatu var saglabāt kā PNG attēlu.',
   detail_settings_updates: 'Iestatījumi → Atjauninājumi salīdzina instalēto versiju ar jaunāko laidienu un parāda, vai SymCad ir atjaunināts, kopā ar versijas numuru un lejupielādes lapu, ja ir jaunāka versija. Pārbaudi var droši atkārtot. Ja GitHub API atbild ar 403, jo anonīmo pieprasījumu limits ir izsmelts, SymCad nolasa publisko laidienu plūsmu un pārbaude turpina strādāt.',
 }
 
 const ru: TutorialDict = {
-  t_whats_new: 'Что нового в 0.13.73',
-  s_whatsNew: 'Реалистичные мебельные проекты, 3D-изображение для клиента, добавление и удаление деталей, исправление обновлений.',
-  detail_whats_new: 'Мебельные проекты теперь строятся как в цеху: у многодверных шкафов есть настоящие перегородки, полки разделены по отделениям, кухонные тумбы и комоды стоят на чёрных регулируемых опорах Ø30, а у каждой дверцы и ящика есть видимая ручка. В 3D-обзоре можно приближать и отдалять, включать петли и направляющие и сохранять готовую PNG-картинку для клиента. В редакторе деталей можно добавить или удалить полку, перегородку, отверстие и фрезеровку. Проверка обновлений больше не останавливается на ошибке 403. Верхние шкафы теперь автоматически заказывают левый и правый навесы Blum, и в 3D-обзоре оба видны под верхней панелью.',
+  t_whats_new: 'Что нового в 0.13.75',
+  s_whatsNew: 'Реалистичные мебельные проекты, 3D-изображение для клиента, добавление и удаление деталей, разделение STL, лазерный раскрой с ЧПУ, G-кодом и симуляцией, треугольное отверстие и исправление обновлений.',
   st_whats_1: 'Откройте Инструменты → Производство → Мебельный проект и выберите готовую модель.',
   st_whats_2: 'Проверьте 3D: перегородки, полки, опоры и ручки.',
   st_whats_3: 'В редакторе деталей добавьте или удалите полку, перегородку, отверстие или фрезеровку.',
@@ -63,9 +61,8 @@ const ru: TutorialDict = {
 }
 
 const de: TutorialDict = {
-  t_whats_new: 'Neu in 0.13.73',
-  s_whatsNew: 'Realistische Möbelprojekte, ein 3D-Bild für den Kunden, Teile hinzufügen und entfernen, Update-Korrektur.',
-  detail_whats_new: 'Möbelprojekte werden jetzt wie in der Werkstatt gebaut: Mehrfachschränke haben echte Trennwände, Böden sind je Fach geteilt, Küchen und Kommoden stehen auf den schwarzen verstellbaren Füßen Ø30, und jede Tür bzw. Schublade hat einen sichtbaren Griff. In der 3D-Ansicht lässt sich zoomen, Scharniere und Führungen lassen sich einblenden, und ein fertiges PNG-Bild für den Kunden lässt sich speichern. Im Teile-Editor können ein Boden, eine Trennwand, ein Loch oder eine Fräsung hinzugefügt oder entfernt werden. Die Update-Prüfung bleibt nicht mehr bei einem 403-Fehler stehen. Oberschränke bestellen jetzt automatisch den linken und rechten Blum-Schrankaufhänger, und die 3D-Ansicht zeigt beide unter dem Deckel.',
+  t_whats_new: 'Neu in 0.13.75',
+  s_whatsNew: 'Realistische Möbelprojekte, ein 3D-Bild für den Kunden, Teile hinzufügen und entfernen, STL-Zerlegen, Laser-Nesting mit G-Code und Simulation, ein dreieckiges Loch und die Update-Korrektur.',
   st_whats_1: 'Öffne Werkzeuge → Fertigung → Möbelprojekt und wähle ein fertiges Modell.',
   st_whats_2: 'Prüfe die 3D-Ansicht: Trennwände, Böden, Füße und Griffe.',
   st_whats_3: 'Füge im Teile-Editor einen Boden, eine Trennwand, ein Loch oder eine Fräsung hinzu oder entferne sie.',
@@ -76,14 +73,13 @@ const de: TutorialDict = {
   st_img_1: 'Öffne ein fertiges Möbel in der 3D-Ansicht.',
   st_img_2: 'Drehe und zoome zur gewünschten Ansicht; blende bei Bedarf Scharniere und Führungen ein.',
   st_img_3: 'Drücke „Bild speichern“ und wähle den Speicherort.',
-  detail_mfg_projects: 'Die Registerkarte „Möbelprojekt“ baut ein komplettes Stück aus Werkstattmaßen: einen Korpus mit Seiten, Ober- und Unterboden, Rückwand und Böden, Küchenunterschränke mit Sockel und Arbeitsplatte, einen Kleiderschrank, eine Regalwand, eine Kommode mit Schubladenkästen, einen Nachttisch, einen TV-Schrank, einen Tisch oder einen Schreibtisch. Mehrfachtüren haben jetzt echte Trennwände, die Böden sind je Fach geteilt, die Füße sind schwarze verstellbare Beschläge, und jede Front hat einen sichtbaren Griff. Jede geänderte Größe baut die Stückliste neu. Ohne CNC wird dieselbe Liste zur kostenlosen Zuschnittliste und A4-Aufteilung. Die 3D-Ansicht lässt sich als PNG speichern.',
+  detail_mfg_projects: 'Die Registerkarte „Möbelprojekt“ baut ein komplettes Stück aus Werkstattmaßen: einen Korpus mit Seiten, Ober- und Unterboden, Rückwand und Böden, Küchenunterschränke mit Sockel und Arbeitsplatte, einen Kleiderschrank, eine Regalwand, eine Kommode mit Schubladenkästen, einen Nachttisch, einen TV-Schrank, einen Tisch oder einen Schreibtisch. Schränke mit mehreren Türen haben jetzt echte Trennwände, die Böden sind je Fach geteilt, die Füße sind schwarze verstellbare Beschläge, und jede Front hat einen sichtbaren Griff. Jede geänderte Größe baut die Stückliste neu. Ohne CNC wird dieselbe Liste zur kostenlosen Zuschnittliste und A4-Aufteilung. Die 3D-Ansicht lässt sich als PNG speichern.',
   detail_settings_updates: 'Einstellungen → Updates vergleicht die installierte Version mit der neuesten Veröffentlichung und zeigt, ob SymCad aktuell ist, mit Versionsnummer und Downloadseite, wenn ein neuerer Build vorliegt. Die Prüfung lässt sich gefahrlos wiederholen. Antwortet die GitHub-API mit 403, weil das Limit anonymer Anfragen erschöpft ist, liest SymCad stattdessen den öffentlichen Release-Feed und die Prüfung funktioniert weiter.',
 }
 
 const uk: TutorialDict = {
-  t_whats_new: 'Що нового в 0.13.73',
-  s_whatsNew: 'Реалістичні меблеві проєкти, 3D-зображення для клієнта, додавання й видалення деталей, виправлення оновлень.',
-  detail_whats_new: 'Меблеві проєкти тепер будуються як у цеху: у багатодверних шафах є справжні перегородки, полиці поділені за відділеннями, кухонні тумби й комоди стоять на чорних регульованих опорах Ø30, а кожні дверцята чи шухляда мають видиму ручку. У 3D-огляді можна наближати й віддаляти, вмикати петлі та напрямні й зберігати готове PNG-зображення для клієнта. У редакторі деталей можна додати або прибрати полицю, перегородку, отвір і фрезерування. Перевірка оновлень більше не зупиняється на помилці 403. Верхні шафи тепер автоматично замовляють лівий і правий навіси Blum, і в 3D-огляді обидва видно під верхньою панеллю.',
+  t_whats_new: 'Що нового в 0.13.75',
+  s_whatsNew: 'Реалістичні меблеві проєкти, 3D-зображення для клієнта, додавання й видалення деталей, поділ STL, лазерний розкрій із ЧПК, G-кодом і симуляцією, трикутний отвір і виправлення оновлень.',
   st_whats_1: 'Відкрий Інструменти → Виробництво → Меблевий проєкт і вибери готову модель.',
   st_whats_2: 'Переглянь 3D: перегородки, полиці, опори й ручки.',
   st_whats_3: 'У редакторі деталей додай або прибери полицю, перегородку, отвір чи фрезерування.',
@@ -99,9 +95,8 @@ const uk: TutorialDict = {
 }
 
 const lt: TutorialDict = {
-  t_whats_new: 'Naujiena 0.13.73',
-  s_whatsNew: 'Realistiški baldų projektai, 3D vaizdas klientui, dalių pridėjimas ir šalinimas, atnaujinimų pataisa.',
-  detail_whats_new: 'Baldų projektai dabar statomi kaip ceche: daugiadurės spintos turi tikras pertvaras, lentynos padalytos pagal skyrius, virtuvės ir komodos stovi ant juodų reguliuojamų Ø30 kojelių, o kiekvienos durelės ar stalčiaus fasadas turi matomą rankeną. 3D apžvalgoje galima priartinti ir atitolinti, įjungti vyrius bei kreipiančiąsias ir išsaugoti paruoštą PNG vaizdą klientui. Dalių redaktoriuje galima pridėti ar pašalinti lentyną, pertvarą, skylę ir frezavimą. Atnaujinimų patikra nebeustoja ties 403 klaida. Viršutinės spintos dabar automatiškai užsako kairę ir dešinę Blum pakabas, o 3D peržiūroje abi matomos po viršutine plokšte.',
+  t_whats_new: 'Naujiena 0.13.75',
+  s_whatsNew: 'Realistiški baldų projektai, 3D vaizdas klientui, dalių pridėjimas ir šalinimas, STL skaidymas, lazerinis pjovimas su CNC, G-kodu ir simuliacija, trikampė anga ir atnaujinimų pataisa.',
   st_whats_1: 'Atidaryk Įrankiai → Gamyba → Baldų projektas ir pasirink paruoštą modelį.',
   st_whats_2: 'Apžiūrėk 3D: pertvaras, lentynas, kojeles ir rankenas.',
   st_whats_3: 'Dalių redaktoriuje pridėk ar pašalink lentyną, pertvarą, skylę ar frezavimą.',
@@ -117,12 +112,11 @@ const lt: TutorialDict = {
 }
 
 const et: TutorialDict = {
-  t_whats_new: 'Uus versioonis 0.13.73',
-  s_whatsNew: 'Realistlikud mööbliprojektid, 3D-pilt kliendile, detailide lisamine ja eemaldamine, värskenduste parandus.',
-  detail_whats_new: 'Mööbliprojektid ehitatakse nüüd nagu töökojas: mitme uksega kapid on päris vaheseinadega, riiulid on sektsioonide kaupa jaotatud, köögikapid ja kummutid seisavad mustadel reguleeritavatel Ø30 jalgadel ning igal uksel või sahtlil on nähtav käepide. 3D-vaates saab suumida, hinged ja siinid sisse lülitada ning kliendile valmis PNG-pildi salvestada. Detailiredaktoris saab riiuli, vahesein, augu või freesi lisada ja eemaldada. Värskenduste kontroll ei jää enam 403 vea juurde seisma. Ülemised kapid tellivad nüüd automaatselt vasaku ja parema Blumi kapiriputuse ning 3D-vaates on mõlemad ülemise plaadi all näha.',
+  t_whats_new: 'Uus versioon 0.13.75',
+  s_whatsNew: 'Realistlikud mööbliprojektid, 3D-pilt kliendile, detailide lisamine ja eemaldamine, STL-i jagamine, laserlõikus ja nesting CNC, G-koodi ja simulatsiooniga, kolmnurkne ava ning värskenduste parandus.',
   st_whats_1: 'Ava Tööriistad → Tootmine → Mööbliprojekt ja vali valmis mudel.',
   st_whats_2: 'Vaata 3D-d: vaheseinad, riiulid, jalad ja käepidemed.',
-  st_whats_3: 'Detailiredaktoris lisa või eemalda riiul, vahesein, augud või frees.',
+  st_whats_3: 'Detailiredaktoris lisa või eemalda riiul, vahesein, augu või frees.',
   st_whats_4: 'Seadetes → Värskendused kontrolli versiooni; GitHubi piirangu korral kasutab rakendus avalikku väljalaske voogu.',
   t_mfg_image: 'Pilt mööbliesemest kliendile',
   s_mfgImage: 'Salvestab 3D-vaate PNG-na koos tausta ja varjuga.',
@@ -135,9 +129,8 @@ const et: TutorialDict = {
 }
 
 const kk: TutorialDict = {
-  t_whats_new: '0.13.73 жаңалықтары',
-  s_whatsNew: 'Шынайы жиһаз жобалары, клиентке 3D сурет, бөлшектерді қосу және жою, жаңартуларды түзету.',
-  detail_whats_new: 'Жиһаз жобалары енді цехтағыдай құрылады: көп есікті шкафтарда нақты бөлгіштер бар, сөрелер бөлімдерге бөлінген, ас үй мен комодтар қара реттелетін Ø30 аяқтарда тұрады, әр есік пен жәшіктің көрінетін тұтқасы бар. 3D шолуда жақындатуға, ілмектер мен бағыттағыштарды қосуға және клиентке дайын PNG суретті сақтауға болады. Бөлшек редакторында сөрені, бөлгішті, тесікті және фрезерлеуді қосуға немесе жоюға болады. Жаңартуларды тексеру енді 403 қатесінде тоқтамайды. Жоғарғы шкафтар енді сол және оң Blum ілгіштерін автоматты түрде тапсырады, 3D шолуда екеуі де жоғарғы панель астында көрінеді.',
+  t_whats_new: '0.13.75 жаңалықтары',
+  s_whatsNew: 'Шынайы жиһаз жобалары, клиентке 3D сурет, бөлшектерді қосу және жою, STL бөлу, CNC лазерлік кесу, G-код және симуляция, үшбұрыш тесік және жаңартуларды түзету.',
   st_whats_1: 'Құралдар → Өндіріс → Жиһаз жобасын ашып, дайын үлгіні таңдаңыз.',
   st_whats_2: '3D шолуды қараңыз: бөлгіштер, сөрелер, аяқтар және тұтқалар.',
   st_whats_3: 'Бөлшек редакторында сөрені, бөлгішті, тесікті немесе фрезерлеуді қосыңыз немесе жойыңыз.',
@@ -152,4 +145,18 @@ const kk: TutorialDict = {
   detail_settings_updates: 'Параметрлер → Жаңартулар орнатылған нұсқаны соңғы шығарылыммен салыстырып, SymCad-тың өзекті екенін нұсқа нөмірімен және жаңарақ құрастырылым болса жүктеу бетімен көрсетеді. Тексеруді қауіпсіз қайталауға болады. Егер GitHub API анонимді сұраныстар шегі таусылғандықтан 403 қайтарса, SymCad ашық релиз ағынын оқиды және тексеру жалғасады.',
 }
 
-export const tutorialWhatsNew: Record<SupportedLanguage, TutorialDict> = { en, lv, ru, de, uk, lt, et, kk }
+/**
+ * The 24-step 0.13.75 chapter is shared byte-for-byte with the public website:
+ * edit src/shared/tutorial/whatsNew1375.json only. Its keys override the short
+ * legacy summary above so the app and the website cannot drift apart.
+ */
+export const tutorialWhatsNew: Record<SupportedLanguage, TutorialDict> = {
+  en: { ...en, ...whatsNew1375.en },
+  lv: { ...lv, ...whatsNew1375.lv },
+  ru: { ...ru, ...whatsNew1375.ru },
+  de: { ...de, ...whatsNew1375.de },
+  uk: { ...uk, ...whatsNew1375.uk },
+  lt: { ...lt, ...whatsNew1375.lt },
+  et: { ...et, ...whatsNew1375.et },
+  kk: { ...kk, ...whatsNew1375.kk },
+}

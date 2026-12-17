@@ -1,5 +1,7 @@
-import type { SavedSketch, SketchPlane } from '../sketch/types'
+import type { SavedSketch, SketchPicture, SketchPlane } from '../sketch/types'
+import type { RecognizedFeature, RecognizedPlate } from '../mesh/recognize'
 import type { PartConfiguration } from './configurations'
+import type { AssemblyInfo } from '../assembly/tools'
 
 /** One drilled hole, millimetres from the part centre (x → width, z → depth). */
 export interface PartHole {
@@ -123,8 +125,19 @@ export interface SavedMesh {
   /** Built-in part label, re-rendered in every interface language. */
   labelKey?: string
   detail?: string
+  /** Assembly tools: subassembly, flexible component and magnetic mate. */
+  assemblyInfo?: AssemblyInfo
   /** Editable hole list; base geometry is saved so holes can be re-cut. */
   holeFeature?: { base: SavedGeometry; holes: import('../solid/features').HoleSpec[] }
+  /** Thread feature on round surfaces, with the solid before the thread. */
+  threadFeature?: {
+    base: SavedGeometry
+    surfaces: import('../thread/types').ThreadBore[]
+    pitch?: number
+    standard?: string
+  }
+  /** Recognized parametric features and the geometry they were measured from. */
+  recognition?: { plate: RecognizedPlate; features: RecognizedFeature[]; base: SavedGeometry }
   /** A hinge united with a body: the body and where the hinge sat on it. */
   assembly?: {
     base: SavedGeometry
@@ -205,6 +218,19 @@ export class SymCadDocumentError extends Error {
 }
 
 const SKETCH_PLANES: SketchPlane[] = ['xy', 'xz', 'yz']
+const MAX_PICTURE_CHARS = 8_000_000
+
+/** Keep a sketch picture only when it is a valid image data URL with sizes. */
+function sanitizeSketchPicture(input: unknown): SketchPicture | undefined {
+  if (!input || typeof input !== 'object') return undefined
+  const value = input as Partial<SketchPicture>
+  if (typeof value.dataUrl !== 'string' || !value.dataUrl.startsWith('data:image/') || value.dataUrl.length > MAX_PICTURE_CHARS) return undefined
+  const width = Number(value.width)
+  const height = Number(value.height)
+  const mmWidth = Number(value.mmWidth)
+  if (!(width > 0) || !(height > 0) || !Number.isFinite(mmWidth) || mmWidth <= 0) return undefined
+  return { dataUrl: value.dataUrl, width, height, mmWidth }
+}
 
 /** Keep only well-formed sketch entries so a broken file cannot crash the tree. */
 function sanitizeSketches(input: unknown): SavedSketch[] {
@@ -214,6 +240,7 @@ function sanitizeSketches(input: unknown): SavedSketch[] {
     if (!item || typeof item !== 'object') continue
     const value = item as Partial<SavedSketch>
     if (typeof value.id !== 'string' || typeof value.name !== 'string' || !Array.isArray(value.entities)) continue
+    const picture = sanitizeSketchPicture(value.picture)
     sketches.push({
       id: value.id.slice(0, 80),
       name: value.name.slice(0, 80),
@@ -221,6 +248,7 @@ function sanitizeSketches(input: unknown): SavedSketch[] {
       offset: typeof value.offset === 'number' && Number.isFinite(value.offset) ? value.offset : 0,
       entities: value.entities as SavedSketch['entities'],
       dimensions: Array.isArray(value.dimensions) ? (value.dimensions as SavedSketch['dimensions']) : [],
+      ...(picture ? { picture } : {}),
     })
   }
   return sketches
@@ -346,6 +374,12 @@ function sanitizeMeshes(input: unknown): SavedMesh[] {
       && solid.options && typeof solid.options === 'object'
     const hole = value.holeFeature as Record<string, unknown> | undefined
     const validHole = hole && isSavedGeometry(hole.base) && Array.isArray(hole.holes)
+    const thread = value.threadFeature as Record<string, unknown> | undefined
+    const validThread = thread && isSavedGeometry(thread.base) && Array.isArray(thread.surfaces)
+    const recognition = value.recognition as Record<string, unknown> | undefined
+    const validRecognition = recognition && isSavedGeometry(recognition.base)
+      && recognition.plate && typeof recognition.plate === 'object'
+      && Array.isArray(recognition.features)
     // A hinge united with a body keeps the body and where the hinge sat on it,
     // so the joint can still be rebuilt after the document is reopened.
     const assembly = value.assembly as Record<string, unknown> | undefined
@@ -403,6 +437,21 @@ function sanitizeMeshes(input: unknown): SavedMesh[] {
           holes: (hole.holes as import('../solid/features').HoleSpec[]).filter((entry) => entry && typeof entry === 'object'),
         }
         : undefined,
+      threadFeature: validThread
+        ? {
+          base: thread.base as SavedMesh['geometry'],
+          surfaces: (thread.surfaces as import('../thread/types').ThreadBore[]).filter((entry) => entry && typeof entry === 'object'),
+          ...(typeof thread.pitch === 'number' && Number.isFinite(thread.pitch) ? { pitch: thread.pitch } : {}),
+          ...(typeof thread.standard === 'string' ? { standard: thread.standard } : {}),
+        }
+        : undefined,
+      recognition: validRecognition
+        ? {
+          plate: recognition.plate as RecognizedPlate,
+          features: (recognition.features as RecognizedFeature[]).filter((entry) => entry && typeof entry === 'object'),
+          base: recognition.base as SavedMesh['geometry'],
+        }
+        : undefined,
       assembly: validAssembly
         ? {
           base: assembly!.base as SavedMesh['geometry'],
@@ -417,6 +466,9 @@ function sanitizeMeshes(input: unknown): SavedMesh[] {
       features: Array.isArray(value.features) ? value.features as SavedMesh['features'] : undefined,
       labelKey: typeof value.labelKey === 'string' ? value.labelKey : undefined,
       detail: typeof value.detail === 'string' ? value.detail : undefined,
+      assemblyInfo: value.assemblyInfo && typeof value.assemblyInfo === 'object'
+        ? value.assemblyInfo as AssemblyInfo
+        : undefined,
     })
   }
   return meshes

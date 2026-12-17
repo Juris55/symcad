@@ -24,7 +24,12 @@ const disc = (): BufferGeometry => {
   ]
   const result = buildSketchSolid(entities, 'xz', 0, 'extrude', { depth: 10, angle: 0, axis: 'y', symmetric: false })
   expect(result.geometry).toBeDefined()
-  return result.geometry!
+  const geometry = result.geometry!
+  // A sketch at offset 0 now rests on the printer bed, so lift the test part
+  // back to Y = 0…10; the seat checks below use absolute heights.
+  geometry.computeBoundingBox()
+  geometry.translate(0, -(geometry.boundingBox?.min.y ?? 0), 0)
+  return geometry
 }
 
 /** Height of the cone around one hole, one value per angle. */

@@ -43,6 +43,7 @@ const snapshot = () => client.evaluate(`(() => {
       vertices: mesh.vertices,
       generator: mesh.generator?.kind ?? null,
       solid: mesh.solidFeature ?? null,
+      thread: mesh.threadFeature ? { threaded: mesh.threadFeature.threaded, surfaces: mesh.threadFeature.surfaces, pitch: mesh.threadFeature.pitch } : null,
       edge: mesh.edgeFeature ? { kind: mesh.edgeFeature.kind, build: mesh.edgeFeature.build, edges: mesh.edgeFeature.edges } : null,
       holes: (mesh.holeFeature?.holes ?? []).map((hole) => ({
         x: Math.round(hole.x * 100) / 100, z: Math.round(hole.z * 100) / 100,
@@ -110,7 +111,12 @@ try {
   await sleep(900)
   const marked = await client.evaluate(`(() => {
     const rows = [...document.querySelectorAll('[data-thread-row]')]
-    for (const row of rows.slice(0, 2)) row.querySelector('.solid-hole-main')?.click()
+    // A plain part opens with every round surface already marked; only click
+    // the rows that are still off so we do not toggle the thread back off.
+    for (const row of rows.slice(0, 2)) {
+      const button = row.querySelector('.solid-hole-main')
+      if (button && button.getAttribute('aria-pressed') !== 'true') button.click()
+    }
     return rows.length
   })()`)
   log('thread rows', marked)
@@ -144,7 +150,7 @@ try {
   const before = JSON.parse(await snapshot())
   log('before save', JSON.stringify(before))
   if (before.meshes.length !== 3) throw new Error(`expected three bodies, saw ${before.meshes.length}`)
-  if (before.meshes[0].holes.filter((hole) => hole.threaded).length !== 2) throw new Error('the first body has no threaded holes')
+  if (before.meshes[0].thread?.threaded !== 2) throw new Error(`the first body has ${before.meshes[0].thread?.threaded ?? 0} threaded surfaces instead of 2`)
   if (before.meshes[1].solid !== 'draft') throw new Error(`second body solid feature is ${before.meshes[1].solid}`)
   if (before.meshes[2].solid !== 'shell') throw new Error(`third body solid feature is ${before.meshes[2].solid}`)
   if (before.issues) throw new Error(`error panel before save: ${before.issues.slice(0, 140)}`)
@@ -152,7 +158,7 @@ try {
   const saved = await client.evaluate(`window.symcadDebugSave(${JSON.stringify(file)})`)
   if (!saved || !existsSync(file)) throw new Error('the document was not written')
   const parsed = JSON.parse(readFileSync(file, 'utf8'))
-  const threadedInFile = (parsed.meshes ?? []).reduce((sum, mesh) => sum + (mesh.holeFeature?.holes?.filter((hole) => hole.threaded)?.length ?? 0), 0)
+  const threadedInFile = (parsed.meshes ?? []).reduce((sum, mesh) => sum + (mesh.threadFeature?.surfaces?.filter((surface) => surface.threaded)?.length ?? 0), 0)
   log('saved file', JSON.stringify({ version: parsed.version, meshes: parsed.meshes?.length, threaded: threadedInFile }))
   if ((parsed.meshes ?? []).length !== 3) throw new Error('the file does not contain three bodies')
   if (threadedInFile !== 2) throw new Error(`the file stores ${threadedInFile} threaded holes`)
@@ -172,12 +178,13 @@ try {
     const a = before.meshes[index]
     const b = after.meshes[index]
     if (a.vertices !== b.vertices) throw new Error(`body ${index} vertices ${b.vertices} vs ${a.vertices}`)
-    if (JSON.stringify(a.holes) !== JSON.stringify(b.holes)) throw new Error(`body ${index} hole/thread data changed`)
+    if (JSON.stringify(a.holes) !== JSON.stringify(b.holes)) throw new Error(`body ${index} hole data changed`)
+    if (JSON.stringify(a.thread) !== JSON.stringify(b.thread)) throw new Error(`body ${index} thread data changed`)
     if (a.solid !== b.solid) throw new Error(`body ${index} solid feature ${b.solid} vs ${a.solid}`)
     if (JSON.stringify(a.edge) !== JSON.stringify(b.edge)) throw new Error(`body ${index} edge feature changed`)
   }
 
-  log('PASS', JSON.stringify({ bodies: after.meshes.length, threaded: after.meshes[0].holes.filter((hole) => hole.threaded).length, verts: after.meshes.map((mesh) => mesh.vertices) }))
+  log('PASS', JSON.stringify({ bodies: after.meshes.length, threaded: after.meshes[0].thread?.threaded ?? 0, verts: after.meshes.map((mesh) => mesh.vertices) }))
   await exitChild(one.child, 0)
   process.exit(0)
 } catch (error) {

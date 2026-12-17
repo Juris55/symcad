@@ -114,11 +114,11 @@ try {
   let count = 0
   for (const tab of designTabs) count += await auditCommands(tab, '.su-commandbar-button[data-command]')
 
-  // Open the sketch workspace through the sketch command, then audit its own
-  // toolbar. The command may ask for a plane; click the first plane entry.
+  // Open the sketch workspace through a sketch tool, then audit its own
+  // toolbar. The "sketch" ribbon command only switches to the sketch tab.
   await client.evaluate(`(() => { document.querySelector('.workspace-tab[data-tab="design"]')?.click(); return true })()`)
   await sleep(200)
-  const openedSketch = await click('.su-commandbar-button[data-command="sketch"]')
+  const openedSketch = await click('.su-commandbar-button[data-command="rect"]')
   await sleep(400)
   if (!(await exists('.sketch-canvas'))) {
     const planeClicked = await client.evaluate(`(() => {

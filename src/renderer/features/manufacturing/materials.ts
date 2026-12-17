@@ -211,6 +211,18 @@ export const SHEET_MATERIALS: SheetMaterial[] = [
     machinability: 0.45, pricePerSquareMetre: 90,
     laser: { cut: laser(100, 220, 3), engrave: laser(60, 600, 2, -0.5, true) },
   },
+  {
+    id: 'steel', labelKey: 'ui.matf_steel', group: 'metal', color: '#64748b', density: 7.85,
+    thicknesses: [0.5, 1, 1.5, 2, 3, 4, 5, 6, 8, 10], grain: false, kerf: 0.15,
+    machinability: 0.2, pricePerSquareMetre: 55,
+    laser: { cut: laser(100, 150, 4, 0, true), engrave: laser(70, 500, 2, -0.5, true) },
+  },
+  {
+    id: 'stainless', labelKey: 'ui.matf_stainless', group: 'metal', color: '#94a3b8', density: 7.9,
+    thicknesses: [0.5, 1, 1.5, 2, 3, 4, 5, 6], grain: false, kerf: 0.2,
+    machinability: 0.15, pricePerSquareMetre: 95,
+    laser: { cut: laser(100, 120, 5, 0, true), engrave: laser(75, 450, 2, -0.5, true) },
+  },
 ]
 
 export const FURNITURE_MATERIALS = SHEET_MATERIALS.filter((material) => material.group === 'panel' || material.group === 'wood' || material.group === 'glass')

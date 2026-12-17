@@ -1,5 +1,6 @@
 ﻿/**
- * Publishes SymCad 0.13.73 to https://github.com/Juris55/symcad-downloads/releases
+ * Publishes the package.json version of SymCad to
+ * https://github.com/Juris55/symcad-downloads/releases
  *
  *   node scripts/publish-release.mjs
  *
@@ -19,21 +20,26 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REPO = 'Juris55/symcad-downloads'
-const VERSION = '0.13.73'
+const VERSION = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 const TAG = `v${VERSION}`
+
+function readTokenFile() {
+  for (const candidate of [join(root, '.secrets', 'gh-token.txt'), join(root, '..', '.secrets', 'gh-token.txt')]) {
+    if (!existsSync(candidate)) continue
+    const raw = readFileSync(candidate, 'utf8')
+    // Accept either a bare token or the documented two-line file with
+    // "1. ghp_..." / "2. ghp_..." lines; take the first valid GitHub token.
+    const match = raw.match(/gh[pousr]_[A-Za-z0-9_]{20,}/)
+    if (match) return match[0]
+  }
+  return ''
+}
 
 const token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || readTokenFile()).trim()
 if (!token) {
   console.error('No GitHub token found.')
   console.error('Put it in .secrets/gh-token.txt (one line) or set GITHUB_TOKEN, then run this again.')
   process.exit(1)
-}
-
-function readTokenFile() {
-  for (const candidate of [join(root, '.secrets', 'gh-token.txt'), join(root, '..', '.secrets', 'gh-token.txt')]) {
-    if (existsSync(candidate)) return readFileSync(candidate, 'utf8')
-  }
-  return ''
 }
 
 const headers = {

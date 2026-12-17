@@ -131,7 +131,7 @@ function segmentsOf(geometry: BufferGeometry): EdgeSegmentData[] {
       // More than two triangles can touch one segment (CSG and triangulated
       // caps do this). Taking an arbitrary pair often picked two triangles of
       // the *same* face, the segment looked smooth, and real inside edges were
-      // dropped from the list ā€” which is why they could not be picked at all.
+      // dropped from the list — which is why they could not be picked at all.
       let i1 = shared[0]
       let i2 = shared[1]
       let flattest = Math.abs(normals[i1].dot(normals[i2]))
@@ -318,7 +318,7 @@ function profilePoints(kind: EdgeFeatureKind, size: number, segments = 24, angle
  * right-handed, so a counter-clockwise profile gives outward-facing triangles.
  *//**
  * Resolution of a fillet/cove arc. The chord error of an arc split into N
- * segments is sizeĀ·(1ā’cos(Ļ€/2N)); ten segments stay under 1.3 % of the radius,
+ * segments is size·(1−cos(π/2N)); ten segments stay under 1.3 % of the radius,
  * which the creased normals hide, and keep the cutter small enough that nine
  * hole rims still subtract in about a second instead of crawling for three.
  */
@@ -393,7 +393,7 @@ function straightCutter(profile: Vector2[], edge: MeshEdge, overshoot: number): 
   const { f1, f2 } = edge.frames[0]
   let xAxis = f1.clone()
   const yAxis = f2.clone()
-  // makeBasis needs a right-handed frame. When f1 Ć— f2 points against the edge,
+  // makeBasis needs a right-handed frame. When f1 × f2 points against the edge,
   // mirror the profile across the first face instead of building a left-handed
   // (inside-out) solid.
   if (new Vector3().crossVectors(xAxis, yAxis).dot(direction) < 0) {

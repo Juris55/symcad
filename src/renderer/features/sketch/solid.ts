@@ -5,6 +5,8 @@ import type { Pt, SketchEntity, SketchPlane, SketchSolidOperation, SketchSolidOp
 import { closedOutline, dist, pointInPolygon, polygonArea, sampleEntity } from './geometry'
 
 /** Scene units per millimetre, matching the rest of the viewport. */
+import { BED_LEVEL } from '../mesh/ground'
+
 const MM_TO_SCENE = 1 / 25
 
 export interface SketchLoop {
@@ -12,7 +14,7 @@ export interface SketchLoop {
   entityId: string
 }
 
-export type SketchSolidError = 'no_profile' | 'construction_only' | 'sweep_path' | 'loft_loops'
+export type SketchSolidError = 'no_profile' | 'construction_only' | 'sweep_path' | 'loft_loops' | 'axis_cross' | 'build_failed'
 
 /** Closed, non-construction outlines in creation order. */
 export function sketchLoops(entities: SketchEntity[]): SketchLoop[] {
@@ -121,7 +123,13 @@ export function applyPlane(geometry: BufferGeometry, plane: SketchPlane, offset:
   const basis = planeBasis(plane)
   geometry.applyMatrix4(new Matrix4().makeBasis(basis.u, basis.v, basis.n))
   geometry.scale(MM_TO_SCENE, MM_TO_SCENE, MM_TO_SCENE)
-  geometry.translate(basis.n.x * offset * MM_TO_SCENE, basis.n.y * offset * MM_TO_SCENE, basis.n.z * offset * MM_TO_SCENE)
+  // Offset 0 on the horizontal plane is the printer bed, where parts rest.
+  const bed = plane === 'xz' ? BED_LEVEL : 0
+  geometry.translate(
+    basis.n.x * offset * MM_TO_SCENE,
+    basis.n.y * offset * MM_TO_SCENE + bed,
+    basis.n.z * offset * MM_TO_SCENE,
+  )
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
   return geometry
@@ -149,14 +157,25 @@ function extrude(loops: SketchLoop[], options: SketchSolidOptions): BufferGeomet
 
 function revolve(loops: SketchLoop[], options: SketchSolidOptions): BufferGeometry {
   const angle = Math.max(1, Math.min(360, options.angle))
-  const steps = Math.max(8, Math.ceil(angle / 6))
+  // Keep the synchronous build bounded: a dense profile with 60 steps used to
+  // block the renderer for a long time and looked like a frozen window.
+  const pointCount = Math.max(4, loops.reduce((sum, loop) => sum + loop.points.length, 0))
+  const steps = Math.max(8, Math.min(Math.ceil(angle / 6), Math.floor(240000 / (pointCount * 6))))
   const total = (angle * Math.PI) / 180
   const positions: number[] = []
 
   for (const loop of groupLoops(loops)) {
-    const source = loop.outer.map((point) => (options.axis === 'x' ? { x: point.y, y: point.x } : point))
+    let source = loop.outer.map((point) => (options.axis === 'x' ? { x: point.y, y: point.x } : point))
     if (!source.length) continue
-    const radiusAt = (point: Pt) => Math.max(0.01, point.x)
+    const radii = source.map((point) => point.x)
+    const lowest = Math.min(...radii)
+    const highest = Math.max(...radii)
+    // A profile that straddles the axis cannot be revolved: clamping it to a
+    // tiny radius silently made a self-intersecting body. A profile fully on
+    // the far side is valid — mirror it so the radius stays positive.
+    if (lowest < -0.5 && highest > 0.5) throw new Error('axis_cross')
+    if (highest < -0.5) source = source.map((point) => ({ x: -point.x, y: point.y }))
+    const radiusAt = (point: Pt) => Math.abs(point.x)
     const yAt = (point: Pt) => point.y
 
     for (let index = 0; index < source.length; index += 1) {
@@ -205,9 +224,13 @@ function sweep(loops: SketchLoop[], path: Pt[]): BufferGeometry {
   const points = path.length >= 2 ? path : null
   if (!points) throw new Error('sweep_path')
   const curve = new CatmullRomCurve3(points.map((point) => new Vector3(point.x, point.y, 0)), false, 'catmullrom', 0.05)
+  // Same budget as revolve: dense profiles along a sampled path must not
+  // freeze the renderer thread.
+  const outlinePoints = Math.max(4, ...loops.map((loop) => loop.points.length))
+  const maxSteps = Math.max(8, Math.floor(400000 / (outlinePoints * 6)))
   const parts = groupLoops(loops).map((group) => new ExtrudeGeometry(shapeOf(group), {
     extrudePath: curve,
-    steps: Math.max(32, Math.ceil(points.length * 3)),
+    steps: Math.max(8, Math.min(Math.max(32, Math.ceil(points.length * 3)), maxSteps)),
     bevelEnabled: false,
     curveSegments: 1,
   }))
@@ -309,13 +332,13 @@ export function buildSketchSolid(
   const missingProfile = onlyConstruction ? 'construction_only' as const : 'no_profile' as const
   try {
     let geometry: BufferGeometry
-    if (operation === 'extrude') {
+    if (operation === 'extrude' || operation === 'extrudeCut') {
       if (!loops.length) return { error: missingProfile }
       geometry = extrude(loops, options)
-    } else if (operation === 'revolve') {
+    } else if (operation === 'revolve' || operation === 'revolveCut') {
       if (!loops.length) return { error: missingProfile }
       geometry = revolve(loops, options)
-    } else if (operation === 'sweep') {
+    } else if (operation === 'sweep' || operation === 'sweepCut') {
       if (!loops.length) return { error: missingProfile }
       const path = sketchPath(entities)
       if (!path) return { error: 'sweep_path' }
@@ -328,8 +351,11 @@ export function buildSketchSolid(
     if (!position || position.count === 0) return { error: missingProfile }
     return { geometry: applyPlane(geometry, plane, offset) }
   } catch (error) {
+    console.warn('SymCad sketch solid failed', error)
     const message = error instanceof Error ? error.message : ''
-    if (message === 'sweep_path' || message === 'loft_loops') return { error: message }
-    return { error: 'no_profile' }
+    if (message === 'sweep_path' || message === 'loft_loops' || message === 'axis_cross') return { error: message }
+    // A broken profile or path is not the same as a missing profile. Reporting
+    // it as "no_profile" told the user to draw a rectangle they already had.
+    return { error: 'build_failed' }
   }
 }

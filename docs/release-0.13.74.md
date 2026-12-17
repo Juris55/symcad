@@ -45,12 +45,32 @@ Skices panelī ir jauns lauks **“Sākuma augstums”**:
   integritātes līmenis `Medium`) un ko jāizdara lietotājam (Avast un Windows
   Controlled folder access izņēmumi).
 
-## 4. Pārbaudes
+## 4. Detaļas un importi stāv uz galda
+
+- 3D skatā redzamais režģis ir printera galds. Visas jaunās daļas, skices un
+  importētie tīkli tagad balstās tieši uz tā, nevis peld 10 mm virs vai zem tā.
+- Importēts STL/OBJ/PLY/GLB/3MF/STEP/IGES tīkls tiek novietots ar apakšu uz
+  galda un centrēts X/Z virzienā, tāpat kā to dara sagatavošanas programmas.
+  Ja failā ģeometrija atrodas tālu no koordinātu sākuma, tā joprojām nonāk
+  galda vidū.
+- Jauna skice ar nobīdi 0 sākas uz galda; paceļot plakni, ķermenis sākas
+  attiecīgi augstāk. Jaunai daļai bez atlases sākuma augstums ir 0.
+- Komanda **Fiksēt** (Insert tab) noliek atlasīto ķermeni uz galda un centrē to
+  X/Z virzienā arī tad, ja tas tika pārvietots ar roku.
+- Projektu grupas un montāžas, kurām ir kopīgs izcelsmes punkts, joprojām
+  saglabā savstarpējo izvietojumu; centrēšana attiecas tikai uz atsevišķi
+  importētu modeli.
+
+## 5. Pārbaudes
 
 - `npm run typecheck` — tīrs.
 - `npx electron-vite build` — uzbūvēts bez kļūdām.
 - Skices ģeometrija pārbaudīta: pamatne 0–10 mm, otrā detaļa 10–30 mm,
   savienojums 110 × 40 × 30 mm.
+- Galda novietojums pārbaudīts vienību testos (`tests/import-placement.test.ts`,
+  `tests/sketch-plane.test.ts`, `tests/ground-placement.test.ts`) un īstajā
+  lietotnē: imports ar apakšu Y=0 stāv uz −10 mm, imports ar apakšu Y=100
+  atkal nonāk uz galda, un Fiksēt atgriež ķermeni uz režģa.
 - PowerShell skripta sintakse pārbaudīta ar PowerShell parseri.
 - Dzīvā pārlādēšana pēc iesaldēšanas šajā vidē netika iedarbināta; to pārbauda
   ar ļoti lielu detaļu (piem., 300 caurumu plāksni).

@@ -28,7 +28,7 @@ konfigurētais AI pieprasījums, un tikai tad, kad lieto AI komandu.
 
 ## Statuss
 
-Izstrādes versija. SymCad ir lietojams reālam darbam, bet joprojām ir alfa:
+SymCad tagad ir beta versijā. To var lietot reālam darbam, bet tā joprojām ir beta:
 
 - Ģeometrija ir parametriska un balstīta uz tīkliem. Īsts B-Rep kodols,
   STEP/IGES apmaiņa un PDF rasējumi **vēl nav ieviesti**.
@@ -58,14 +58,14 @@ Izstrādes versija. SymCad ir lietojams reālam darbam, bet joprojām ir alfa:
 - **Valodas** — latviešu, krievu, angļu, ukraiņu, vācu, lietuviešu, igauņu un
   kazahu.
 
-## Kas jauns versijā 0.13.74
+## Kas jauns versijā 0.13.75
 
-- **Logs vairs nepaliek balts.** Pēc 6 sekundēm parādās maziņš panelis “SymCad strādā”. Pēc 45 sekundēm logu var pārlādēt, un dizains paliek.
-- **Instalators bez administratora tiesībām.** Jaunais NSIS instalators vienam lietotājam raksta tikai profila mapē, tāpēc tas izskatās pēc parastas programmas.
-- **Sākuma augstums izspiešanai.** Otrais ķermenis var sākties virs skices plaknes. Piemēram, pamatne 110 × 40 × 10 mm un virs tās bloks 80 × 40 × 20 mm dod vienu detaļu 30 mm augstumā.
-- **Drošāka pirmā palaišana uz Windows.** Skripts pievieno SymCad mapi un `electron.exe` / `SymCad.exe` Microsoft Defender izņēmumiem.
+- **Beta statuss.** Saskarne, pamācība un dokumentācija tagad sauc SymCad par beta versiju.
+- **Pārbaudītas visas astoņas valodas.** Izlabotas igauņu un kazahu frāzes, AI nosaukumi un tehniskie termini; katram tekstam ir tulkojums visās valodās.
+- **Nosaukumi tulkoti visur.** Detaļu veidotājs, rasējumu daļas un koka saraksts rāda tulkotus nosaukumus, nevis izejas identifikatorus; līdz ar valodu nomainās arī lapas valodas atribūts.
+- **Visa testu kopa zaļa.** 718 testi (714 iziet, 4 izlaisti), tostarp X, Y un Z griešanas plaknes vilkšanas pārbaudes.
 
-Pilns saraksts ir failā `docs/release-0.13.74.md`.
+Pilns saraksts ir failā `docs/release-0.13.75.md`.
 
 ## Lejupielāde
 
@@ -116,4 +116,4 @@ licences ir uzskaitītas [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.74** · lokāla CAD darbvide
+**SymCad 0.13.75** · lokāla CAD darbvide

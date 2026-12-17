@@ -63,6 +63,8 @@ export interface SplineEntity extends BaseEntity {
 export interface PointEntity extends BaseEntity {
   kind: 'point'
   at: Pt
+  /** Intersection of two entities that would meet if the corner were sharp. */
+  virtualSharp?: boolean
 }
 
 export interface TextEntity extends BaseEntity {
@@ -84,7 +86,7 @@ export type SketchEntity =
   | PointEntity
   | TextEntity
 
-export type DimensionKind = 'linear' | 'angle' | 'radius' | 'diameter'
+export type DimensionKind = 'linear' | 'angle' | 'radius' | 'diameter' | 'path'
 
 /** Where a dimension is attached: an entity and one of its characteristic points. */
 export type DimensionAnchor = 'a' | 'b' | 'center' | 'at' | 'edge' | number
@@ -106,6 +108,20 @@ export interface SketchDimension {
   target?: string
   /** Geometry the value drives; typing a new value moves exactly these points. */
   refs?: DimensionRef[]
+  /** Locked axis: the dimension keeps measuring only this direction. */
+  orientLock?: 'horizontal' | 'vertical'
+  /** Symmetric angular dimension: the label reads 2× the half angle. */
+  doubled?: boolean
+}
+
+/** Reference picture placed under the sketch, saved with it (data URL). */
+export interface SketchPicture {
+  dataUrl: string
+  /** Pixel size of the image, used to keep its aspect ratio on the sketch. */
+  width: number
+  height: number
+  /** Displayed width in millimetres. */
+  mmWidth: number
 }
 
 /** A sketch kept in the document tree so it can be reopened and edited. */
@@ -116,6 +132,7 @@ export interface SavedSketch {
   offset: number
   entities: SketchEntity[]
   dimensions: SketchDimension[]
+  picture?: SketchPicture
 }
 
 export type SketchTool =
@@ -153,8 +170,12 @@ export type SketchTool =
   | 'project'
   | 'dimLinear'
   | 'dimAngle'
+  | 'dimAngleAxis'
+  | 'dimPath'
   | 'dimRadius'
   | 'dimDiameter'
+  | 'linearPattern'
+  | 'sharpPoint'
   | 'erase'
   | 'horizontal'
   | 'vertical'
@@ -164,7 +185,7 @@ export type SketchTool =
   | 'tangent'
   | 'coincident'
 
-export type SketchSolidOperation = 'extrude' | 'revolve' | 'sweep' | 'loft'
+export type SketchSolidOperation = 'extrude' | 'extrudeCut' | 'revolve' | 'revolveCut' | 'sweep' | 'sweepCut' | 'loft'
 
 export interface SketchSolidOptions {
   depth: number
@@ -206,10 +227,14 @@ export const SKETCH_TOOL_COMMANDS: Record<string, SketchTool> = {
   filletAll: 'fillet',
   chamferSketch: 'chamfer',
   patternSketch: 'circularPattern',
+  linearSketch: 'linearPattern',
+  sharpPoint: 'sharpPoint',
   construction: 'construction',
   project: 'project',
   dimLinear: 'dimLinear',
   dimAngle: 'dimAngle',
+  dimAngleAxis: 'dimAngleAxis',
+  dimPath: 'dimPath',
   dimRadius: 'dimRadius',
   dimDiameter: 'dimDiameter',
   erase: 'erase',
@@ -221,17 +246,18 @@ export const SKETCH_TOOL_COMMANDS: Record<string, SketchTool> = {
   constrainEqual: 'equal',
   constrainTangent: 'tangent',
   constrainCoincident: 'coincident',
-  pickPlane: 'select',
-  plane: 'select',
 }
 
 /** Ribbon command id → solid built from the sketch. */
 export const SKETCH_SOLID_COMMANDS: Record<string, SketchSolidOperation> = {
   extrude: 'extrude',
+  extrudeCut: 'extrudeCut',
   surfaceExtrude: 'extrude',
   revolve: 'revolve',
+  revolveCut: 'revolveCut',
   surfaceRevolve: 'revolve',
   sweep: 'sweep',
+  sweepCut: 'sweepCut',
   surfaceSweep: 'sweep',
   loft: 'loft',
   surfaceLoft: 'loft',
@@ -268,8 +294,12 @@ export const TOOL_CLICKS: Partial<Record<SketchTool, number>> = {
   project: 1,
   dimLinear: 2,
   dimAngle: 3,
+  dimAngleAxis: 1,
+  dimPath: 1,
   dimRadius: 1,
   dimDiameter: 1,
+  linearPattern: 2,
+  sharpPoint: 2,
   erase: 1,
   horizontal: 1,
   vertical: 1,

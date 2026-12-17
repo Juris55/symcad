@@ -42,6 +42,12 @@ export interface RidgeOptions {
    * short, which is how a thread runout looks on a machined part.
    */
   depthScale?: (progress: number) => number
+  /**
+   * True (default) fills the root band across the whole pitch, so the ridge
+   * merges with a core or wall without seams. False keeps an open root band:
+   * the tube no longer touches the next turn, which a CSG groove cutter needs.
+   */
+  fillRoot?: boolean
 }
 
 /** Metric thread depth (0.6134·p), kept printable on very small diameters. */
@@ -56,20 +62,32 @@ export function helicalRidge(options: RidgeOptions): BufferGeometry {
   const root = options.rootRadius
   const span = Math.max(pitch, options.to - options.from)
   const turns = Math.max(1, span / pitch)
-  const perTurn = Math.max(24, Math.round(options.stepsPerTurn ?? 96))
+  // Smooth big threads too: 70-80 mm parts used to show visible straight
+  // chords with the old fixed 48 steps per turn. The chord stays under ~0.9 mm
+  // on any diameter while the step count is capped for the renderer.
+  const autoPerTurn = Math.max(64, Math.min(240, Math.round((2 * Math.PI * Math.max(Math.abs(crest), Math.abs(root))) / 0.9)))
+  const perTurn = Math.max(24, Math.round(options.stepsPerTurn ?? autoPerTurn))
   const steps = Math.max(24, Math.ceil(turns * perTurn))
   const direction = options.rightHand === false ? -1 : 1
   const depthOf = options.depthScale ?? (() => 1)
 
   // Cross-section walked around the closed loop: root edge, crest flat, root
-  // edge, then along the root band to where the next turn starts.
-  const profile: Array<[number, number]> = [
-    [root, -ROOT_HALF],
-    [crest, -CREST_HALF],
-    [crest, CREST_HALF],
-    [root, ROOT_HALF],
-    [root, ROOT_CLOSE],
-  ]
+  // edge, then along the root band to where the next turn starts. A groove
+  // cutter skips the closing root band so its turns never touch each other.
+  const profile: Array<[number, number]> = options.fillRoot === false
+    ? [
+      [root, -ROOT_HALF],
+      [crest, -CREST_HALF],
+      [crest, CREST_HALF],
+      [root, ROOT_HALF],
+    ]
+    : [
+      [root, -ROOT_HALF],
+      [crest, -CREST_HALF],
+      [crest, CREST_HALF],
+      [root, ROOT_HALF],
+      [root, ROOT_CLOSE],
+    ]
 
   const positions: number[] = []
   const indices: number[] = []
@@ -111,6 +129,28 @@ export function helicalRidge(options: RidgeOptions): BufferGeometry {
   geometry.setIndex(indices)
   const flat = geometry.toNonIndexed()
   geometry.dispose()
+  // A CSG brush must be wound outward. The helix builder's winding depended on
+  // the profile direction, so check the signed volume once and flip it when the
+  // tube came out inside-out.
+  const flatPosition = flat.getAttribute('position') as Float32BufferAttribute
+  const vertex = flatPosition.array as Float32Array
+  let volume = 0
+  for (let index = 0; index + 8 < vertex.length; index += 9) {
+    const ax = vertex[index], ay = vertex[index + 1], az = vertex[index + 2]
+    const bx = vertex[index + 3], by = vertex[index + 4], bz = vertex[index + 5]
+    const cx = vertex[index + 6], cy = vertex[index + 7], cz = vertex[index + 8]
+    volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
+  }
+  if (volume < 0) {
+    for (let index = 0; index + 8 < vertex.length; index += 9) {
+      for (let offset = 0; offset < 3; offset += 1) {
+        const second = vertex[index + 3 + offset]
+        vertex[index + 3 + offset] = vertex[index + 6 + offset]
+        vertex[index + 6 + offset] = second
+      }
+    }
+    flatPosition.needsUpdate = true
+  }
   flat.computeVertexNormals()
   return flat
 }
@@ -147,12 +187,55 @@ export function internalThreadRidge(boreRadius: number, from: number, to: number
     from,
     to,
     pitch,
-    // 48 steps per turn keeps a tapped hole crisp without ballooning a plate
-    // that carries several threaded holes.
-    stepsPerTurn: 48,
+    // Keep a tapped hole crisp on small and large bores; the step count scales
+    // with the radius and stays capped for a plate with several holes.
+    stepsPerTurn: Math.max(48, Math.min(240, Math.round((2 * Math.PI * boreRadius) / 1))),
     // A top-drilled hole enters at the `to` end; ramping there keeps the ridge
     // inside the bore instead of laying a raised spiral on the top face.
     depthScale: (progress) => Math.min(1, (rampAtEnd ? 1 - progress : progress) / ramp),
+  })
+}
+
+/**
+ * One helical thread groove/ridge on a cylinder of `radius`.
+ *
+ * `rootRadius` sits just outside the surface and `crestRadius` cuts `depth`
+ * into it. Merged onto a bore wall it reads as an internal thread; subtracted
+ * from an outer cylinder it cuts a real external thread with crests at the
+ * nominal diameter. Both ends fade out like a machined runout.
+ */
+export function threadHelix(
+  radius: number,
+  depth: number,
+  from: number,
+  to: number,
+  pitch: number,
+  options: { stepsPerTurn?: number; maxSteps?: number; rightHand?: boolean; rampStart?: boolean; rampEnd?: boolean } = {},
+): BufferGeometry {
+  const safePitch = Math.max(0.05, pitch)
+  const span = Math.max(safePitch, to - from)
+  const ramp = Math.min(0.45, (0.75 * safePitch) / span)
+  const turns = Math.max(1, span / safePitch)
+  const adaptive = Math.max(48, Math.min(240, Math.round((2 * Math.PI * Math.abs(radius)) / 1.1)))
+  // Dense threads on long shafts would make the CSG cutter huge; the total
+  // step budget keeps the cut interactive while staying smoother than the
+  // 48-sided cylinder it cuts into.
+  const budgetPerTurn = Math.floor((options.maxSteps ?? 1600) / turns)
+  const perTurn = options.stepsPerTurn ?? Math.max(36, Math.min(adaptive, budgetPerTurn))
+  return helicalRidge({
+    crestRadius: radius - depth,
+    rootRadius: radius + depth * 0.1,
+    from,
+    to,
+    pitch: safePitch,
+    stepsPerTurn: perTurn,
+    rightHand: options.rightHand,
+    fillRoot: false,
+    depthScale: (progress) => Math.min(
+      1,
+      options.rampStart === false ? 1 : progress / ramp,
+      options.rampEnd === false ? 1 : (1 - progress) / ramp,
+    ),
   })
 }
 

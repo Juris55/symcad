@@ -29,7 +29,7 @@ sugalvota AI užklausa, ir tik tada, kai naudoji AI komandą.
 
 ## Būsena
 
-Kūrimo versija. SymCad tinka realiam darbui, bet vis dar yra alfa:
+SymCad dabar yra beta versijoje. Jis tinka realiam darbui, bet vis dar yra beta:
 
 - Geometrija yra parametrinė ir tinklelio pagrindu. Tikras B-Rep branduolys,
   STEP/IGES mainai ir PDF brėžiniai **dar neįgyvendinti**.
@@ -60,14 +60,14 @@ Kūrimo versija. SymCad tinka realiam darbui, bet vis dar yra alfa:
 - **Kalbos** — latvių, rusų, anglų, ukrainiečių, vokiečių, lietuvių, estų ir
   kazachų.
 
-## Kas nauja 0.13.74
+## Kas nauja 0.13.75
 
-- **Langas nebe lieka baltas.** Po 6 sekundžių pasirodo nedidelis skydelis „SymCad dirba“. Po 45 sekundžių langą galima įkelti iš naujo, o projektas išlieka.
-- **Diegimo programa be administratoriaus teisių.** Nauja vieno naudotojo NSIS programa rašo tik į profilį, todėl atrodo kaip įprasta programa.
-- **Išstūmimo pradžios aukštis.** Antras kūnas gali prasidėti virš eskizo plokštumos. Pavyzdžiui, pagrindas 110 × 40 × 10 mm ir blokas 80 × 40 × 20 mm virš jo duoda vieną 30 mm aukščio detalę.
-- **Saugesnis pirmas paleidimas Windows.** Scenarijus įtraukia SymCad aplanką ir `electron.exe` / `SymCad.exe` į Microsoft Defender išimtis.
+- **Beta statusas.** Sąsaja, vadovas ir dokumentacija dabar vadina SymCad beta versija.
+- **Patikrintos visos aštuonios kalbos.** Ištaisytos estų ir kazachų frazės, DI pavadinimai ir techniniai terminai; kiekvienas tekstas išverstas visomis kalbomis.
+- **Pavadinimai išversti visur.** Detalių kūrėjas, brėžinių detalės ir modelio medis rodo išverstus pavadinimus, o ne pirminius identifikatorius; keičiant kalbą atnaujinamas ir puslapio kalbos atributas.
+- **Visi testai sėkmingi.** 718 testų (714 sėkmingi, 4 praleisti), įskaitant pjovimo plokštumos vilkimo pagal X, Y ir Z patikras.
 
-Visas sąrašas yra `docs/release-0.13.74.md`.
+Visas sąrašas yra `docs/release-0.13.75.md`.
 
 ## Atsisiuntimas
 
@@ -118,4 +118,4 @@ licencijos išvardytos [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.74** · vietinė CAD aplinka
+**SymCad 0.13.75** · vietinė CAD aplinka

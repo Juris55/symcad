@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BookOpen, Box, ChevronRight, FilePlus2, FolderOpen, Globe, HelpCircle, History, Keyboard, Layers,
-  Layers3, Package, RotateCcw, Save, Settings2, X,
+  Layers3, Package, Pin, RotateCcw, Save, Settings2, Sparkles, X,
 } from 'lucide-react'
 import symcadLogo from '../../../../assets/icons/symcad.svg'
 import { LANGUAGES } from '../../i18n/languages'
@@ -18,12 +18,14 @@ export interface StartScreenActions {
   onImport: () => void
   onLibrary: () => void
   onTutorial: () => void
+  onWhatsNew: () => void
   onReference: () => void
   onShortcuts: () => void
   onSettings: () => void
   onRestore: () => void
   onSave: () => void
   onOpenRecent: (path: string) => void
+  onTogglePinRecent: (path: string) => void
   onCloseApp: () => void
   onExample: (kind: 'bolt' | 'nut' | 'gear') => void
 }
@@ -102,7 +104,7 @@ export default function StartScreen(props: StartScreenActions) {
         <div className="start-brand">
           <img className="brand-logo" src={symcadLogo} alt="SymCad" draggable={false} />
           <strong>SymCad</strong>
-          <span className="start-version">{props.version}</span>
+          <span className="start-version">{props.version} · Beta</span>
         </div>
         <button type="button" className="start-back" data-action="back" onClick={props.onBack}>
           <ChevronRight size={13} />{t('start.back', { defaultValue: 'Uz darbvietu' })}
@@ -150,6 +152,9 @@ export default function StartScreen(props: StartScreenActions) {
           <button type="button" className="start-nav-item" data-action="nav-tutorial" onClick={props.onTutorial}>
             <BookOpen size={15} />{t('start.tutorial', { defaultValue: 'Pirmā pamācība' })}
           </button>
+          <button type="button" className="start-nav-item" data-action="nav-whats-new" onClick={props.onWhatsNew}>
+            <Sparkles size={15} />{t('tutorial.t_whats_new', { defaultValue: 'Kas jauns 0.13.75' })}
+          </button>
           <button type="button" className="start-nav-item" data-action="nav-reference" onClick={navigate(props.onReference)}>
             <BookOpen size={15} />{t('start.nav_reference', { defaultValue: 'Atsauce (rasējums)' })}
           </button>
@@ -174,6 +179,15 @@ export default function StartScreen(props: StartScreenActions) {
       <section className="start-body">
         <h1>{t('start.title', { defaultValue: 'Sākums' })}</h1>
         <p className="start-subtitle">{t('start.subtitle', { defaultValue: 'Izveidojiet jaunu detaļu vai montāžu, atveriet neseno projektu vai importējiet STL modeli.' })}</p>
+
+        <button type="button" className="start-whats-new" data-action="card-whats-new" onClick={props.onWhatsNew}>
+          <span className="start-whats-new-icon"><Sparkles size={22} /></span>
+          <span className="start-whats-new-copy">
+            <strong>{t('tutorial.t_whats_new', { defaultValue: 'Kas jauns 0.13.75' })}</strong>
+            <small>{t('start.whats_new_note', { defaultValue: '24 jaunās 0.13.75 funkcijas un iestatījumi' })}</small>
+          </span>
+          <ChevronRight size={18} />
+        </button>
 
         <div className="start-heading">
           <h2>{t('start.create_heading', { defaultValue: 'Izveidot' })}</h2>
@@ -213,7 +227,7 @@ export default function StartScreen(props: StartScreenActions) {
           <button type="button" className="start-card" data-action="card-tutorial" onClick={props.onTutorial}>
             <span className="start-card-icon"><HelpCircle size={22} /></span>
             <strong>{t('start.tutorial', { defaultValue: 'Pirmā pamācība' })}</strong>
-            <span className="start-card-note">{t('start.tutorial_note', { defaultValue: 'Pirmie soļi: skice, ķermeņa operācija, vītne' })}</span>
+            <span className="start-card-note">{t('start.tutorial_note', { defaultValue: 'Pirmie soļi un 0.13.75 jaunumi: detaļa, mēbeles, 3D attēls' })}</span>
           </button>
           <button type="button" className="start-card" data-action="card-reference" onClick={props.onReference}>
             <span className="start-card-icon"><BookOpen size={22} /></span>
@@ -239,12 +253,28 @@ export default function StartScreen(props: StartScreenActions) {
           <p className="start-recent-empty">{t('start.recent_empty', { defaultValue: 'Šeit parādīsies projekti, kurus atvērsiet vai saglabāsiet.' })}</p>
         ) : (
           <div className="start-recent-list">
-            {props.recentFiles.slice(0, 8).map((file) => (
-              <button type="button" key={file.path} className="start-recent-item" data-action="recent-file" onClick={() => props.onOpenRecent(file.path)} title={file.path}>
-                <span className="start-recent-icon"><Box size={15} /></span>
-                <strong>{file.name}</strong>
-                <span className="start-recent-path">{file.path}</span>
-              </button>
+            {[...props.recentFiles]
+              .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.openedAt - a.openedAt)
+              .slice(0, 8)
+              .map((file) => (
+              <div className={`start-recent-row${file.pinned ? ' pinned' : ''}`} key={file.path} data-pinned={file.pinned ? 'true' : 'false'} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button type="button" className="start-recent-item" data-action="recent-file" onClick={() => props.onOpenRecent(file.path)} title={file.path} style={{ flex: 1, minWidth: 0 }}>
+                  <span className="start-recent-icon"><Box size={15} /></span>
+                  <strong>{file.name}</strong>
+                  <span className="start-recent-path">{file.path}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`start-recent-pin${file.pinned ? ' on' : ''}`}
+                  data-action="pin-recent"
+                  data-path={file.path}
+                  data-pinned={file.pinned ? 'true' : 'false'}
+                  title={t(file.pinned ? 'ui.unpin_document' : 'ui.pin_document')}
+                  aria-label={t(file.pinned ? 'ui.unpin_document' : 'ui.pin_document')}
+                  aria-pressed={Boolean(file.pinned)}
+                  onClick={() => props.onTogglePinRecent(file.path)}
+                ><Pin size={14} /></button>
+              </div>
             ))}
           </div>
         )}

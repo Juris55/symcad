@@ -98,6 +98,7 @@ import booleanCutIcon from '../../../icon-themes/part/boolean_cut.svg?raw'
 import booleanUnionIcon from '../../../icon-themes/part/boolean_union.svg?raw'
 import booleanIntersectIcon from '../../../icon-themes/part/boolean_intersect.svg?raw'
 import splitBodyIcon from '../../../icon-themes/part/split_body.svg?raw'
+import trimSurfaceIcon from '../../../icon-themes/part/trim_surface.svg?raw'
 import sectionIcon from '../../../icon-themes/part/section.svg?raw'
 import aiIcon from '../../../icon-themes/part/ai.svg?raw'
 import recogniseIcon from '../../../icon-themes/part/recognise.svg?raw'
@@ -139,6 +140,12 @@ const neutralize = (svg: string) => svg
   .replaceAll('fill="black"', 'fill="currentColor"')
 
 /** Colorful master artwork for the bundled "SymCad Color" icon theme. */
+// One distinct colourful icon per ribbon button (generated SVG masters).
+const uiIconModules = import.meta.glob('../../../icon-themes/ui/*.svg', { eager: true, query: '?raw', import: 'default' }) as Record<string, string>
+const uiIcons: IconSource = Object.fromEntries(
+  Object.entries(uiIconModules).map(([file, markup]) => [file.split('/').pop()!.replace(/\.svg$/, ''), neutralize(markup)]),
+)
+
 const bundledColorIcons: IconSource = {
   new: neutralize(newIcon), open: neutralize(openIcon), save: neutralize(saveIcon),
   import: neutralize(importIcon), export: neutralize(exportIcon), print: neutralize(printIcon),
@@ -147,7 +154,7 @@ const bundledColorIcons: IconSource = {
   zoomIn: neutralize(zoomInIcon), zoomOut: neutralize(zoomOutIcon),
   visibility: neutralize(visibilityIcon), panelLeft: neutralize(panelLeftIcon), panelRight: neutralize(panelRightIcon),
   settings: neutralize(settingsIcon), theme: neutralize(themeIcon), template: neutralize(templateIcon),
-  play: neutralize(playIcon), screenshot: neutralize(screenshotIcon), measure: neutralize(measureCommonIcon),
+  play: neutralize(playIcon), screenshot: neutralize(screenshotIcon),   measure: neutralize(measureCommonIcon), measureSize: neutralize(measureCommonIcon),
   grid: neutralize(gridIcon), axes: neutralize(axesIcon), home: neutralize(homeIcon),
   folder: neutralize(folderIcon), cube: neutralize(cubeIcon), help: neutralize(helpIcon),
   select: neutralize(selectCommonIcon), exit: neutralize(exitIcon),
@@ -167,7 +174,7 @@ const bundledColorIcons: IconSource = {
   hole: holeIcon, thread: threadIcon, shell: shellIcon, thicken: thickenIcon, draft: draftIcon,
   fillet: filletIcon, chamfer: chamferIcon, mirror: mirrorIcon,
   booleanCut: booleanCutIcon, booleanUnion: booleanUnionIcon, booleanIntersect: booleanIntersectIcon,
-  splitBody: splitBodyIcon, section: sectionIcon, ai: aiIcon, recognise: recogniseIcon,
+  splitBody: splitBodyIcon, splitMeshParts: splitBodyIcon, trimSurface: trimSurfaceIcon, section: sectionIcon, ai: aiIcon, recognise: recogniseIcon,
   nut: nutIcon, screw: screwIcon, pulley: pulleyIcon,
   insertComponent: insertComponentIcon, insertExisting: insertExistingIcon, joint: jointIcon,
   explode: explodeIcon, ground: groundIcon, interference: interferenceIcon,
@@ -175,6 +182,7 @@ const bundledColorIcons: IconSource = {
   viewCube: viewCubeIcon, sheet: sheetIcon, dxf: dxfIcon,
   viewFront: viewFrontIcon, viewBack: viewBackIcon, viewLeft: viewLeftIcon, viewRight: viewRightIcon,
   viewTop: viewTopIcon, viewBottom: viewBottomIcon, viewIso: viewIsoIcon,
+  ...uiIcons,
 }
 
 const loadedThemeIcons = new Map<IconThemeId, IconSource>()

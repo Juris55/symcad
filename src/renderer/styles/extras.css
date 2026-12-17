@@ -26,6 +26,17 @@
   color: var(--text-muted);
 }
 
+/* The quick menu has many entries, and up to four recent files add another
+   tall block before Settings and Exit. Without a bounded height the fixed
+   menu simply ran past the bottom of the window and those actions could not
+   be reached. Keep it inside the viewport and let its own list scroll. */
+.quick-menu {
+  max-height: calc(100vh - 53px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
 .palette-backdrop {
   align-items: flex-start;
   padding-top: 12vh;
@@ -845,6 +856,27 @@
   text-overflow: ellipsis;
 }
 
+/* Settings → Appearance → label position. "Beside icon" keeps the compact
+   single-row chip; "below icon" stacks the name under the glyph. Both are
+   opt-in through Show ribbon labels, so the icon-only ribbon is unchanged. */
+.ribbon.su-commandbar.with-labels.labels-right .su-commandbar-button {
+  flex-direction: row;
+}
+
+.ribbon.su-commandbar.with-labels:not(.labels-right) .su-commandbar-button {
+  flex-direction: column;
+  gap: 1px;
+  height: auto;
+  min-height: 31px;
+  padding: 2px 5px;
+}
+
+.ribbon.su-commandbar.with-labels:not(.labels-right) .su-commandbar-button span {
+  max-width: 104px;
+  font-size: 8.5px;
+  line-height: 1.05;
+}
+
 .su-commandbar-button:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-color: var(--border);
@@ -857,11 +889,17 @@
   color: var(--text);
 }
 
-.su-commandbar-button.icon-only {
+.su-commandbar-button.icon-only,
+.ribbon.su-commandbar.with-labels .su-commandbar-button.icon-only {
+  width: 28px;
+  min-width: 28px;
   padding: 2px 4px;
+  justify-content: center;
+  align-items: center;
+  flex: none;
 }
 
-.su-commandbar-button.icon-only span {
+.su-commandbar-button.icon-only > span:not(.command-glyph) {
   display: none;
 }
 
@@ -1004,6 +1042,128 @@
   flex: none;
 }
 
+/* Skeleton view is a compact chooser, not a full-height settings window.
+   The generic modal shell is 860px tall, which left a large empty area under
+   the five cards and made the primary action look disconnected from them. */
+.skeleton-view-modal {
+  width: min(720px, calc(100vw - 32px));
+  height: auto;
+  max-height: min(640px, calc(100vh - 32px));
+}
+
+.skeleton-view-modal > header {
+  height: auto;
+  min-height: 70px;
+  padding: 14px 20px;
+}
+
+.skeleton-view-modal > header small {
+  max-width: 600px;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.skeleton-view-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow: auto;
+}
+
+.skeleton-view-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+  min-height: 94px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.skeleton-view-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel-raised));
+}
+
+.skeleton-view-card.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-raised));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.skeleton-view-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skeleton-view-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-top: 1px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--text-muted);
+}
+
+.skeleton-view-card.is-active .skeleton-view-icon {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.skeleton-view-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.skeleton-view-name {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.skeleton-view-desc {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.skeleton-view-badge {
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.skeleton-view-modal > footer {
+  height: 52px;
+  justify-content: flex-end;
+  background: color-mix(in srgb, var(--panel-raised) 45%, var(--panel-bg));
+}
+
+.skeleton-view-modal > footer button {
+  min-width: 76px;
+  height: 30px;
+  font-size: 11px;
+}
+
 .settings-body {
   display: flex;
   flex: 1 1 auto;
@@ -1120,6 +1280,7 @@
 @media (max-width: 720px) {
   .settings-modal,
   .settings-modal-wide { width: calc(100vw - 16px); height: calc(100vh - 16px); max-height: calc(100vh - 16px); }
+  .settings-modal.skeleton-view-modal { width: calc(100vw - 24px); height: auto; max-height: calc(100vh - 24px); }
   .settings-body { flex-direction: column; }
   .settings-nav { flex: none; width: 100%; height: auto; max-height: 148px; display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
   .settings-nav button { flex: none; white-space: nowrap; }
@@ -1677,6 +1838,25 @@
 .tutorial-page-foot button { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-raised); color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
 .tutorial-page-foot button:hover { border-color: var(--accent); }
 .tutorial-page-foot span { font-size: 10px; color: var(--text-muted); }
+.tutorial-center:focus { outline: none; }
+html.tutorial-open, html.tutorial-open body { overflow: hidden; }
+@media (max-width: 760px) {
+  .tutorial-backdrop { padding: 0; }
+  .tutorial-center { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .tutorial-center > header { flex-wrap: wrap; padding: 10px 12px; }
+  .tutorial-brand small { display: none; }
+  .tutorial-tools { flex: 1 1 100%; min-width: 0; }
+  .tutorial-search { flex: 1; min-width: 0; }
+  .tutorial-search input { width: 100%; min-width: 0; }
+  .tutorial-body { flex-direction: column; }
+  .tutorial-nav { width: 100%; max-height: 34vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .tutorial-page { padding: 16px 14px 20px; }
+  .tutorial-page h2 { font-size: 19px; }
+  .tutorial-gallery.multi { grid-template-columns: 1fr; }
+  .tutorial-gallery.multi .tutorial-shot img, .tutorial-shot img { max-height: 240px; }
+  .tutorial-lightbox { padding: 12px; }
+  .tutorial-lightbox button { top: 10px; right: 10px; }
+}
 
 /* Editable feature tree in the Properties panel. */
 .ft-list { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; padding: 0; list-style: none; }
@@ -1820,6 +2000,42 @@
   border-radius: 5px;
   background: transparent;
   cursor: pointer;
+}
+
+.solid-body-color-block {
+  margin-top: 6px;
+  padding: 4px 6px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.solid-body-color-block.chosen {
+  background: #67d7bc15;
+  border-color: #67d7bc2d;
+}
+
+.solid-body-color-row {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.solid-body-color-row:hover {
+  color: var(--text);
+}
+
+.solid-body-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+}
+
+.solid-body-color-picker {
+  height: 24px;
 }
 
 .part-swatches {
@@ -3066,6 +3282,27 @@ select.material-select:focus {
 
 .solid-feature-field small { min-width: 18px; }
 
+.solid-feature-field select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
+
+.solid-feature-field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.solid-thread-standard > span { flex: 0 0 auto; }
+
 .solid-feature-check {
   display: flex;
   align-items: center;
@@ -3809,6 +4046,30 @@ select.material-select:focus {
 }
 .start-body h1 { margin: 0 0 4px; font-size: 26px; font-weight: 650; letter-spacing: 0.01em; }
 .start-subtitle { margin: 0 0 18px; font-size: 13px; color: var(--text-muted); }
+.start-whats-new {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 0 6px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(120, 190, 215, 0.45);
+  background: linear-gradient(120deg, rgba(37, 74, 92, 0.85), rgba(30, 48, 60, 0.72));
+  color: var(--text, #dfe5ec);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.start-whats-new:hover { background: linear-gradient(120deg, rgba(45, 93, 116, 0.95), rgba(35, 60, 74, 0.85)); border-color: rgba(150, 220, 240, 0.7); transform: translateY(-1px); }
+.start-whats-new-icon { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: rgba(125, 200, 225, 0.18); color: #9fd8ea; }
+.start-whats-new-copy { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.start-whats-new-copy strong { font-size: 14px; font-weight: 650; }
+.start-whats-new-copy small { font-size: 11.5px; color: var(--text-muted); line-height: 1.35; }
+.start-whats-new > svg { color: #9fd8ea; flex: none; }
+[data-theme="light"] .start-whats-new { background: linear-gradient(120deg, rgba(214, 236, 244, 0.95), rgba(225, 238, 244, 0.9)); color: #1c2d38; border-color: rgba(55, 120, 145, 0.45); }
 .start-heading { margin-top: 22px; }
 .start-heading h2 { margin: 0 0 10px; font-size: 15px; font-weight: 620; }
 
@@ -4668,3 +4929,300 @@ select.material-select:focus {
 .website-actions .accent-button:hover { background: var(--accent-strong, var(--accent)); }
 
 .website-actions button:disabled { opacity: .5; cursor: not-allowed; }
+
+/* STL export plane dialog */
+.export-plane-modal { width: 520px; height: auto; }
+.export-plane-body { display: grid; gap: 8px; padding: 14px 20px; }
+.export-plane-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 11px 13px; text-align: left; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-raised); color: var(--text); }
+.export-plane-card:hover { border-color: var(--accent); }
+.export-plane-card.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.export-plane-card strong { font-size: 10.5px; }
+.export-plane-card small { color: var(--text-muted); font-size: 9px; }
+.export-plane-card svg { color: var(--accent); }
+.export-plane-modal > footer { gap: 8px; }
+.export-plane-modal > footer > span { margin-right: auto; }
+.export-plane-modal > footer button { background: var(--panel-raised); color: var(--text); }
+.export-plane-modal > footer button.primary { background: var(--accent); color: #10201d; }
+
+/* Text on body dialog */
+.text-on-body-modal { width: 520px; height: auto; }
+.text-on-body-body { display: grid; gap: 12px; padding: 14px 20px 18px; }
+.text-on-body-sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.text-on-body-modal .solid-feature-field input { width: 100%; }
+.text-on-body-text-field { flex-direction: column; align-items: stretch; gap: 6px; }
+.text-on-body-modal .solid-feature-field textarea {
+  width: 100%;
+  min-height: 62px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.text-on-body-modal .solid-feature-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.text-on-body-place { grid-template-columns: 1fr 1fr 1fr; }
+.text-on-body-hint { opacity: .7; }
+.text-on-body-modal > footer { gap: 8px; }
+.text-on-body-modal > footer > span { margin-right: auto; }
+.text-on-body-modal > footer button { background: var(--panel-raised); color: var(--text); }
+.text-on-body-modal > footer button.primary { background: var(--accent); color: #10201d; }
+.text-on-body-modal > footer button:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Cutting plane for imported meshes: drag it in the 3D view. */
+.split-plane-badge {
+  padding: 3px 7px;
+  border: 1px solid #4fd1c5;
+  border-radius: 5px;
+  background: #0f1b1add;
+  color: #9ef0e7;
+  font: 10px var(--font-mono);
+  white-space: nowrap;
+}
+
+.split-preview-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.split-preview-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font: 10px var(--font-mono);
+}
+.split-preview-key > small { flex: 1 1 100%; line-height: 1.45; }
+.split-offset-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.split-offset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+.split-offset-grid .solid-feature-field { gap: 5px; }
+.split-offset-grid .solid-feature-field > span { flex: none; color: var(--text); font-family: var(--font-mono); }
+.split-offset-grid .solid-feature-field input { flex: 1 1 0; width: 0; min-width: 0; padding: 0 4px; }
+.split-offset-grid .solid-feature-field small { min-width: 0; }
+.split-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.split-dot-a { background: #22c55e; }
+.split-dot-b { background: #a855f7; }
+
+/* Measurement values must stay readable on both themes and on a dense model. */
+.measure-badge {
+  padding: 4px 8px;
+  border: 1px solid #ffd166;
+  border-radius: 5px;
+  background: #1a1a12e6;
+  color: #ffe6a3;
+  font: 11px var(--font-mono);
+  white-space: nowrap;
+  text-align: center;
+  box-shadow: 0 4px 16px #0007;
+}
+.measure-badge small {
+  display: block;
+  margin-top: 2px;
+  color: #c8b985;
+  font: 9px var(--font-sans);
+}
+
+.sketch-measure line { stroke: #ffd166; stroke-width: 1.6; }
+.sketch-measure-dot { fill: #ffd166; }
+.sketch-measure-box { fill: #ffd16612; stroke: #ffd166; stroke-width: 1.2; stroke-dasharray: 5 4; }
+.sketch-measure-chip { fill: #1a1a12e6; stroke: #ffd166; stroke-width: 1; }
+.sketch-measure-text { fill: #ffe6a3; font: 10px var(--font-mono); }
+
+/* The cutting dialog sits beside the 3D view: its backdrop must not block the draggable plane. */
+.modal-backdrop.split-mesh-layer {
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: none;
+  place-items: start end;
+  padding: 64px 18px 18px;
+}
+.modal-backdrop.split-mesh-layer .settings-modal {
+  pointer-events: auto;
+  box-shadow: 0 18px 60px #0009;
+}
+
+/* Assembly kits dialog: ready-made multi-part assemblies. */
+.assembly-modal {
+  width: min(980px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 32px));
+}
+.asm-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.asm-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 0 0 248px;
+  width: 248px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  border-right: 1px solid var(--border);
+  background: var(--panel-raised);
+}
+.asm-nav-title {
+  display: block;
+  padding: 0 6px 5px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.asm-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.asm-nav-item:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+.asm-nav-item.on {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+}
+.asm-nav-item svg {
+  flex: none;
+  color: var(--accent);
+}
+.asm-nav-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asm-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.asm-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.asm-head-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.asm-head h3 {
+  margin: 0 0 3px;
+  font-size: 15px;
+}
+.asm-head p {
+  margin: 0;
+  max-width: 560px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.asm-badge {
+  margin-left: auto;
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.asm-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 7px 12px;
+}
+.asm-field {
+  min-width: 0;
+}
+.asm-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.asm-part-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel-raised) 80%, transparent);
+  font-size: 10px;
+  color: var(--text);
+}
+.asm-part-chip svg {
+  color: var(--accent);
+}
+.asm-hint {
+  margin: 8px 0 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.asm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.asm-check input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+.asm-check strong {
+  display: block;
+  font-weight: 600;
+}
+.asm-check small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}

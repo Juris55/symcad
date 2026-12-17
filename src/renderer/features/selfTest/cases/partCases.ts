@@ -16,6 +16,54 @@ const kinds = Object.keys(GENERATED_DEFAULTS) as GeneratedPartKind[]
  */
 const typeSpecific = new Set(['helixAngle', 'rackHeight', 'rim', 'teeth', 'pitch', 'grooves', 'crown', 'sides'])
 
+/** Printed-box parameters that only change the lid; the body ignores them. */
+const printedBoxPartParams: Record<string, string> = {
+  length: 'body', width: 'body', height: 'body', wall: 'body', floor: 'body', cornerRadius: 'body',
+  boxLobeExtra: 'body', boxLobeLength: 'body', boxLobeBlend: 'body', boxLobeEdgeHeight: 'body',
+  boxLobeCrown: 'body', boxLobeBlendHeight: 'body',
+  boxProbeWidth: 'body', boxProbeHeight: 'body', boxProbeInset: 'body', boxProbeZ: 'body',
+  boxProbeLength: 'body', boxProbeBend: 'body',
+  boxWireHole: 'body', boxWireHeight: 'body',
+  boxPowerHole: 'body', boxPowerOffset: 'body', boxPowerHeight: 'body',
+  boxScrewHole: 'body', boxScrewHeight: 'body',
+  lidThickness: 'lid', lipHeight: 'lid', boxLipInset: 'lid', boxLipThickness: 'lid',
+  boxClipWidth: 'lid', boxClipThickness: 'lid', boxClipDrop: 'lid', boxClipHole: 'lid',
+  boxButtonHole: 'lid', boxButtonInset: 'lid',
+}
+
+/** Microphone parameters that belong to one of the other microphone parts. */
+const microphonePartParams: Record<string, string> = {
+  popDiameter: 'popFilter', popLength: 'popFilter', foamDiameter: 'popFilter',
+  popSleeveWall: 'popFilter', popSlitWidth: 'popFilter', windowCorner: 'popFilter',
+  slotCount: 'popFilter', slotWidth: 'popFilter', slotLength: 'popFilter',
+  foamLength: 'foam', capsuleHeight: 'capsule',
+  tripodLength: 'tripod', adapterDiameter: 'tripod', adapterBore: 'tripod', adapterSlitWidth: 'tripod',
+  bossDiameter: 'tripod', bossLength: 'tripod',
+  threadDiameter: 'tripod', threadDepth: 'tripod', threadPitch: 'tripod',
+}
+
+/** Canister cap parameters that only belong to the breakaway support ring. */
+const capPartParams: Record<string, string> = {
+  capSupportWall: 'support', capSupportSlots: 'support', capSupportSlotWidth: 'support',
+}
+
+/** Tripod parameters that belong to one of the other tripod parts. */
+const tripodPartParams: Record<string, string> = {
+  legCount: 'housing', housingDiameter: 'housing', housingLength: 'housing', housingWall: 'housing',
+  housingFloor: 'housing', hubDiameter: 'housing', bodySlotWidth: 'housing', bodySlotBottom: 'housing',
+  hingeLugDiameter: 'housing', hingePinDiameter: 'housing', hingeGap: 'housing',
+  legLength: 'leg', legWidth: 'leg', legThickness: 'leg', legRibWidth: 'leg', legRibHeight: 'leg',
+  footDiameter: 'foot', footSocketDiameter: 'foot', footSocketWidth: 'foot',
+  pinDiameter: 'pin', pinLength: 'pin', pinTabWidth: 'pin', pinTabThickness: 'pin', pinTabLength: 'pin',
+  pinBoreDiameter: 'pin', pinBoreBottom: 'pin', pinLockHole: 'pin', pinLockHeight: 'pin', pinPocketWidth: 'pin',
+  headWidth: 'head', headDepth: 'head', headBlockHeight: 'head', headPlateThickness: 'head',
+  headEarWidth: 'head', headEarGap: 'head', headHingeHeight: 'head', headScrewHole: 'head',
+  mountThickness: 'screwMount', mountWallHeight: 'screwMount', mountWallRadius: 'screwMount',
+  mountCenterHole: 'screwMount', mountScrewHole: 'screwMount',
+  threadDiameter: 'screw', threadLength: 'screw', threadPitch: 'screw',
+  knobDiameter: 'screw', knobThickness: 'screw', knobTeeth: 'screw', knobToothDepth: 'screw', boltCenterHole: 'screw',
+}
+
 const partCases: SelfTestCase[] = [
   {
     group: 'Standarta detaļas',
@@ -48,13 +96,21 @@ const partCases: SelfTestCase[] = [
         const base = buildGeneratedPart(kind)
         for (const key of GENERATED_PARAM_KEYS[kind]) {
           if (typeSpecific.has(key)) continue
+          const onLid = kind === 'printedBox' && printedBoxPartParams[key] === 'lid'
+          const microphonePart = kind === 'printedMicrophone' ? (microphonePartParams[key] ?? 'body') : undefined
+          const tripodPart = kind === 'printedTripod' ? (tripodPartParams[key] ?? 'housing') : undefined
+          const capPart = kind === 'printedCap' ? (capPartParams[key] ?? 'body') : undefined
+          const meta: Record<string, string> = onLid ? { part: 'lid' } : microphonePart ? { part: microphonePart } : tripodPart ? { part: tripodPart } : capPart ? { part: capPart } : {}
+          const reference = onLid || (microphonePart && microphonePart !== 'body') || (tripodPart && tripodPart !== 'housing') || (capPart && capPart !== 'body')
+            ? buildGeneratedPart(kind, {}, meta)
+            : base
           const value = Number((GENERATED_DEFAULTS[kind] as Record<string, number>)[key])
           // A zero default needs an absolute bump; 0 × 1.25 would stay zero.
           // Hole count is snapped to 2 or 4, so 2 × 1.25 would remain 2.
           const params = { [key]: key === 'holeCount' ? (value < 4 ? 4 : 2) : value > 0.01 ? value * 1.25 : 10 }
-          const edited = buildGeneratedPart(kind, params)
+          const edited = buildGeneratedPart(kind, params, meta)
           checked += 1
-          if (!changed(base, edited)) dead.push(`${kind}.${key}`)
+          if (!changed(reference, edited)) dead.push(`${kind}.${key}`)
         }
       }
       return check(dead.length === 0, `${checked} parametri maina ģeometriju`, `parametrs neietekmē detaļu: ${dead.slice(0, 10).join(', ')}`)

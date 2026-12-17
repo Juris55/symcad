@@ -207,7 +207,7 @@ define('de', {
   man_clash_none: 'Keine Kollisionen gefunden.', man_depth: 'Eindringung',
   man_tol_note: 'Maßkettenrechnung: ungünstigster Fall und statistische (RSS) Methode.',
   man_method: 'Methode', man_worst: 'Ungünstigster Fall', man_rss: 'RSS', man_add_row: 'Zeile hinzufügen',
-  man_nominal: 'Nennmaß', man_tol: 'Toleranz ±', man_min: 'Minimum', man_max: 'Maximum', man_band: 'Band',
+  man_nominal: 'Nennmaß', man_tol: 'Toleranz ±', man_min: 'Minimum', man_max: 'Maximum', man_band: 'Toleranzband',
   man_cost_note: 'Kalkulation je Position: Material, Maschinenzeit, Laser, Rüsten und Marge.',
   man_cam_min: 'Maschinenzeit, min', man_laser_m: 'Laserschnitt, m', man_setup_min: 'Rüsten, min',
   man_machine_rate: 'Maschinenstunde, €', man_laser_rate: 'Lasermeter, €', man_setup_rate: 'Rüststunde, €',

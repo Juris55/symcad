@@ -53,7 +53,7 @@ define('de', {
   furn_preset_group_carcass: 'Korpus', furn_preset_group_doors: 'Türen',
   furn_preset_group_shelves: 'Böden', furn_preset_group_other: 'Sonstiges',
   furn_simulate: 'Arbeit simulieren', laser_simulate: 'Laser simulieren',
-  sim_process: 'Prozess', sim_process_drill: 'Bohren', sim_process_mill: 'Fräsen', sim_process_all: 'All', sim_process_laser: 'Laser',
+  sim_process: 'Prozess', sim_process_drill: 'Bohren', sim_process_mill: 'Fräsen', sim_process_all: 'Alle', sim_process_laser: 'Laser',
   sim_required: 'Sehen Sie zuerst die Simulation an.',
   sim_verified: 'Geprüft', sim_mark_verified: 'Als geprüft markieren',
   sim_gate_note: 'Der Export bleibt gesperrt, bis die Simulation angesehen und markiert wurde.',

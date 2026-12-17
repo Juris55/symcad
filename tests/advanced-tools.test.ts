@@ -36,6 +36,10 @@ describe('STEP and IGES exchange', () => {
   it('writes IGES type 106 paths that read back', () => {
     const iges = exportIges([{ name: 'Box', geometry: box() }], { name: 'Test' })
     expect(iges).toContain('106')
+    expect(iges).toContain('6HSymCad')
+    expect(iges).toContain('14HSymCad 0.13.75')
+    expect(iges).not.toContain('7HSymCad')
+    expect(iges).not.toContain('12HSymCad')
     const imported = importIges(iges)
     expect(imported.geometry.getAttribute('position').count).toBeGreaterThan(0)
   })

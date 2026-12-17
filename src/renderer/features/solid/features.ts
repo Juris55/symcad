@@ -216,13 +216,13 @@ export interface SolidFeatureResult {
   error?: SolidFeatureError
 }
 
-const evaluator = new Evaluator()
+export const evaluator = new Evaluator()
 evaluator.useGroups = false
 // Both brushes carry an empty UV set; interpolating it through every triangle
 // only costs time. Position + normal is all the cuts need.
 evaluator.attributes = ['position', 'normal']
 
-const brushOf = (geometry: BufferGeometry): Brush => {
+export const brushOf = (geometry: BufferGeometry): Brush => {
   // three-bvh-csg reads every attribute of both brushes. A sketch solid may
   // carry only positions/normals, so add the empty UV set instead of failing
   // with "Cannot read properties of undefined (reading 'array')".
@@ -385,9 +385,9 @@ function relieveHoleAt(
  * printable cuts a part needs (cable slots, oval screw holes, D-holes for
  * shafts, square nuts and so on), all cut along the same probe as a bore.
  */
-export type HoleShape = 'round' | 'oval' | 'egg' | 'halfRound' | 'square' | 'rect' | 'hex' | 'slot'
+export type HoleShape = 'round' | 'oval' | 'egg' | 'halfRound' | 'square' | 'rect' | 'hex' | 'triangle' | 'slot'
 
-export const HOLE_SHAPES: HoleShape[] = ['round', 'oval', 'egg', 'halfRound', 'square', 'rect', 'hex', 'slot']
+export const HOLE_SHAPES: HoleShape[] = ['round', 'oval', 'egg', 'halfRound', 'square', 'rect', 'hex', 'triangle', 'slot']
 
 /** 2D outline of a non-round hole, in the plane the cutter is extruded from. */
 function holeShapeOutline(shape: Exclude<HoleShape, 'round'>, width: number, height: number): Shape {
@@ -432,6 +432,16 @@ function holeShapeOutline(shape: Exclude<HoleShape, 'round'>, width: number, hei
         if (corner === 0) outline.moveTo(x, z)
         else outline.lineTo(x, z)
       }
+      outline.closePath()
+      break
+    }
+    case 'triangle': {
+      // Equilateral-looking triangle with a flat base: width is the base,
+      // height is the distance from the base to the top corner. A bolt head
+      // or a keyway that must not turn needs this corner.
+      outline.moveTo(0, halfH)
+      outline.lineTo(halfW, -halfH)
+      outline.lineTo(-halfW, -halfH)
       outline.closePath()
       break
     }
@@ -485,6 +495,7 @@ function holeOutlineReach(shape: Exclude<HoleShape, 'round'>, width: number, hei
       return Math.max(halfW * 1.12, halfH)
     case 'square':
     case 'rect':
+    case 'triangle':
     case 'slot':
     default:
       return Math.hypot(halfW, halfH)

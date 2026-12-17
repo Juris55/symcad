@@ -48,7 +48,7 @@ const en: AiDict = {
 }
 
 const lv: AiDict = {
-  visionTitle: 'Rasējuma analīze', textTitle: 'Text to CAD',
+  visionTitle: 'Rasējuma analīze', textTitle: 'Teksts uz CAD',
   dialogHelp: 'Apraksti detaļu vai pievieno rasējumu — SymCad pārvērš to parametros.',
   skillDisabled: 'Šī AI iespēja ir izslēgta iestatījumos › AI.',
   requiresEndpoint: 'Pievieno API adresi iestatījumos › AI, lai izmantotu šo iespēju.',
@@ -92,7 +92,7 @@ const lv: AiDict = {
 }
 
 const ru: AiDict = {
-  visionTitle: 'Анализ чертежа', textTitle: 'Text to CAD',
+  visionTitle: 'Анализ чертежа', textTitle: 'Текст в CAD',
   dialogHelp: 'Опишите деталь или добавьте чертёж — SymCad превратит это в параметры.',
   skillDisabled: 'Этот навык ИИ отключён в «Настройки › ИИ».',
   requiresEndpoint: 'Добавьте адрес API в «Настройки › ИИ», чтобы использовать навык.',
@@ -136,7 +136,7 @@ const ru: AiDict = {
 }
 
 const de: AiDict = {
-  visionTitle: 'Zeichnungsanalyse', textTitle: 'Text to CAD',
+  visionTitle: 'Zeichnungsanalyse', textTitle: 'Text zu CAD',
   dialogHelp: 'Beschreiben Sie ein Teil oder legen Sie eine Zeichnung ab — SymCad macht Parameter daraus.',
   skillDisabled: 'Diese KI-Fähigkeit ist unter Einstellungen › KI ausgeschaltet.',
   requiresEndpoint: 'Fügen Sie unter Einstellungen › KI einen API-Endpunkt hinzu.',
@@ -180,7 +180,7 @@ const de: AiDict = {
 }
 
 const uk: AiDict = {
-  visionTitle: 'Аналіз креслення', textTitle: 'Text to CAD',
+  visionTitle: 'Аналіз креслення', textTitle: 'Текст у CAD',
   dialogHelp: 'Опишіть деталь або додайте креслення — SymCad перетворить це на параметри.',
   skillDisabled: 'Цю можливість ШІ вимкнено в «Налаштування › ШІ».',
   requiresEndpoint: 'Додайте адресу API в «Налаштування › ШІ», щоб скористатися.',
@@ -224,7 +224,7 @@ const uk: AiDict = {
 }
 
 const lt: AiDict = {
-  visionTitle: 'Brėžinio analizė', textTitle: 'Text to CAD',
+  visionTitle: 'Brėžinio analizė', textTitle: 'Tekstas į CAD',
   dialogHelp: 'Aprašykite detalę arba įkelkite brėžinį — SymCad paverčia tai parametrais.',
   skillDisabled: 'Ši AI galimybė išjungta nustatymuose › AI.',
   requiresEndpoint: 'Nustatymuose › AI pridėkite API adresą, kad galėtumėte naudotis.',
@@ -268,7 +268,7 @@ const lt: AiDict = {
 }
 
 const et: AiDict = {
-  visionTitle: 'Joonise analüüs', textTitle: 'Text to CAD',
+  visionTitle: 'Joonise analüüs', textTitle: 'Tekstist CAD',
   dialogHelp: 'Kirjelda detaili või lisa joonis — SymCad muudab selle parameetriteks.',
   skillDisabled: 'See AI võimalus on seadetes › AI välja lülitatud.',
   requiresEndpoint: 'Lisa seadetes › AI API aadress, et seda kasutada.',
@@ -286,7 +286,7 @@ const et: AiDict = {
   noEndpoint: 'API aadress pole määratud.',
   invalidResponse: 'Mudel ei tagastanud kasutatavat JSON-i.',
   emptyResponse: 'Mudel tagastas tühja vastuse.',
-  timeout: 'AI-päring ületas ajapiiri. Suurendage ajalimi seadetes › AI või kasutage kiiremat mudelit.',
+  timeout: 'AI-päring ületas ajapiiri. Suurenda ajalimi seadetes › AI või kasuta kiiremat mudelit.',
   buildFailed: 'Mudeli vastusest ei õnnestunud detaili geomeetriat luua.',
   warnLowConfidence: 'Madal kindlus — kontrolli iga mõõtu.',
   warnWidthMapped: 'Laius võeti „pikkuse“ mõõdust.',
@@ -298,21 +298,21 @@ const et: AiDict = {
   warnFeatureSkipped: '{{op}} jäeti vahele: puudub {{fields}}.',
   warningsTitle: 'Märkused',
   localeInstruction: 'Vasta eesti keeles. Ümarda mõõdud mõistlikult.',
-  progressTitle: "SA töötab",
+  progressTitle: "AI töötab",
   charsReceived: "{{chars}} tähemärki vastu võetud",
   streamFallback: "ilma voogesituseta",
   cancel: "Peata",
   cancelled: "Päring peatatud.",
-  tokensCompletion: "Vastus: {{completion}} tokensid",
-  tokensPrompt: "Päring: {{prompt}} tokensid",
+  tokensCompletion: "Vastus: {{completion}} tokenit",
+  tokensPrompt: "Päring: {{prompt}} tokenit",
   elapsedSeconds: "{{seconds}} s",
-  finishedToast: "SA lõpetas: {{completion}} tokensid, {{seconds}} s",
-  cancelledToast: "SA päring peatatud pärast {{seconds}} s.",
-  failedToast: "SA päring nurjus pärast {{seconds}} s: {{error}}",
+  finishedToast: "AI lõpetas: {{completion}} tokenit, {{seconds}} s",
+  cancelledToast: "AI päring peatatud pärast {{seconds}} s.",
+  failedToast: "AI päring nurjus pärast {{seconds}} s: {{error}}",
 }
 
 const kk: AiDict = {
-  visionTitle: 'Сызбаны талдау', textTitle: 'Text to CAD',
+  visionTitle: 'Сызбаны талдау', textTitle: 'Мәтіннен CAD',
   dialogHelp: 'Бөлшекті сипаттаңыз немесе сызбаны қосыңыз — SymCad оны параметрлерге айналдырады.',
   skillDisabled: 'Бұл AI мүмкіндігі «Параметрлер › AI» бөлімінде өшірілген.',
   requiresEndpoint: 'Пайдалану үшін «Параметрлер › AI» бөліміне API мекенжайын қосыңыз.',
@@ -330,7 +330,7 @@ const kk: AiDict = {
   noEndpoint: 'API мекенжайы көрсетілмеген.',
   invalidResponse: 'Модель жарамды JSON қайтармады.',
   emptyResponse: 'Модель бос жауап қайтарды.',
-  timeout: 'ИИ сұранысы уақыт шегінен асты. Параметрлер › ИИ бөлімінде таймаутты арттырыңыз немесе жылдамырақ модель қолданыңыз.',
+  timeout: 'ЖИ сұранысы уақыт шегінен асты. Параметрлер › ЖИ бөлімінде күту уақытын арттырыңыз немесе жылдамырақ модель қолданыңыз.',
   buildFailed: 'Модель жауабынан бөлшек геометриясын құру мүмкін болмады.',
   warnLowConfidence: 'Сенімділік төмен — әр өлшемді тексеріңіз.',
   warnWidthMapped: 'Ені «ұзындық» өлшемінен алынды.',
@@ -342,17 +342,17 @@ const kk: AiDict = {
   warnFeatureSkipped: '{{op}} өткізілді: {{fields}} жетіспейді.',
   warningsTitle: 'Ескертпелер',
   localeInstruction: 'Қазақ тілінде жауап бер. Өлшемдерді орынды дөңгелекте.',
-  progressTitle: "ҚИ жұмыс істейді",
+  progressTitle: "ЖИ жұмыс істейді",
   charsReceived: "{{chars}} таңба қабылданды",
-  streamFallback: "стримингсіз",
+  streamFallback: "ағынсыз",
   cancel: "Тоқтату",
   cancelled: "Сұраныс тоқтатылды.",
   tokensCompletion: "Жауап: {{completion}} токен",
   tokensPrompt: "Сұраныс: {{prompt}} токен",
   elapsedSeconds: "{{seconds}} с",
-  finishedToast: "ҚИ аяқтады: {{completion}} токен, {{seconds}} с",
-  cancelledToast: "ҚИ сұранысы {{seconds}} с кейін тоқтатылды.",
-  failedToast: "ҚИ сұранысы {{seconds}} с кейін сәтсіз аяқталды: {{error}}",
+  finishedToast: "ЖИ аяқтады: {{completion}} токен, {{seconds}} с",
+  cancelledToast: "ЖИ сұранысы {{seconds}} с кейін тоқтатылды.",
+  failedToast: "ЖИ сұранысы {{seconds}} с кейін сәтсіз аяқталды: {{error}}",
 }
 
 const baseAiResources: Record<SupportedLanguage, AiDict> = { lv, ru, en, de, uk, lt, et, kk }

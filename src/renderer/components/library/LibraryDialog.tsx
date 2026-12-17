@@ -7,6 +7,7 @@ import { DRAWING_PARTS, type DrawingPartKind } from '../../features/geometry/dra
 import { GEAR_PRESETS, type GearPresetKind } from '../../features/geometry/gearParts'
 import { PULLEY_PRESETS, type PulleyPresetKind } from '../../features/geometry/pulleyPresets'
 import type { FeatureTreePreset } from '../../features/geometry/featureTree'
+import { ASSEMBLY_KITS } from '../../features/assembly/kits'
 import { ActionButton } from '../settings/controls'
 
 interface LibraryDialogProps {
@@ -20,10 +21,11 @@ interface LibraryDialogProps {
   onInsertPulley: (kind: PulleyPresetKind) => void
   onInsertFeatureTree: (kind: FeatureTreePreset) => void
   onInsertTruck: () => void
+  onOpenAssembly: (kitId: string) => void
   onClearAll: () => void
 }
 
-export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, onAddFile, onInsert, onInsertPreset, onInsertGear, onInsertPulley, onInsertFeatureTree, onInsertTruck, onClearAll }: LibraryDialogProps) {
+export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, onAddFile, onInsert, onInsertPreset, onInsertGear, onInsertPulley, onInsertFeatureTree, onInsertTruck, onOpenAssembly, onClearAll }: LibraryDialogProps) {
   const { t } = useTranslation()
   const categories = useLibraryStore((state) => state.categories)
   const items = useLibraryStore((state) => state.items)
@@ -71,7 +73,10 @@ export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, 
             {categories.map((category) => (
               <div key={category.id} className={`library-category${category.id === activeId ? ' on' : ''}`}>
                 <button type="button" className="library-category-name" onClick={() => setActiveId(category.id)}>
-                  <FolderPlus size={14} />{category.name}
+                  {/* The first category is created with the stored name "General".
+                    Show it in the interface language instead of leaving one
+                    English word in every other language. */}
+                <FolderPlus size={14} />{category.name === 'General' ? t('ui.nav_general') : category.name}
                   <span className="library-count">{items.filter((item) => item.categoryId === category.id).length}</span>
                 </button>
                 {categories.length > 1 && (
@@ -97,6 +102,19 @@ export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, 
 
           <div className="library-content">
             <div className="library-presets">
+              <span className="library-presets-title">{t('ui.asm_title')}</span>
+              <div className="library-preset-grid">
+                {ASSEMBLY_KITS.map((kit) => (
+                  <article className="library-preset" data-preset={`assembly-${kit.id}`} key={kit.id}>
+                    <div className="library-card-icon"><Boxes size={20} strokeWidth={1.4} /></div>
+                    <div className="library-card-text">
+                      <strong>{t(kit.labelKey)}</strong>
+                      <span>{t(kit.noteKey)}</span>
+                    </div>
+                    <ActionButton onClick={() => onOpenAssembly(kit.id)}>{t('ui.asm_open')}</ActionButton>
+                  </article>
+                ))}
+              </div>
               <span className="library-presets-title">{t('ui.drawing_parts')}</span>
               <div className="library-preset-grid">
                 {(DRAWING_PARTS.filter((kind) => kind === 'flywheelHousing' || kind === 'supportBracket' || kind === 'electronicsEnclosure')).map((kind) => (
