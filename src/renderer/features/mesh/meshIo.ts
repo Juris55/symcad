@@ -1,14 +1,15 @@
-import { BufferAttribute, BufferGeometry, Euler, Float32BufferAttribute, Group, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three'
+import { Box3, BufferAttribute, BufferGeometry, Euler, Float32BufferAttribute, Group, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three'
 import { GLTFLoader, GLTFExporter, OBJLoader, STLExporter, STLLoader, OBJExporter, ThreeMFLoader } from 'three-stdlib'
 import { parsePly } from './ply'
-import { repairForExport } from './repair'
+import { removePrintSlivers, repairForExport } from './repair'
 import type { Coord3, ImportedMesh } from '../../store/useToolStore'
 import type { SavedGeometry, SavedMesh } from '../geometry/model'
 import { registerImportedModel } from '../geometry/featureTree'
+import { BED_LEVEL } from './ground'
 
 /** Millimetres per scene unit, matching the parametric part's 1/25 scale. */
 export const MILLIMETRES_PER_UNIT = 25
-export const GROUND_LEVEL = -0.4
+export const GROUND_LEVEL = BED_LEVEL
 
 function mergeGroup(group: Object3D): BufferGeometry | null {
   const positions: number[] = []
@@ -58,6 +59,10 @@ export function parseMeshFile(fileName: string, bytes: Uint8Array): BufferGeomet
     const copy = bytes.slice()
     const parsed = new STLLoader().parse(copy.buffer as ArrayBuffer)
     const geometry = parsed.getIndex() ? parsed.toNonIndexed() : parsed
+    // An STL is a slicer file: Z is up and the numbers are millimetres. The
+    // scene is Y-up, so stand the file up when it comes back in. Without this
+    // an exported part came back lying on its side.
+    geometry.rotateX(-Math.PI / 2)
     const position = geometry.getAttribute('position')
     if (!position || position.count === 0) throw new Error('The STL file contains no triangles.')
     // STL has no smoothing groups and a screw thread is a hard-edged feature.
@@ -118,16 +123,25 @@ export async function parseMeshFileAsync(fileName: string, bytes: Uint8Array): P
  * origin (the groups of a furniture project): they must all get the same
  * offset, otherwise every group is grounded on its own and the worktop ends up
  * lying on the floor while the carcass stands beside it.
+ *
+ * `centerOnBed` is for a user-imported model: a slicer centres the body on the
+ * build plate, and an STL whose origin is far from its geometry otherwise lands
+ * off to one side of the bed.
  */
 export function createImportedMesh(
   fileName: string,
   geometry: BufferGeometry,
-  options: { keepPlacement?: boolean } = {},
+  options: { keepPlacement?: boolean; centerOnBed?: boolean } = {},
 ): ImportedMesh {
   const scale = 1 / MILLIMETRES_PER_UNIT
   if (!geometry.boundingBox) geometry.computeBoundingBox()
-  const minY = (geometry.boundingBox?.min.y ?? 0) * scale
-  const position: Coord3 = [0, options.keepPlacement ? GROUND_LEVEL : GROUND_LEVEL - minY, 0]
+  const box = geometry.boundingBox
+  const minY = (box?.min.y ?? 0) * scale
+  const centerX = options.centerOnBed ? (((box?.min.x ?? 0) + (box?.max.x ?? 0)) / 2) * scale : 0
+  const centerZ = options.centerOnBed ? (((box?.min.z ?? 0) + (box?.max.z ?? 0)) / 2) * scale : 0
+  const position: Coord3 = options.keepPlacement
+    ? [0, GROUND_LEVEL, 0]
+    : [-centerX, GROUND_LEVEL - minY, -centerZ]
   const baseName = fileName.replace(/\.[^.]+$/, '')
   return {
     id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `mesh-${Date.now()}`,
@@ -170,10 +184,30 @@ export function toBase64(buffer: ArrayBuffer): string {
   return btoa(binary)
 }
 
+/** Selection outlines and helper objects are not part of the exported solid. */
+function isExportHelper(object: Object3D): boolean {
+  const kind = object as Object3D & {
+    isLine?: boolean
+    isLineSegments?: boolean
+    isLine2?: boolean
+    isLineSegments2?: boolean
+    isPoints?: boolean
+    isSprite?: boolean
+  }
+  return Boolean(kind.isLine || kind.isLineSegments || kind.isLine2 || kind.isLineSegments2 || kind.isPoints || kind.isSprite)
+}
+
 function cloneAll(objects: Object3D[]): Group {
   const group = new Group()
   for (const object of objects) {
     const clone = object.clone()
+    // Selection outlines (Line2/LineSegments2) extend Mesh and would copy
+    // their line geometry into the export as a huge junk plane.
+    const helpers: Object3D[] = []
+    clone.traverse((child) => {
+      if (isExportHelper(child)) helpers.push(child)
+    })
+    for (const helper of helpers) helper.parent?.remove(helper)
     // A boolean result renders correctly but carries T-junctions and sliver
     // holes along every cut. An STL reader welds by position and reports that
     // as a damaged part, so every exported mesh is closed before it is written.
@@ -188,9 +222,59 @@ function cloneAll(objects: Object3D[]): Group {
   return group
 }
 
+/** Which part face lies on the printer plate. */
+export type PrintPlane = 'xz' | 'xy' | 'yz'
+
+/**
+ * Turn scene objects into what a slicer expects: millimetres in printer
+ * coordinates (Z up), with the lowest point on the build plate at Z = 0.
+ *
+ * Before this, the STL held raw scene units (1 unit = 25 mm, Y up). A slicer
+ * read 80 mm as 3.2 mm, and the part stood on the plate with the wrong face
+ * down, so the print did not match the model.
+ */
+
+export function toPrintOrientation(objects: Object3D[], plane: PrintPlane = 'xz'): Group {
+  const group = cloneAll(objects)
+  group.scale.setScalar(MILLIMETRES_PER_UNIT)
+  // Scene is Y-up. XZ (the base) down keeps the part standing as on screen;
+  // XY (the front) down lays it on its back; YZ (the side) down lays it on its
+  // side. Each rotation keeps the winding order, so the normals stay outward.
+  if (plane === 'xz') group.rotation.set(Math.PI / 2, 0, 0)
+  else if (plane === 'yz') group.rotation.set(0, -Math.PI / 2, 0)
+  group.updateMatrixWorld(true)
+  const box = new Box3().setFromObject(group)
+  if (!box.isEmpty()) {
+    const centre = box.getCenter(new Vector3())
+    group.position.set(-centre.x, -centre.y, -box.min.z)
+    group.updateMatrixWorld(true)
+  }
+  // Bake the millimetre transform into the vertices, then drop zero-area
+  // slivers in exactly the float32 values the slicer will read. Each part uses
+  // its own size as the reference: a tiny part beside a large one must not get
+  // its edges collapsed because the whole scene is big. The group is reset to
+  // identity so STLExporter writes the finished coordinates as-is.
+  group.traverse((child) => {
+    if (child instanceof Mesh && child.geometry?.getAttribute('position')) {
+      const geometry = child.geometry.clone()
+      geometry.applyMatrix4(child.matrixWorld)
+      child.geometry = removePrintSlivers(geometry)
+    }
+  })
+  group.traverse((child) => {
+    child.position.set(0, 0, 0)
+    child.quaternion.identity()
+    child.scale.set(1, 1, 1)
+    child.matrix.identity()
+    child.matrixWorld.identity()
+  })
+  group.updateMatrixWorld(true)
+  return group
+}
+
 /** Binary STL of everything currently in the scene, base64 for the IPC bridge. */
-export function exportStlBase64(objects: Object3D[]): string {
-  const exported = new STLExporter().parse(cloneAll(objects), { binary: true })
+export function exportStlBase64(objects: Object3D[], plane: PrintPlane = 'xz'): string {
+  const exported = new STLExporter().parse(toPrintOrientation(objects, plane), { binary: true })
   const view = exported instanceof DataView
     ? exported
     : new DataView(new TextEncoder().encode(String(exported)).buffer)
@@ -327,8 +411,28 @@ export function meshToSaved(mesh: ImportedMesh): SavedMesh {
     ...(mesh.sketchSource ? { sketchSource: { ...mesh.sketchSource } } : {}),
     ...(mesh.labelKey ? { labelKey: mesh.labelKey } : {}),
     ...(mesh.detail ? { detail: mesh.detail } : {}),
+    ...(mesh.assemblyInfo ? { assemblyInfo: mesh.assemblyInfo } : {}),
     ...(mesh.holeFeature
       ? { holeFeature: { base: geometryToSaved(mesh.holeFeature.base), holes: mesh.holeFeature.holes.map((hole) => ({ ...hole })) } }
+      : {}),
+    ...(mesh.threadFeature
+      ? {
+        threadFeature: {
+          base: geometryToSaved(mesh.threadFeature.base),
+          surfaces: mesh.threadFeature.surfaces.map((surface) => ({ ...surface })),
+          ...(mesh.threadFeature.pitch !== undefined ? { pitch: mesh.threadFeature.pitch } : {}),
+          ...(mesh.threadFeature.standard ? { standard: mesh.threadFeature.standard } : {}),
+        },
+      }
+      : {}),
+    ...(mesh.recognition
+      ? {
+        recognition: {
+          plate: { ...mesh.recognition.plate },
+          features: mesh.recognition.features.map((feature) => ({ ...feature })),
+          base: geometryToSaved(mesh.recognition.base),
+        },
+      }
       : {}),
     ...(mesh.features ? { features: mesh.features.map((feature) => ({ id: feature.id, kind: feature.kind, params: { ...feature.params }, ...(feature.enabled === false ? { enabled: false } : {}), ...(feature.model ? { model: feature.model } : {}) })) } : {}),
     ...(mesh.edgeFeature
@@ -370,11 +474,15 @@ export function meshToSaved(mesh: ImportedMesh): SavedMesh {
 export function savedToMesh(saved: SavedMesh): ImportedMesh | null {
   const geometry = savedToGeometry(saved.geometry)
   if (!geometry) return null
-  // An imported-base feature rebuilds from the saved mesh; register it so the
-  // tree keeps working after reopening the document.
-  for (const feature of saved.features ?? []) {
-    if (feature.kind === 'importedBase' && feature.model) registerImportedModel(feature.model, geometry)
-  }
+  // An imported-base feature rebuilds from the saved mesh; register it under a
+  // key unique to this mesh, so duplicated bodies and reopened documents each
+  // keep their own base geometry.
+  const features = saved.features?.map((feature) => {
+    if (feature.kind !== 'importedBase' || !feature.model) return feature
+    const key = `${feature.model}::${saved.id}`
+    registerImportedModel(key, geometry)
+    return { ...feature, model: key }
+  })
   const base = saved.edgeFeature ? savedToGeometry(saved.edgeFeature.base) : null
   return {
     id: saved.id,
@@ -404,14 +512,38 @@ export function savedToMesh(saved: SavedMesh): ImportedMesh | null {
       : {}),
     ...(saved.labelKey ? { labelKey: saved.labelKey } : {}),
     ...(saved.detail ? { detail: saved.detail } : {}),
+    ...(saved.assemblyInfo ? { assemblyInfo: saved.assemblyInfo } : {}),
     ...(saved.holeFeature
       ? (() => {
         const base = savedToGeometry(saved.holeFeature.base)
         return base ? { holeFeature: { base, holes: saved.holeFeature.holes.map((hole) => ({ ...hole })) } } : {}
       })()
       : {}),
+    ...(saved.threadFeature
+      ? (() => {
+        const base = savedToGeometry(saved.threadFeature.base)
+        return base
+          ? {
+            threadFeature: {
+              base,
+              surfaces: saved.threadFeature.surfaces.map((surface) => ({ ...surface })),
+              ...(saved.threadFeature.pitch !== undefined ? { pitch: saved.threadFeature.pitch } : {}),
+              ...(saved.threadFeature.standard ? { standard: saved.threadFeature.standard } : {}),
+            },
+          }
+          : {}
+      })()
+      : {}),
+    ...(saved.recognition
+      ? (() => {
+        const base = savedToGeometry(saved.recognition.base)
+        return base
+          ? { recognition: { plate: { ...saved.recognition.plate }, features: saved.recognition.features.map((feature) => ({ ...feature })), base } }
+          : {}
+      })()
+      : {}),
     ...(saved.sketchSource ? { sketchSource: saved.sketchSource } : {}),
-    ...(saved.features ? { features: saved.features as ImportedMesh['features'] } : {}),
+    ...(features ? { features: features as ImportedMesh['features'] } : {}),
     ...(saved.edgeFeature && base
       ? {
         edgeFeature: {
