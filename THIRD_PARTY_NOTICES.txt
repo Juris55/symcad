@@ -1,7 +1,7 @@
 SymCad - third-party notices
 
 Generated from package.json on 2026-11-17.
-SymCad itself is proprietary (see the licence you received with the program).
+SymCad is licensed under the GNU General Public License v3.0. See the LICENSE file.
 The packages below are bundled inside the application and remain under their own licences.
 
 @babel/runtime@7.29.10 — MIT — The Babel Team (https://babel.dev/team)

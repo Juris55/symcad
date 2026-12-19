@@ -101,6 +101,10 @@ The interface and the illustrated manual are available in eight languages:
 Latviešu, Русский, English, Українська, Deutsch, Lietuvių, Eesti and Қазақша.
 The language can be changed at any time in **Settings → General**.
 
+## License
+
+SymCad is released under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+
 ## Third-party notices
 
 SymCad bundles Electron, React, three.js and other open-source components. Their

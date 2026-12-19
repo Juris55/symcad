@@ -1,7 +1,7 @@
 /**
  * Builds THIRD_PARTY_NOTICES.txt from the runtime dependency tree.
  *
- * Selling SymCad requires keeping the copyright/licence notices of every
+ * Distributing SymCad requires keeping the copyright/licence notices of every
  * bundled package (all are MIT/ISC/Apache-2.0/BSD). Electron and Chromium ship
  * their own licence files with the runtime; this file covers npm packages.
  *
@@ -43,7 +43,7 @@ const lines = [
   'SymCad - third-party notices',
   '',
   `Generated from package.json on ${new Date().toISOString().slice(0, 10)}.`,
-  'SymCad itself is proprietary (see the licence you received with the program).',
+  'SymCad is licensed under the GNU General Public License v3.0. See the LICENSE file.',
   'The packages below are bundled inside the application and remain under their own licences.',
   '',
 ]

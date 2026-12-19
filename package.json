@@ -6,7 +6,7 @@
   "homepage": "https://symcad.id.lv",
   "main": "out/main/index.js",
   "author": "SymCad",
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-only",
   "scripts": {
     "dev": "electron-vite dev",
     "start": "electron . --no-sandbox",
@@ -103,6 +103,7 @@
       "out/**/*",
       "package.json",
       "THIRD_PARTY_NOTICES.txt",
+      "LICENSE",
       "!node_modules/**/*"
     ],
     "win": {

@@ -103,6 +103,10 @@ Workflow GitHub Actions у `.github/workflows/release.yml` збирає всі �
 російською, англійською, українською, німецькою, литовською, естонською та
 казахською. Мову можна змінити будь-коли в **Settings → General**.
 
+## License
+
+SymCad is released under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+
 ## Повідомлення третіх сторін
 
 SymCad використовує Electron, React, three.js та інші open-source компоненти. Їхні

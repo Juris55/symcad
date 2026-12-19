@@ -65,11 +65,11 @@ focused development session like the ones that produced 0.13.75.
 ## 5. Legal and payments
 
 - [x] `THIRD_PARTY_NOTICES.txt` generated from the dependency tree (all permissive)
-- [ ] EULA finalised (draft in `docs/EULA-draft.md`)
+- [x] GNU GPL v3.0 licence added (`LICENSE`); proprietary EULA draft superseded
 - [ ] Privacy policy finalised (draft in `docs/PRIVACY-draft.md`)
 - [ ] Confirm rights for the bundled sample model (`assets/models/truck`) and icons
 - [ ] Payment provider, VAT/receipts, refund policy
-- [ ] Licence keys or account activation (if selling downloads rather than donations)
+- [x] No licence keys or account activation: SymCad is free software under GPL-3.0
 
 ## Suggested route to a paid beta
 
@@ -78,7 +78,7 @@ focused development session like the ones that produced 0.13.75.
 | 1 | This beta foundation: format, crash screen, notices, checklist | done |
 | 2 | Stability hardening: e2e save/reopen, stress tests, fix what they find | 2–3 rounds |
 | 3 | Release engineering: NSIS on a normal PC, Linux/mac builds on CI, `0.14.0-beta.1` tag | 1–2 rounds + CI runs |
-| 4 | Support and legal: diagnostics, EULA/privacy, payment + licence keys | 1 round + provider setup |
+| 4 | Support and legal: diagnostics, privacy policy, GPL-3.0 compliance | 1 round |
 | 5 | Private beta with a handful of users, then public paid beta | 2–4 weeks of feedback |
 
 A "professional 1.0" (B-Rep kernel, STEP/IGES, signed installers, SLA) is a

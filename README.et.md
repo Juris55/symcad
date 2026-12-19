@@ -102,6 +102,10 @@ Liides ja illustreeritud käsiraamat on saadaval kaheksas keeles: läti, vene,
 inglise, ukraina, saksa, leedu, eesti ja kasahhi. Keelt saab igal ajal muuta
 **Settings → General** all.
 
+## License
+
+SymCad is released under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+
 ## Kolmandate osapoolte teated
 
 SymCad sisaldab Electronit, Reacti, three.js-i ja teisi avatud lähtekoodiga

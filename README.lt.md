@@ -105,6 +105,10 @@ Sąsaja ir iliustruotas vadovas prieinami aštuoniomis kalbomis: latvių, rusų,
 anglų, ukrainiečių, vokiečių, lietuvių, estų ir kazachų. Kalbą bet kada galima
 pakeisti **Settings → General**.
 
+## License
+
+SymCad is released under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+
 ## Trečiųjų šalių pranešimai
 
 SymCad naudoja Electron, React, three.js ir kitus atvirojo kodo komponentus. Jų

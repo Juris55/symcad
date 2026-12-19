@@ -104,6 +104,10 @@ Release.
 русском, английском, украинском, немецком, литовском, эстонском и казахском.
 Язык можно сменить в любой момент в **Settings → General**.
 
+## License
+
+SymCad is released under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+
 ## Уведомления третьих сторон
 
 SymCad использует Electron, React, three.js и другие open-source компоненты. Их
