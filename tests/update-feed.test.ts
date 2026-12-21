@@ -128,6 +128,32 @@ describe('github fallback chain', () => {
     expect(calls).toEqual([API_URL])
   })
 
+  it('beta channel picks the highest version and ignores drafts', async () => {
+    const { fetch, calls } = scriptedFetch([
+      () => jsonResponse([
+        { tag_name: 'v0.13.0', assets: [] },
+        { tag_name: 'v0.14.0-beta.2', assets: [] },
+        { tag_name: 'v0.14.0-beta.10', assets: [] },
+        { tag_name: 'v0.15.0-beta.1', draft: true, assets: [] },
+      ]),
+    ])
+    const release = await readUpdateFeed(FEED, { channel: 'beta', fetch, cacheFile: null })
+    expect(release.latest).toBe('0.14.0-beta.10')
+    expect(release.source).toBe('github-api')
+    expect(calls).toEqual([`https://api.github.com/repos/${REPO}/releases?per_page=10`])
+  })
+
+  it('beta channel falls back to releases.atom without asking the stable-only endpoint', async () => {
+    const { fetch, calls } = scriptedFetch([
+      () => jsonResponse({ message: 'rate limited' }, 403),
+      () => textResponse(atomFeed('0.14.0-beta.3')),
+    ])
+    const release = await readUpdateFeed(FEED, { channel: 'beta', fetch, cacheFile: null })
+    expect(release.latest).toBe('0.14.0-beta.3')
+    expect(release.source).toBe('github-atom')
+    expect(calls).toEqual([`https://api.github.com/repos/${REPO}/releases?per_page=10`, ATOM_URL])
+  })
+
   it('falls back to releases.atom when the API is rate limited', async () => {
     const { fetch, calls } = scriptedFetch([
       () => jsonResponse({ message: 'API rate limit exceeded' }, 403),

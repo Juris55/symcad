@@ -12,19 +12,46 @@ export interface PaletteCommand {
 }
 
 /** Ctrl+K quick access to every command, setting and recent design. */
+const RECENT_KEY = 'symcad-recent-commands'
+const normalize = (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
 export default function CommandPalette({ open, commands, onClose }: { open: boolean; commands: PaletteCommand[]; onClose: () => void }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
+  const [recentIds, setRecentIds] = useState<string[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
 
+  useEffect(() => {
+    if (!open) return
+    try {
+      const stored = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
+      setRecentIds(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string').slice(0, 8) : [])
+    } catch {
+      setRecentIds([])
+    }
+  }, [open])
+
   const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    if (!needle) return commands
+    const tokens = normalize(query.trim()).split(/\s+/).filter(Boolean)
+    if (!tokens.length) {
+      if (!recentIds.length) return commands
+      const recent = recentIds
+        .map((id) => commands.find((command) => command.id === id))
+        .filter((command): command is PaletteCommand => Boolean(command))
+      const recentSet = new Set(recent.map((command) => command.id))
+      return [
+        ...recent.map((command) => ({ ...command, group: t('ui.palette_recent') })),
+        ...commands.filter((command) => !recentSet.has(command.id)),
+      ]
+    }
     return commands
-      .filter((command) => `${command.label} ${command.hint ?? ''} ${command.keywords ?? ''} ${command.group}`.toLowerCase().includes(needle))
+      .filter((command) => {
+        const haystack = normalize(`${command.label} ${command.hint ?? ''} ${command.keywords ?? ''} ${command.group}`)
+        return tokens.every((token) => haystack.includes(token))
+      })
       .slice(0, 120)
-  }, [commands, query])
+  }, [commands, query, recentIds, t])
 
   useEffect(() => {
     if (!open) return
@@ -54,6 +81,14 @@ export default function CommandPalette({ open, commands, onClose }: { open: bool
 
   const run = (command: PaletteCommand | undefined) => {
     if (!command) return
+    const next = [command.id, ...recentIds.filter((id) => id !== command.id)].slice(0, 8)
+    setRecentIds(next)
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)) } catch { /* storage can be full or disabled */ }
+    // Anonymous usage statistics: fixed command ids only. Ribbon commands are
+    // counted by runRibbonEntry, and recent files may contain private paths.
+    if (typeof window !== 'undefined' && !command.id.startsWith('command-') && !command.id.startsWith('recent-') && /^[a-z0-9-]{1,36}$/.test(command.id)) {
+      try { window.symcad?.telemetryFeature?.(`palette.${command.id}`) } catch { /* statistics never block a command */ }
+    }
     onClose()
     command.run()
   }

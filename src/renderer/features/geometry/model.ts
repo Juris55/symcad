@@ -2,6 +2,9 @@ import type { SavedSketch, SketchPicture, SketchPlane } from '../sketch/types'
 import type { RecognizedFeature, RecognizedPlate } from '../mesh/recognize'
 import type { PartConfiguration } from './configurations'
 import type { AssemblyInfo } from '../assembly/tools'
+import { sanitizeParameters, type UserParameter } from '../parameters/parameters'
+import { sanitizeNamedViews, type NamedView } from '../view/views'
+import { sanitizeDocumentMetadata, type DocumentMetadata } from '../export/documentMeta'
 
 /** One drilled hole, millimetres from the part centre (x → width, z → depth). */
 export interface PartHole {
@@ -120,6 +123,11 @@ export interface SavedMesh {
   geometry: SavedGeometry
   color?: string
   material?: string
+  /** Rendering opacity (0.05–1); values below 1 turn the body glass-like. */
+  opacity?: number
+  metalness?: number
+  roughness?: number
+  customMaterialId?: string
   generator?: { kind: string; params: Record<string, number>; meta?: Record<string, string> }
   features?: { id: string; kind: string; params: Record<string, number>; enabled?: boolean; model?: string }[]
   /** Built-in part label, re-rendered in every interface language. */
@@ -202,6 +210,14 @@ export interface SymCadDocument {
   appVersion?: string
   /** Part variations stored in the same file (optional). */
   configurations?: PartConfiguration[]
+  /** Document-level display units and decimals (optional). */
+  units?: { measurementUnit?: string; decimals?: number; angleDecimals?: number }
+  /** Named user parameters driving generators and feature trees (optional). */
+  parameters?: UserParameter[]
+  /** Saved camera views (optional). */
+  namedViews?: NamedView[]
+  /** Design properties: part number, revision, author, organization, description, license. */
+  metadata?: DocumentMetadata
 }
 
 /**
@@ -229,7 +245,14 @@ function sanitizeSketchPicture(input: unknown): SketchPicture | undefined {
   const height = Number(value.height)
   const mmWidth = Number(value.mmWidth)
   if (!(width > 0) || !(height > 0) || !Number.isFinite(mmWidth) || mmWidth <= 0) return undefined
-  return { dataUrl: value.dataUrl, width, height, mmWidth }
+  const opacity = typeof value.opacity === 'number' && Number.isFinite(value.opacity)
+    ? Math.min(1, Math.max(0.05, value.opacity))
+    : undefined
+  return {
+    dataUrl: value.dataUrl, width, height, mmWidth,
+    ...(value.visible === false ? { visible: false } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
+  }
 }
 
 /** Keep only well-formed sketch entries so a broken file cannot crash the tree. */
@@ -289,11 +312,25 @@ export function parseSymCadDocument(contents: string): SymCadDocument {
       savedAt: typeof document.savedAt === 'string' ? document.savedAt : undefined,
       appVersion: typeof document.appVersion === 'string' ? document.appVersion : undefined,
       configurations: sanitizeConfigurations(document.configurations),
+      units: sanitizeUnits(document.units),
+      parameters: sanitizeParameters(document.parameters),
+      namedViews: sanitizeNamedViews(document.namedViews),
+      metadata: sanitizeDocumentMetadata(document.metadata),
     }
   } catch (error) {
     if (error instanceof SymCadDocumentError) throw error
     throw new SymCadDocumentError('corrupt', String((error as Error)?.message ?? error))
   }
+}
+
+function sanitizeUnits(input: unknown): SymCadDocument['units'] | undefined {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined
+  const raw = input as Record<string, unknown>
+  const units: NonNullable<SymCadDocument['units']> = {}
+  if (raw.measurementUnit === 'mm' || raw.measurementUnit === 'cm' || raw.measurementUnit === 'm' || raw.measurementUnit === 'in') units.measurementUnit = raw.measurementUnit
+  if (typeof raw.decimals === 'number' && Number.isFinite(raw.decimals) && raw.decimals >= 0 && raw.decimals <= 6) units.decimals = Math.round(raw.decimals)
+  if (typeof raw.angleDecimals === 'number' && Number.isFinite(raw.angleDecimals) && raw.angleDecimals >= 0 && raw.angleDecimals <= 4) units.angleDecimals = Math.round(raw.angleDecimals)
+  return Object.keys(units).length ? units : undefined
 }
 
 /** Serialises a document in the current format (used by Save and autosave). */
@@ -305,6 +342,10 @@ export function serializeSymCadDocument(document: {
   partVisible?: boolean
   appVersion?: string
   configurations?: PartConfiguration[]
+  units?: SymCadDocument['units']
+  parameters?: UserParameter[]
+  namedViews?: NamedView[]
+  metadata?: DocumentMetadata
 }): string {
   const payload: SymCadDocument = {
     format: 'symcad',
@@ -317,6 +358,10 @@ export function serializeSymCadDocument(document: {
     savedAt: new Date().toISOString(),
     appVersion: document.appVersion,
     configurations: document.configurations?.length ? document.configurations : undefined,
+    units: document.units,
+    parameters: document.parameters?.length ? document.parameters : undefined,
+    namedViews: document.namedViews?.length ? document.namedViews : undefined,
+    metadata: sanitizeDocumentMetadata(document.metadata),
   }
   return JSON.stringify(payload)
 }
@@ -395,6 +440,16 @@ function sanitizeMeshes(input: unknown): SavedMesh[] {
       geometry: value.geometry,
       color: typeof value.color === 'string' ? value.color : undefined,
       material: typeof value.material === 'string' ? value.material : undefined,
+      opacity: typeof value.opacity === 'number' && Number.isFinite(value.opacity)
+        ? Math.min(1, Math.max(0.05, value.opacity))
+        : undefined,
+      metalness: typeof value.metalness === 'number' && Number.isFinite(value.metalness)
+        ? Math.min(1, Math.max(0, value.metalness))
+        : undefined,
+      roughness: typeof value.roughness === 'number' && Number.isFinite(value.roughness)
+        ? Math.min(1, Math.max(0, value.roughness))
+        : undefined,
+      customMaterialId: typeof value.customMaterialId === 'string' ? value.customMaterialId.slice(0, 80) : undefined,
       generator: value.generator && typeof value.generator === 'object'
         ? value.generator as SavedMesh['generator']
         : undefined,

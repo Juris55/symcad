@@ -243,7 +243,7 @@ export const useSolidFeatureStore = create<SolidFeatureState>((set) => ({
     return { rimOff: next }
   }),
   setRimOff: (rimOff) => set({ rimOff: Object.fromEntries(Object.entries(rimOff).filter(([, off]) => off)) }),
-  setHovered: (hovered) => set({ hovered }),
+  setHovered: (hovered) => set((state) => (state.hovered === hovered ? state : { hovered })),
   setHoveredMouth: (hoveredMouth) => set({ hoveredMouth }),
   toggleFace: (face) => set((state) => {
     const on = state.faces.includes(face)

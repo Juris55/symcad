@@ -1,6 +1,8 @@
 import type { SupportedLanguage } from './resources'
 import type { TutorialDict } from './tutorial'
 import whatsNew1375 from '../../shared/tutorial/whatsNew1375.json'
+import whatsNew1376 from '../../shared/tutorial/whatsNew1376.json'
+import new1376 from '../../shared/tutorial/new1376.json'
 
 /**
  * The "what is new" chapter and the 3D-picture chapter.
@@ -28,7 +30,7 @@ const en: TutorialDict = {
 
 const lv: TutorialDict = {
   t_whats_new: 'Kas jauns 0.13.75',
-  s_whatsNew: 'Reālistiski mēbeļu projekti, 3D attēls klientam, detaļu pievienošana un noņemšana, STL sadalīšana, CNC lāzera nestings ar G-kodu un simulāciju, trijstūra caurums un atjauninājumu labojums.',
+  s_whatsNew: 'Reālistiski mēbeļu projekti, 3D attēls klientam, detaļu pievienošana un noņemšana, STL sadalīšana, CNC lāzera izklāšana ar G-kodu un simulāciju, trijstūra caurums un atjauninājumu labojums.',
   st_whats_1: 'Atver Rīki → Ražošana → Mēbeļu projekts un izvēlies gatavu modeli.',
   st_whats_2: 'Apskati 3D: pārbaudi starpsienas, plauktus, kājas un rokturus.',
   st_whats_3: 'Detaļu redaktorā pievieno vai noņem plauktu, starpsienu, urbumu vai frēzējumu.',
@@ -62,7 +64,7 @@ const ru: TutorialDict = {
 
 const de: TutorialDict = {
   t_whats_new: 'Neu in 0.13.75',
-  s_whatsNew: 'Realistische Möbelprojekte, ein 3D-Bild für den Kunden, Teile hinzufügen und entfernen, STL-Zerlegen, Laser-Nesting mit G-Code und Simulation, ein dreieckiges Loch und die Update-Korrektur.',
+  s_whatsNew: 'Realistische Möbelprojekte, ein 3D-Bild für den Kunden, Teile hinzufügen und entfernen, STL-Zerlegen, Laser-Verschachtelung mit G-Code und Simulation, ein dreieckiges Loch und die Update-Korrektur.',
   st_whats_1: 'Öffne Werkzeuge → Fertigung → Möbelprojekt und wähle ein fertiges Modell.',
   st_whats_2: 'Prüfe die 3D-Ansicht: Trennwände, Böden, Füße und Griffe.',
   st_whats_3: 'Füge im Teile-Editor einen Boden, eine Trennwand, ein Loch oder eine Fräsung hinzu oder entferne sie.',
@@ -113,7 +115,7 @@ const lt: TutorialDict = {
 
 const et: TutorialDict = {
   t_whats_new: 'Uus versioon 0.13.75',
-  s_whatsNew: 'Realistlikud mööbliprojektid, 3D-pilt kliendile, detailide lisamine ja eemaldamine, STL-i jagamine, laserlõikus ja nesting CNC, G-koodi ja simulatsiooniga, kolmnurkne ava ning värskenduste parandus.',
+  s_whatsNew: 'Realistlikud mööbliprojektid, 3D-pilt kliendile, detailide lisamine ja eemaldamine, STL-i jagamine, laserlõikus ja paigutus CNC, G-koodi ja simulatsiooniga, kolmnurkne ava ning värskenduste parandus.',
   st_whats_1: 'Ava Tööriistad → Tootmine → Mööbliprojekt ja vali valmis mudel.',
   st_whats_2: 'Vaata 3D-d: vaheseinad, riiulid, jalad ja käepidemed.',
   st_whats_3: 'Detailiredaktoris lisa või eemalda riiul, vahesein, augu või frees.',
@@ -146,17 +148,18 @@ const kk: TutorialDict = {
 }
 
 /**
- * The 24-step 0.13.75 chapter is shared byte-for-byte with the public website:
- * edit src/shared/tutorial/whatsNew1375.json only. Its keys override the short
- * legacy summary above so the app and the website cannot drift apart.
+ * The 24-step 0.13.75 and 16-step 0.13.76 chapters are shared byte-for-byte
+ * with the public website: edit src/shared/tutorial/whatsNew1375.json and
+ * whatsNew1376.json only. Their keys override the short legacy summary above
+ * so the app and the website cannot drift apart.
  */
 export const tutorialWhatsNew: Record<SupportedLanguage, TutorialDict> = {
-  en: { ...en, ...whatsNew1375.en },
-  lv: { ...lv, ...whatsNew1375.lv },
-  ru: { ...ru, ...whatsNew1375.ru },
-  de: { ...de, ...whatsNew1375.de },
-  uk: { ...uk, ...whatsNew1375.uk },
-  lt: { ...lt, ...whatsNew1375.lt },
-  et: { ...et, ...whatsNew1375.et },
-  kk: { ...kk, ...whatsNew1375.kk },
+  en: { ...en, ...whatsNew1375.en, ...whatsNew1376.en, ...new1376.en },
+  lv: { ...lv, ...whatsNew1375.lv, ...whatsNew1376.lv, ...new1376.lv },
+  ru: { ...ru, ...whatsNew1375.ru, ...whatsNew1376.ru, ...new1376.ru },
+  de: { ...de, ...whatsNew1375.de, ...whatsNew1376.de, ...new1376.de },
+  uk: { ...uk, ...whatsNew1375.uk, ...whatsNew1376.uk, ...new1376.uk },
+  lt: { ...lt, ...whatsNew1375.lt, ...whatsNew1376.lt, ...new1376.lt },
+  et: { ...et, ...whatsNew1375.et, ...whatsNew1376.et, ...new1376.et },
+  kk: { ...kk, ...whatsNew1375.kk, ...whatsNew1376.kk, ...new1376.kk },
 }

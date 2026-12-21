@@ -174,8 +174,8 @@ const partCases: SelfTestCase[] = [
       const rounded = buildGeneratedPart('box', {}, { edge: '6', edgeRound: '1' })
       const chamfered = buildGeneratedPart('box', {}, { edge: '6', edgeRound: '0' })
       check(changed(plain, rounded), 'noapaļojums maina kasti')
-      check(changed(plain, chamfered), 'sķautne maina kasti')
-      return check(changed(rounded, chamfered), 'noapaļojums un sķautne atšķiras')
+      check(changed(plain, chamfered), 'šķautne maina kasti')
+      return check(changed(rounded, chamfered), 'noapaļojums un šķautne atšķiras')
     },
   },
   {

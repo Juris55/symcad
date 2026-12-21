@@ -5,6 +5,8 @@ param(
   [switch]$Cancel
 )
 
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+
 Add-Type @"
 using System;
 using System.Text;
@@ -43,7 +45,11 @@ if ($List -or $Title.Length -eq 0) {
   exit 0
 }
 
-$match = $found | Where-Object { $_.Title -like "*$Title*" } | Select-Object -First 1
+$patterns = $Title.Split('|')
+$match = $found | Where-Object {
+  $windowTitle = $_.Title
+  $patterns | Where-Object { $windowTitle -like "*$_*" }
+} | Select-Object -First 1
 if (-not $match) {
   "NOTFOUND|$Title"
   $found | ForEach-Object { "WINDOW|$($_.Class)|$($_.Title)" }

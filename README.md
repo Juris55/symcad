@@ -56,14 +56,15 @@ SymCad is now in beta. It is usable for real work, but it is still a beta:
 - **Languages** — Latvian, Russian, English, Ukrainian, German, Lithuanian,
   Estonian and Kazakh.
 
-## What is new in 0.13.75
+## What's new in 0.13.76
 
-- **Beta status.** The interface, manual and documentation now call SymCad a beta.
-- **All eight languages checked.** Estonian and Kazakh wording, AI names and technical terms were corrected; every key exists in every language.
-- **Localized names everywhere.** Part builder, drawing parts and the feature tree show translated names instead of raw identifiers, and the page language updates when you switch languages.
-- **Full test suite green.** 718 tests (714 pass, 4 skipped), including the X, Y and Z cutting-plane drag checks.
+- **16 professional features.** Named parameters, parameter sweep and variant compare, named views, settings profiles, view settings, section plane and opacity, local material library, measurements and mass, equation curves, sketch DXF/SVG import and export, AutoTrace controls, rebindable shortcuts, design properties, export file name template and localized icon names.
+- **Simulation.** Part strength (linear-elastic FEA), assembly motion with joints and interference checks, operation check and an HTML report.
+- **Six new tools.** Rib and Pipe in the part builder, the Inspect tab, URDF export, construction geometry visibility and the many-edge fillet preview.
+- **Beta channel and localization.** Beta update channel, main-process dialogs and menus in 8 languages, Unicode and multi-page PDF drawings, 3MF export and STL unit scaling.
+- **Checks.** 825 tests pass (4 skipped), 8-language audits and a 200-command button audit pass.
 
-The full list is in `docs/release-0.13.75.md`.
+Full list in `docs/release-0.13.76.md`.
 
 ## Download
 
@@ -118,4 +119,4 @@ licences are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.75** · local-first CAD for the desktop
+**SymCad 0.13.76** · local-first CAD for the desktop

@@ -37,8 +37,8 @@ describe('label printing', () => {
       const sheet = await labelSheetHtml(project, { [part.code]: 'Linke Seite' }, texts)
       expect(single).toContain('<html lang="de">')
       expect(sheet).toContain('<html lang="de">')
-      expect(single).toContain('SymCad 0.13.75')
-      expect(sheet).toContain('SymCad 0.13.75')
+      expect(single).toContain('SymCad 0.13.76')
+      expect(sheet).toContain('SymCad 0.13.76')
     } finally {
       await i18n.changeLanguage('en')
     }

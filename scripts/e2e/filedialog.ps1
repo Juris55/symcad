@@ -1,7 +1,11 @@
 param(
   [string]$Title,
-  [string]$Path = ''
+  [string]$Path = '',
+  [string]$Extension = '.symcad',
+  [switch]$Save
 )
+
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -AssemblyName System.Windows.Forms
@@ -51,6 +55,7 @@ public class NativeWindows {
 
 $handle = [IntPtr]::Zero
 $handleTitle = ''
+$patterns = $Title.Split('|')
 $collect = [NativeWindows+EnumProc]{
   param($hWnd, $lParam)
   if ([NativeWindows]::IsWindowVisible($hWnd)) {
@@ -59,7 +64,7 @@ $collect = [NativeWindows+EnumProc]{
     $name = $text.ToString()
     $cls = New-Object System.Text.StringBuilder 256
     [NativeWindows]::GetClassName($hWnd, $cls, 256) | Out-Null
-    if ($cls.ToString() -eq '#32770' -and $name -like "*$Title*") {
+    if ($cls.ToString() -eq '#32770' -and ($patterns | Where-Object { $name -like "*$_*" })) {
       $script:handle = $hWnd
       $script:handleTitle = $name
     }
@@ -97,6 +102,17 @@ if ($Path.Length -eq 0) { exit 0 }
 if ($nameBox -eq [IntPtr]::Zero) { 'NOEDIT'; exit 4 }
 
 Start-Sleep -Milliseconds 600
+# A Save As dialog starts with the suggested file name in the edit box. When the
+# caller passes a folder, type the full file path so Enter saves even if the
+# dialog is already in that folder. Folder pickers have no file name here.
+$initialText = New-Object System.Text.StringBuilder 512
+[NativeWindows]::SendMessageGetText($nameBox, 0x000D, [IntPtr]512, $initialText) | Out-Null
+$initialName = $initialText.ToString().Trim()
+$inputPath = $Path
+if ($Save -and (Test-Path -LiteralPath $Path -PathType Container) -and $initialName -and $initialName -notmatch '[\\/:*?"<>|]') {
+  if ($initialName -notmatch '\.[A-Za-z0-9]+$') { $initialName += $Extension }
+  $inputPath = Join-Path $Path $initialName
+}
 $processId = 0
 $threadId = [NativeWindows]::GetWindowThreadProcessId($handle, [ref]$processId)
 $myThread = [NativeWindows]::GetCurrentThreadId()
@@ -132,14 +148,14 @@ $typed = 'keys'
 if ($focus) {
   [System.Windows.Forms.SendKeys]::SendWait('^a')
   Start-Sleep -Milliseconds 150
-  [System.Windows.Forms.SendKeys]::SendWait($Path)
+  [System.Windows.Forms.SendKeys]::SendWait($inputPath)
   Start-Sleep -Milliseconds 400
   # The first Enter sometimes only closes the name autocomplete list.
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
   Start-Sleep -Milliseconds 350
   if ([NativeWindows]::IsWindow($handle)) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }
 } else {
-  [NativeWindows]::SendMessageText($nameBox, 0x000C, [IntPtr]::Zero, $Path) | Out-Null
+  [NativeWindows]::SendMessageText($nameBox, 0x000C, [IntPtr]::Zero, $inputPath) | Out-Null
   $typed = 'settext'
 }
 Start-Sleep -Milliseconds 1200
@@ -148,7 +164,7 @@ $state = 'closed'
 if ([NativeWindows]::IsWindow($handle)) {
   $state = 'open'
   if ($typed -eq 'keys') {
-    [NativeWindows]::SendMessageText($nameBox, 0x000C, [IntPtr]::Zero, $Path) | Out-Null
+    [NativeWindows]::SendMessageText($nameBox, 0x000C, [IntPtr]::Zero, $inputPath) | Out-Null
     Start-Sleep -Milliseconds 300
     if ($okButton -ne [IntPtr]::Zero) { [NativeWindows]::SendMessage($okButton, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
     Start-Sleep -Milliseconds 1000
@@ -161,4 +177,5 @@ if ([NativeWindows]::IsWindow($handle)) {
   }
 }
 "RESULT|typed=$typed|focus=$focus|$state"
+if ($state -eq 'open') { exit 3 }
 exit 0

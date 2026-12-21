@@ -76,6 +76,52 @@ for (const row of rows) {
 symcad.log('Built ' + rows.length + ' brackets')
 `
 
+/** Ready-made scripts shown in the script library. */
+export const SCRIPT_EXAMPLES: { id: string; titleKey: string; code: string }[] = [
+  { id: 'brackets', titleKey: 'adv_script_example_1', code: EXAMPLE_SCRIPT },
+  {
+    id: 'bolts',
+    titleKey: 'adv_script_example_2',
+    code: `// Bolt set from a table — one body per size.
+const rows = symcad.table(\`name,diameter,length
+M6x20,6,20
+M8x30,8,30
+M10x40,10,40\`)
+
+for (const row of rows) {
+  symcad.bolt(row.name, { diameter: row.diameter, length: row.length })
+}
+
+symcad.log('Built ' + rows.length + ' bolts')
+`,
+  },
+  {
+    id: 'plates',
+    titleKey: 'adv_script_example_3',
+    code: `// Grid of plates — 3 columns and 2 rows.
+for (let column = 0; column < 3; column += 1) {
+  for (let row = 0; row < 2; row += 1) {
+    symcad.box('Plate ' + (column + 1) + '-' + (row + 1), { width: 60, height: 8, depth: 40 })
+  }
+}
+
+symcad.log('Built 6 plates')
+`,
+  },
+  {
+    id: 'nesting',
+    titleKey: 'adv_script_example_4',
+    code: `// Flat pattern of a folded strip and a nesting plan for two plates.
+const flatLength = symcad.flat('Bracket', { profile: 'U', legA: 60, legB: 40, width: 200, thickness: 2 })
+const placed = symcad.nest('Nest', \`name,width,depth,qty
+Plate,120,80,4
+Cover,90,60,2\`, { sheetWidth: 1000, sheetDepth: 500 })
+
+symcad.log('Flat length: ' + flatLength + ' mm, placed: ' + placed)
+`,
+  },
+]
+
 /** Run one script and collect its meshes and files. */
 export function runScript(code: string): ScriptResult {
   const meshes: ScriptMesh[] = []

@@ -225,6 +225,11 @@ function cloneAll(objects: Object3D[]): Group {
 /** Which part face lies on the printer plate. */
 export type PrintPlane = 'xz' | 'xy' | 'yz'
 
+/** STL has no unit field, so the export writes values in the chosen unit. */
+export type StlUnit = 'mm' | 'cm' | 'm' | 'in'
+
+export const STL_UNIT_FACTOR: Record<StlUnit, number> = { mm: 1, cm: 0.1, m: 0.001, in: 1 / 25.4 }
+
 /**
  * Turn scene objects into what a slicer expects: millimetres in printer
  * coordinates (Z up), with the lowest point on the build plate at Z = 0.
@@ -234,9 +239,9 @@ export type PrintPlane = 'xz' | 'xy' | 'yz'
  * down, so the print did not match the model.
  */
 
-export function toPrintOrientation(objects: Object3D[], plane: PrintPlane = 'xz'): Group {
+export function toPrintOrientation(objects: Object3D[], plane: PrintPlane = 'xz', unit: StlUnit = 'mm'): Group {
   const group = cloneAll(objects)
-  group.scale.setScalar(MILLIMETRES_PER_UNIT)
+  group.scale.setScalar(MILLIMETRES_PER_UNIT * STL_UNIT_FACTOR[unit])
   // Scene is Y-up. XZ (the base) down keeps the part standing as on screen;
   // XY (the front) down lays it on its back; YZ (the side) down lays it on its
   // side. Each rotation keeps the winding order, so the normals stay outward.
@@ -273,8 +278,8 @@ export function toPrintOrientation(objects: Object3D[], plane: PrintPlane = 'xz'
 }
 
 /** Binary STL of everything currently in the scene, base64 for the IPC bridge. */
-export function exportStlBase64(objects: Object3D[], plane: PrintPlane = 'xz'): string {
-  const exported = new STLExporter().parse(toPrintOrientation(objects, plane), { binary: true })
+export function exportStlBase64(objects: Object3D[], plane: PrintPlane = 'xz', unit: StlUnit = 'mm'): string {
+  const exported = new STLExporter().parse(toPrintOrientation(objects, plane, unit), { binary: true })
   const view = exported instanceof DataView
     ? exported
     : new DataView(new TextEncoder().encode(String(exported)).buffer)
@@ -397,6 +402,10 @@ export function meshToSaved(mesh: ImportedMesh): SavedMesh {
     geometry: geometryToSaved(mesh.geometry),
     ...(mesh.color ? { color: mesh.color } : {}),
     ...(mesh.material ? { material: mesh.material } : {}),
+    ...(mesh.opacity !== undefined && mesh.opacity < 1 ? { opacity: Math.min(1, Math.max(0.05, mesh.opacity)) } : {}),
+    ...(mesh.metalness !== undefined ? { metalness: mesh.metalness } : {}),
+    ...(mesh.roughness !== undefined ? { roughness: mesh.roughness } : {}),
+    ...(mesh.customMaterialId ? { customMaterialId: mesh.customMaterialId } : {}),
     ...(mesh.generator ? { generator: mesh.generator } : {}),
     ...(mesh.assembly
       ? {
@@ -494,6 +503,10 @@ export function savedToMesh(saved: SavedMesh): ImportedMesh | null {
     scale: [...saved.scale],
     ...(saved.color ? { color: saved.color } : {}),
     ...(saved.material ? { material: saved.material } : {}),
+    ...(saved.opacity !== undefined ? { opacity: saved.opacity } : {}),
+    ...(saved.metalness !== undefined ? { metalness: saved.metalness } : {}),
+    ...(saved.roughness !== undefined ? { roughness: saved.roughness } : {}),
+    ...(saved.customMaterialId ? { customMaterialId: saved.customMaterialId } : {}),
     ...(saved.generator ? { generator: saved.generator } : {}),
     ...(saved.assembly
       ? (() => {

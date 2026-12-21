@@ -5,7 +5,7 @@ export type TutorialKind =
   | 'gear' | 'pulley' | 'drawing' | 'tree' | 'import' | 'export' | 'library'
   | 'settings' | 'view' | 'ai' | 'shortcut' | 'sheet' | 'sheetFlat' | 'sheetApps' | 'assembly'
   | 'measure' | 'inspect' | 'search' | 'first' | 'reference' | 'hinge' | 'holeMark' | 'holeRemove' | 'holeShapes'
-  | 'whatsNew' | 'mfgImage' | 'adv' | 'sketchBox' | 'sketchHandle'
+  | 'whatsNew' | 'whatsNew1376' | 'new1376' | 'mfgImage' | 'adv' | 'sketchBox' | 'sketchHandle'
   | 'mfgOverview' | 'mfgFlow' | 'mfgParts' | 'mfgSides' | 'mfgDoors' | 'mfgShelves' | 'mfgHeight'
   | 'mfgJoinery' | 'mfgSim' | 'mfgGate' | 'mfgLaser' | 'mfgNesting' | 'mfgSettings' | 'mfgExtended'
   | 'mfgProjects' | 'mfgSplit' | 'mfgLabels' | 'mfgQr' | 'mfgEdit' | 'mfgHardware'
@@ -27,6 +27,8 @@ export const TUTORIAL_GROUPS: TutorialGroup[] = ['start', 'design', 'solid', 'sh
 export const TUTORIAL_TOPICS: TutorialTopic[] = [
   { id: 'first-steps', group: 'start', titleKey: 'start.tutorial', kind: 'first', image: 'start.png', detailKey: 'detail_whats_new' },
   { id: 'whats-new', group: 'start', titleKey: 'tutorial.t_whats_new', kind: 'whatsNew', image: 'mfg-furniture3d.png', detailKey: 'detail_whats_new_01375' },
+  { id: 'whats-new-01376', group: 'start', titleKey: 'tutorial.t_whats_new_01376', kind: 'whatsNew1376', image: 'pro-parameters.png', detailKey: 'detail_whats_new_01376' },
+  { id: 'new-01376', group: 'start', titleKey: 'tutorial.t_new_1376', kind: 'new1376', image: 'new-rib.png', detailKey: 'detail_new_01376' },
   { id: 'reference-drawing', group: 'start', titleKey: 'ui.reference_image', kind: 'reference', image: 'workspace.png', detailKey: 'detail_reference' },
   { id: 'start-screen', group: 'start', titleKey: 'start.title', kind: 'start', image: 'start.png' },
   { id: 'workspace', group: 'start', titleKey: 'app.workspace', kind: 'view', image: 'workspace.png' },
@@ -225,6 +227,24 @@ export const TUTORIAL_IMAGES: Record<string, string> = {
   'adv-history.png': new URL('../../../../assets/tutorial/adv-history.png', import.meta.url).href,
   'adv-tnp.png': new URL('../../../../assets/tutorial/adv-tnp.png', import.meta.url).href,
   'settings-updates.png': new URL('../../../../assets/tutorial/settings-updates.png', import.meta.url).href,
+  // 0.13.76 professional features.
+  'pro-measure.png': new URL('../../../../assets/tutorial/pro-measure.png', import.meta.url).href,
+  'pro-parameters.png': new URL('../../../../assets/tutorial/pro-parameters.png', import.meta.url).href,
+  'pro-views.png': new URL('../../../../assets/tutorial/pro-views.png', import.meta.url).href,
+  'pro-shortcuts.png': new URL('../../../../assets/tutorial/pro-shortcuts.png', import.meta.url).href,
+  'pro-settings-view.png': new URL('../../../../assets/tutorial/pro-settings-view.png', import.meta.url).href,
+  'pro-profiles.png': new URL('../../../../assets/tutorial/pro-profiles.png', import.meta.url).href,
+  'pro-materials.png': new URL('../../../../assets/tutorial/pro-materials.png', import.meta.url).href,
+  'pro-docprops.png': new URL('../../../../assets/tutorial/pro-docprops.png', import.meta.url).href,
+  'pro-equation.png': new URL('../../../../assets/tutorial/pro-equation.png', import.meta.url).href,
+  'pro-autotrace.png': new URL('../../../../assets/tutorial/pro-autotrace.png', import.meta.url).href,
+  // 0.13.76 new tools: Rib, Pipe, Inspect, URDF, construction geometry and edge preview.
+  'new-rib.png': new URL('../../../../assets/tutorial/new-rib.png', import.meta.url).href,
+  'new-pipe.png': new URL('../../../../assets/tutorial/new-pipe.png', import.meta.url).href,
+  'new-inspect.png': new URL('../../../../assets/tutorial/new-inspect.png', import.meta.url).href,
+  'new-urdf.png': new URL('../../../../assets/tutorial/new-urdf.png', import.meta.url).href,
+  'new-construction.png': new URL('../../../../assets/tutorial/new-construction.png', import.meta.url).href,
+  'new-edge-preview.png': new URL('../../../../assets/tutorial/new-edge-preview.png', import.meta.url).href,
 }
 
 /** Which localized screen each topic shows. */
@@ -283,6 +303,13 @@ export const TUTORIAL_IMAGE_KEYS: Record<string, string> = {
   'adv-kinematics.png': 'adv-kinematics', 'adv-fea.png': 'adv-fea', 'adv-standards.png': 'adv-standards',
   'adv-fits.png': 'adv-fits', 'adv-ai.png': 'adv-ai', 'adv-config.png': 'adv-config', 'adv-surface.png': 'adv-surface',
   'adv-script.png': 'adv-script', 'adv-history.png': 'adv-history', 'adv-tnp.png': 'adv-tnp',
+  // 0.13.76 professional features.
+  'pro-measure.png': 'pro-measure', 'pro-parameters.png': 'pro-parameters', 'pro-views.png': 'pro-views',
+  'pro-shortcuts.png': 'pro-shortcuts', 'pro-settings-view.png': 'pro-settings-view', 'pro-profiles.png': 'pro-profiles',
+  'pro-materials.png': 'pro-materials', 'pro-docprops.png': 'pro-docprops', 'pro-equation.png': 'pro-equation',
+  'pro-autotrace.png': 'pro-autotrace',
+  'new-rib.png': 'new-rib', 'new-pipe.png': 'new-pipe', 'new-inspect.png': 'new-inspect',
+  'new-urdf.png': 'new-urdf', 'new-construction.png': 'new-construction', 'new-edge-preview.png': 'new-edge-preview',
 }
 
 /**
@@ -292,9 +319,11 @@ export const TUTORIAL_IMAGE_KEYS: Record<string, string> = {
  * picture, while the second image may reuse a family photo.
  */
 export const TUTORIAL_GALLERY: Record<string, string[]> = {
-  'first-steps': ['start.png', 'mfg-projects.png', 'mfg-edit.png', 'mfg-hardware.png', 'mfg-overview.png', 'mfg-split.png', 'mfg-laser.png', 'mfg-nesting.png', 'mfg-sim.png', 'hole-shapes.png', 'hole-heads.png', 'solid-colors.png', 'skeleton-view.png', 'measure-size.png'],
+  'first-steps': ['start.png', 'mfg-projects.png', 'mfg-edit.png', 'mfg-hardware.png', 'mfg-overview.png', 'mfg-split.png', 'mfg-laser.png', 'mfg-nesting.png', 'mfg-sim.png', 'hole-shapes.png', 'hole-heads.png', 'solid-colors.png', 'skeleton-view.png', 'measure-size.png', 'pro-parameters.png', 'pro-views.png', 'pro-profiles.png', 'pro-settings-view.png', 'pro-measure.png', 'pro-equation.png', 'pro-autotrace.png', 'pro-materials.png', 'pro-shortcuts.png', 'pro-docprops.png', 'new-rib.png', 'new-pipe.png', 'new-inspect.png', 'new-urdf.png', 'new-construction.png', 'new-edge-preview.png'],
   'reference-drawing': ['workspace.png', 'box.png', 'extrude.png', 'boolean.png', 'primitive-family.png'],
   'whats-new': ['mfg-furniture3d.png', 'mfg-projects.png', 'mfg-edit.png', 'mfg-hardware.png', 'mfg-overview.png', 'mfg-split.png', 'mfg-laser.png', 'mfg-nesting.png', 'mfg-sim.png', 'hole-shapes.png', 'hole-heads.png', 'solid-colors.png', 'skeleton-view.png', 'measure-size.png', 'settings-updates.png'],
+  'whats-new-01376': ['pro-parameters.png', 'pro-views.png', 'pro-profiles.png', 'pro-settings-view.png', 'pro-measure.png', 'pro-materials.png', 'pro-equation.png', 'pro-autotrace.png', 'pro-shortcuts.png', 'pro-docprops.png'],
+  'new-01376': ['new-rib.png', 'new-pipe.png', 'new-inspect.png', 'new-urdf.png', 'new-construction.png', 'new-edge-preview.png'],
   'start-screen': ['start.png'],
   workspace: ['workspace.png'],
   'new-part': ['sketch.png', 'workspace.png'],

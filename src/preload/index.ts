@@ -4,9 +4,10 @@ import type { UpdateEvent } from '../shared/update'
 
 const bridge: SymCadBridge = {
   getAppVersion: () => ipcRenderer.invoke('app:version'),
-  checkForUpdates: (feed) => ipcRenderer.invoke('app:check-updates', feed),
+  checkForUpdates: (feed, channel) => ipcRenderer.invoke('app:check-updates', feed, channel),
   setAutoUpdate: (enabled) => ipcRenderer.invoke('app:set-auto-update', enabled),
   setUpdateFeed: (feed) => ipcRenderer.invoke('app:set-update-feed', feed),
+  setUpdateChannel: (channel) => ipcRenderer.invoke('app:set-update-channel', channel),
   getUpdateState: () => ipcRenderer.invoke('app:update-state'),
   onUpdateEvent: (callback) => {
     const listener = (_event: unknown, payload: UpdateEvent) => callback(payload)
@@ -56,6 +57,10 @@ const bridge: SymCadBridge = {
   quitApp: () => ipcRenderer.invoke('app:quit'),
   setLogLevel: (level) => ipcRenderer.invoke('app:set-log-level', level),
   setDevTools: (enabled) => ipcRenderer.invoke('app:set-devtools', enabled),
+  setLanguage: (language) => ipcRenderer.invoke('app:set-language', language),
+  telemetryFeature: (key) => ipcRenderer.send('telemetry:feature', key),
+  getTelemetryEnabled: () => ipcRenderer.invoke('telemetry:get-enabled'),
+  setTelemetryEnabled: (enabled) => ipcRenderer.invoke('telemetry:set-enabled', enabled),
   log: (message, data) => ipcRenderer.invoke('app:log', { message, data }),
   getDefaultFolder: () => ipcRenderer.invoke('app:get-default-folder'),
   chooseDefaultFolder: () => ipcRenderer.invoke('app:choose-default-folder'),

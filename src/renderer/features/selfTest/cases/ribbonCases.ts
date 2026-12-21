@@ -74,7 +74,7 @@ const ribbonCases: SelfTestCase[] = [
       const dead: string[] = []
       for (const { entry } of wiredEntries) {
         const { actions, calls } = recorder()
-        runRibbonEntry(entry, actions, entry.label)
+        runRibbonEntry(entry, actions, entry.label, false)
         if (!calls.length) dead.push(`${entry.label} (${entry.key})`)
       }
       return check(dead.length === 0, `${wiredEntries.length} aktīvas komandas izsauc darbību`, `nav savienotas: ${dead.slice(0, 12).join(', ')}`)
@@ -96,7 +96,7 @@ const ribbonCases: SelfTestCase[] = [
       const wrong: string[] = []
       for (const { entry } of sketchEntries) {
         const { actions, calls } = recorder()
-        runRibbonEntry(entry, actions, entry.label)
+        runRibbonEntry(entry, actions, entry.label, false)
         if (!calls.some((call) => call.startsWith('openSketch(') || call.startsWith('setTool(') || call.startsWith('notify('))) wrong.push(entry.label)
       }
       return check(wrong.length === 0, `${sketchEntries.length} skices komandas atver skici`, `nav saistītas ar skici: ${wrong.join(', ')}`)

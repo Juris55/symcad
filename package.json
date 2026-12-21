@@ -1,6 +1,6 @@
 {
   "name": "symcad",
-  "version": "0.13.75",
+  "version": "0.13.76",
   "private": true,
   "description": "A local, extensible CAD workspace with AI-assisted design tools.",
   "homepage": "https://symcad.id.lv",
@@ -72,6 +72,7 @@
     "react-i18next": "^15.7.3",
     "three": "^0.180.0",
     "three-bvh-csg": "^0.0.17",
+    "three-mesh-bvh": "^0.7.8",
     "three-stdlib": "^2.36.1",
     "zustand": "^5.0.8"
   },

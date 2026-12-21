@@ -753,7 +753,7 @@ define('de', {
   hw_handle_profile: 'Griffprofil',
   hw_shelf_pins: 'Bodenträger',
   hw_minifix: 'Minifix',
-  hw_confirmat: 'Confirmats',
+  hw_confirmat: 'Confirmate',
   hw_dowels: 'Dübel',
   hw_lifts: 'Hubmechanismen',
   project_hinge_system: 'Scharniersystem',

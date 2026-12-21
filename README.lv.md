@@ -58,14 +58,15 @@ SymCad tagad ir beta versijā. To var lietot reālam darbam, bet tā joprojām i
 - **Valodas** — latviešu, krievu, angļu, ukraiņu, vācu, lietuviešu, igauņu un
   kazahu.
 
-## Kas jauns versijā 0.13.75
+## Kas jauns versijā 0.13.76
 
-- **Beta statuss.** Saskarne, pamācība un dokumentācija tagad sauc SymCad par beta versiju.
-- **Pārbaudītas visas astoņas valodas.** Izlabotas igauņu un kazahu frāzes, AI nosaukumi un tehniskie termini; katram tekstam ir tulkojums visās valodās.
-- **Nosaukumi tulkoti visur.** Detaļu veidotājs, rasējumu daļas un koka saraksts rāda tulkotus nosaukumus, nevis izejas identifikatorus; līdz ar valodu nomainās arī lapas valodas atribūts.
-- **Visa testu kopa zaļa.** 718 testi (714 iziet, 4 izlaisti), tostarp X, Y un Z griešanas plaknes vilkšanas pārbaudes.
+- **16 profesionālas funkcijas.** Nosauktie parametri, parametru pārlūks un variantu salīdzināšana, nosauktie skati, iestatījumu profili, skata iestatījumi, griezuma plakne un caurspīdīgums, lokālā materiālu bibliotēka, mērījumi un masa, vienādojumu līkne, skices DXF/SVG imports un eksports, AutoTrace vadība, pārdefinējami īsceļi, dizaina īpašības, eksporta faila nosaukuma veidne un tulkoti ikonu nosaukumi.
+- **Simulācija.** Detaļas izturība (lineāri elastīgā FEA), montāžas kustība ar savienojumiem un sadursmju pārbaudi, darbības pārbaude un HTML atskaite.
+- **Seši jauni rīki.** Riba un caurule detaļu veidotājā, pārbaudes cilne Inspect, URDF eksports, konstrukcijas ģeometrijas redzamība un daudzšķautņu noapaļojuma priekšskatījums.
+- **Beta kanāls un lokalizācija.** Beta atjaunināšanas kanāls, galvenā procesa dialogi un izvēlnes 8 valodās, rasējumu Unicode PDF un vairāklapu PDF, 3MF eksports un STL mērvienību mērogošana.
+- **Pārbaudes.** 825 testi iziet (4 izlaisti), 8 valodu pārbaudes un 200 komandu audits bez kļūdām.
 
-Pilns saraksts ir failā `docs/release-0.13.75.md`.
+Pilns saraksts ir failā `docs/release-0.13.76.md`.
 
 ## Lejupielāde
 
@@ -120,4 +121,4 @@ licences ir uzskaitītas [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.75** · lokāla CAD darbvide
+**SymCad 0.13.76** · lokāla CAD darbvide

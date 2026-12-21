@@ -22,7 +22,7 @@ define('lv', {
   laser_gcode_stats: '{{lines}} rindas · {{motions}} kustības · {{minutes}} min',
   laser_gcode_hint: 'Atbalstīti G0/G1, G2/G3, G20/G21, G90/G91, M3/M4/M5, S un F.',
   nest_gcode: 'Ģenerēt G-kodu',
-  nest_gcode_done: 'Nestinga G-kods sagatavots',
+  nest_gcode_done: 'Izklāšanas G-kods sagatavots',
 })
 define('ru', {
   matf_steel: 'Сталь', matf_stainless: 'Нержавеющая сталь',
@@ -67,7 +67,7 @@ define('de', {
   laser_gcode_stats: '{{lines}} Zeilen · {{motions}} Wege · {{minutes}} min',
   laser_gcode_hint: 'Unterstützt G0/G1, G2/G3, G20/G21, G90/G91, M3/M4/M5, S und F.',
   nest_gcode: 'G-Code erzeugen',
-  nest_gcode_done: 'Nest-G-Code ist bereit',
+  nest_gcode_done: 'Verschachtelungs-G-Code ist bereit',
 })
 define('uk', {
   matf_steel: 'Сталь', matf_stainless: 'Нержавіюча сталь',
@@ -112,7 +112,7 @@ define('et', {
   laser_gcode_stats: '{{lines}} rida · {{motions}} liikumist · {{minutes}} min',
   laser_gcode_hint: 'Toetab G0/G1, G2/G3, G20/G21, G90/G91, M3/M4/M5, S ja F.',
   nest_gcode: 'Loo G-kood',
-  nest_gcode_done: 'Pesastuse G-kood on valmis',
+  nest_gcode_done: 'Paigutuse G-kood on valmis',
 })
 define('kk', {
   matf_steel: 'Болат', matf_stainless: 'Тот баспайтын болат',

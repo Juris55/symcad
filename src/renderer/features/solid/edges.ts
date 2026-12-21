@@ -3,6 +3,7 @@ import { Brush, Evaluator, ADDITION, SUBTRACTION } from 'three-bvh-csg'
 import { mergeVertices, toCreasedNormals } from 'three-stdlib'
 import { analyticBoxRounding, coveBoxGeometry, loftedShellGeometry, partialBoxGeometry, plainBoxBounds, sharpBoxSkin, type BoxSkinEdges, type EdgeTreat } from './boxRounding'
 import { repairStats } from '../mesh/repair'
+import { buildDrawingPart } from '../geometry/drawingParts'
 
 /**
  * Edge picking and per-edge chamfer/fillet for mesh solids.
@@ -56,35 +57,58 @@ function insideGeometry(geometry: BufferGeometry, point: Vector3): boolean {
   const position = geometry.getAttribute('position')
   const index = geometry.getIndex()
   if (!position) return false
+  // Scalar Moller-Trumbore: this runs once per detected edge over every
+  // triangle, so per-triangle Vector3 allocations made a complex part with a
+  // thousand edges crawl for several seconds.
   const direction = new Vector3(0.5773, 0.5771, 0.5775).normalize()
+  const dirX = direction.x
+  const dirY = direction.y
+  const dirZ = direction.z
+  const pointX = point.x
+  const pointY = point.y
+  const pointZ = point.z
   const triangles = index ? index.count / 3 : position.count / 3
-  const a = new Vector3()
-  const b = new Vector3()
-  const c = new Vector3()
-  const offset = (slot: number) => index ? index.getX(slot) : slot
+  const at = (slot: number) => index ? index.getX(slot) : slot
   const crossings: number[] = []
   for (let triangle = 0; triangle < triangles; triangle += 1) {
-    a.fromBufferAttribute(position, offset(triangle * 3))
-    b.fromBufferAttribute(position, offset(triangle * 3 + 1))
-    c.fromBufferAttribute(position, offset(triangle * 3 + 2))
-    const edge1 = new Vector3().subVectors(b, a)
-    const edge2 = new Vector3().subVectors(c, a)
-    const h = new Vector3().crossVectors(direction, edge2)
-    const determinant = edge1.dot(h)
+    const idA = at(triangle * 3)
+    const idB = at(triangle * 3 + 1)
+    const idC = at(triangle * 3 + 2)
+    const ax = position.getX(idA)
+    const ay = position.getY(idA)
+    const az = position.getZ(idA)
+    const e1x = position.getX(idB) - ax
+    const e1y = position.getY(idB) - ay
+    const e1z = position.getZ(idB) - az
+    const e2x = position.getX(idC) - ax
+    const e2y = position.getY(idC) - ay
+    const e2z = position.getZ(idC) - az
+    const hx = dirY * e2z - dirZ * e2y
+    const hy = dirZ * e2x - dirX * e2z
+    const hz = dirX * e2y - dirY * e2x
+    const determinant = e1x * hx + e1y * hy + e1z * hz
     if (Math.abs(determinant) < 1e-10) continue
     const inverse = 1 / determinant
-    const s = new Vector3().subVectors(point, a)
-    const u = inverse * s.dot(h)
+    const sx = pointX - ax
+    const sy = pointY - ay
+    const sz = pointZ - az
+    const u = inverse * (sx * hx + sy * hy + sz * hz)
     if (u < 0 || u > 1) continue
-    const q = new Vector3().crossVectors(s, edge1)
-    const v = inverse * direction.dot(q)
+    const qx = sy * e1z - sz * e1y
+    const qy = sz * e1x - sx * e1z
+    const qz = sx * e1y - sy * e1x
+    const v = inverse * (dirX * qx + dirY * qy + dirZ * qz)
     if (v < 0 || u + v > 1) continue
-    const distance = inverse * edge2.dot(q)
+    const distance = inverse * (e2x * qx + e2y * qy + e2z * qz)
     if (distance > 1e-4) crossings.push(distance)
   }
   crossings.sort((left, right) => left - right)
-  const unique = crossings.filter((value, position_) => position_ === 0 || value - crossings[position_ - 1] > 1e-4)
-  return unique.length % 2 === 1
+  let unique = 0
+  let previous = -Infinity
+  for (const value of crossings) {
+    if (value - previous > 1e-4) { unique += 1; previous = value }
+  }
+  return unique % 2 === 1
 }
 
 /** Raw non-coplanar mesh segments with the direction of both adjacent faces. */
@@ -165,13 +189,14 @@ function segmentsOf(geometry: BufferGeometry): EdgeSegmentData[] {
 }
 
 /** Chain raw segments into straight edges or rim loops. */
-export function detectEdges(geometry: BufferGeometry, limit = 220, insetDepth = 0): MeshEdge[] {
+export function detectEdges(geometry: BufferGeometry, limit = 1000, insetDepth = 0): MeshEdge[] {
   const position = geometry.getAttribute('position')
   const index = geometry.getIndex()
   const triangles = index ? index.count / 3 : (position?.count ?? 0) / 3
   // Edge picking ray-casts per edge; very dense meshes stay untouched so the
-  // command never freezes on an imported STL.
-  if (triangles > 60_000) return []
+  // command never freezes on an imported STL. Raised from 60k to 250k so a
+  // detailed moulded part keeps all its edges selectable.
+  if (triangles > 250_000) return []
   const segments = segmentsOf(geometry)
   geometry.computeBoundingBox()
   const bounds = geometry.boundingBox
@@ -1076,6 +1101,59 @@ function rebuildCircularRims(source: BufferGeometry, plans: CircularRimPlan[]): 
   return geometry
 }
 
+/** Douglas-Peucker on a chain, keeping each station's face frame. */
+function simplifyChain(
+  points: Vector3[],
+  frames: Array<{ f1: Vector3; f2: Vector3 }>,
+  tolerance: number,
+): { points: Vector3[]; frames: Array<{ f1: Vector3; f2: Vector3 }> } {
+  const count = points.length
+  if (count <= 3) return { points, frames }
+  const keep = new Uint8Array(count)
+  keep[0] = 1
+  keep[count - 1] = 1
+  const toleranceSq = tolerance * tolerance
+  const stack: Array<[number, number]> = [[0, count - 1]]
+  const dx = new Vector3()
+  const dy = new Vector3()
+  const offset = new Vector3()
+  const cross = new Vector3()
+  while (stack.length) {
+    const [first, last] = stack.pop()!
+    if (last - first < 2) continue
+    const a = points[first]
+    const b = points[last]
+    dx.subVectors(b, a)
+    const lengthSq = dx.lengthSq()
+    let worst = -1
+    let worstDistance = toleranceSq
+    for (let index = first + 1; index < last; index += 1) {
+      offset.subVectors(points[index], a)
+      let distanceSq: number
+      if (lengthSq < 1e-12) distanceSq = offset.lengthSq()
+      else {
+        const t = Math.max(0, Math.min(1, offset.dot(dx) / lengthSq))
+        dy.copy(a).addScaledVector(dx, t)
+        cross.subVectors(points[index], dy)
+        distanceSq = cross.lengthSq()
+      }
+      if (distanceSq > worstDistance) { worstDistance = distanceSq; worst = index }
+    }
+    if (worst > 0) {
+      keep[worst] = 1
+      stack.push([first, worst], [worst, last])
+    }
+  }
+  const keptPoints: Vector3[] = []
+  const keptFrames: Array<{ f1: Vector3; f2: Vector3 }> = []
+  for (let index = 0; index < count; index += 1) {
+    if (!keep[index]) continue
+    keptPoints.push(points[index])
+    keptFrames.push(frames[index])
+  }
+  return { points: keptPoints, frames: keptFrames }
+}
+
 export function buildEdgeCutter(edge: MeshEdge, kind: EdgeFeatureKind, size: number, side?: EdgeSide, angle = 45): BufferGeometry | null {
   // "Radius inward" only means a carved groove on an outside edge. On an inside
   // corner the material sits on the other side, so the same setting has to fill
@@ -1085,7 +1163,10 @@ export function buildEdgeCutter(edge: MeshEdge, kind: EdgeFeatureKind, size: num
   // An inside corner is always filled with the corner wedge, whichever side is
   // chosen: the material sits on the other side there. An outside edge can be
   // rounded off (the default) or scooped inward with the same radius.
-  const arc = edge.loop ? RING_ARC_SEGMENTS : ARC_SEGMENTS
+  // Small radii do not need 16 arc segments: the chord error of 6 segments on
+  // a 0.8 mm round is under 0.004 mm and the smaller cutter makes batch CSG
+  // much faster.
+  const arc = edge.loop ? RING_ARC_SEGMENTS : Math.max(8, Math.min(ARC_SEGMENTS, Math.ceil(Math.sqrt(Math.max(0.1, size)) * 8)))
   const profile = edge.convex
     ? (groove ? grooveProfile(size, arc) : profilePoints(kind, size, arc, angle))
     : covePoints(kind, size, arc, angle)
@@ -1115,6 +1196,17 @@ export function buildEdgeCutter(edge: MeshEdge, kind: EdgeFeatureKind, size: num
     frames.unshift({ f1: frames[0].f1.clone(), f2: frames[0].f2.clone() })
     points.push(points[points.length - 1].clone().addScaledVector(lastDir, overshoot))
     frames.push({ f1: frames[frames.length - 1].f1.clone(), f2: frames[frames.length - 1].f2.clone() })
+    // A finely meshed curved edge can hold hundreds of stations. Sweeping the
+    // full profile at every one of them built a 470k-vertex cutter for fifty
+    // edges, and the boolean took 20 s. Drop stations that stay within a tiny
+    // chord tolerance of the simplified polyline; the cut surface keeps its
+    // shape and the cutter shrinks by several times.
+    const tolerance = Math.max(0.004, Math.min(0.35, size * 0.08))
+    const simplified = simplifyChain(points, frames, tolerance)
+    points.length = 0
+    points.push(...simplified.points)
+    frames.length = 0
+    frames.push(...simplified.frames)
   }
   // f1/f2 point away from the edge along both faces, so the profile sits in the
   // corner itself: cut it off on an outside edge, fill it on an inside corner.
@@ -1601,7 +1693,7 @@ function exactShellBox(
 }
 
 /** How a build was carried out; the boolean path needs extra repair. */
-export type EdgeFeaturePath = 'analytic-box' | 'cove-box' | 'partial-box' | 'rims-only' | 'exact-shell' | 'csg'
+export type EdgeFeaturePath = 'analytic-box' | 'cove-box' | 'partial-box' | 'rims-only' | 'exact-shell' | 'part-builder' | 'csg'
 
 export interface EdgeFeatureResult {
   geometry?: BufferGeometry
@@ -1689,6 +1781,23 @@ export function applyEdgeFeatures(
   shellContext?: EdgeShellContext,
   treat: EdgeTreat = {},
 ): EdgeFeatureResult {
+  // A drawing part knows its own exact profile: rounding every lathe corner and
+  // cutting the holes one at a time is fast and stays closed, while 50 merged
+  // cutters tore the worm pulley and took half a minute.
+  const drawing = (geometry.userData as { drawingPart?: { kind?: string; params?: Record<string, number> } } | undefined)?.drawingPart
+  if (drawing?.kind === 'wormPulley' && drawing.params) {
+    const chosen = new Set(edges.map((edge) => edge.id))
+    const uniform = edges.every((edge) => sizes[edge.id] === undefined || sizes[edge.id] === size)
+    const all = detectEdges(geometry)
+    if (edges.length > 0 && uniform && all.length === edges.length && all.every((edge) => chosen.has(edge.id))) {
+      const built = buildDrawingPart('wormPulley', {
+        ...drawing.params,
+        edge: size,
+        edgeRound: kind === 'fillet' ? 1 : 0,
+      })
+      return { geometry: built, path: 'part-builder' }
+    }
+  }
   // All twelve edges of a box: the rounded/chamfered solid is exact, so build
   // it directly instead of running twelve overlapping boolean cutters. The
   // builder only knows the OUTER rounding, so an inner cove (or a mixed pick)
@@ -1785,13 +1894,30 @@ export function applyEdgeFeatures(
     if (!planned.length) return { error: 'unsupported' }
     return { geometry: shadeEdges(current, kind) }
   }
+  let applied = 0
+  const applyCutters = (base: BufferGeometry, cutters: BufferGeometry[], operation: typeof SUBTRACTION | typeof ADDITION): BufferGeometry => {
+    if (!cutters.length) return base
+    try {
+      const merged = mergeCutterGeometries(cutters)
+      const out = evaluator.evaluate(brushOf(base), brushOf(merged), operation).geometry
+      merged.dispose()
+      if (out.getAttribute('position')?.count) { applied += cutters.length; return out }
+      out.dispose()
+    } catch { /* try smaller groups below */ }
+    if (cutters.length === 1) return base
+    // A single merged boolean is fastest, but one bad cutter can make the
+    // whole batch fail. Split in halves and keep applying what works, so one
+    // awkward edge never blocks the other picked edges.
+    const middle = Math.ceil(cutters.length / 2)
+    const first = applyCutters(base, cutters.slice(0, middle), operation)
+    return applyCutters(first, cutters.slice(middle), operation)
+  }
   for (const [cutters, operation] of [[subtracted, SUBTRACTION], [added, ADDITION]] as const) {
     if (!cutters.length) continue
-    const merged = mergeCutterGeometries(cutters)
-    current = evaluator.evaluate(brushOf(current), brushOf(merged), operation).geometry
-    merged.dispose()
+    current = applyCutters(current, cutters, operation)
     for (const cutter of cutters) cutter.dispose()
   }
+  if (!applied && !planned.length) return { error: 'unsupported' }
   return { geometry: shadeEdges(current, kind, true), path: 'csg' }
 }
 

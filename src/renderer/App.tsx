@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { LANGUAGES } from './i18n/languages'
 import {
   Activity, Box, Camera, ChevronDown, ChevronRight, Circle, Command, Copy, Crosshair, Cuboid, Eye, EyeOff,
-  Bug, FilePlus2, FolderOpen, Grid2X2, HelpCircle, Keyboard, Magnet, QrCode, Layers3, Maximize2, Minimize2, Minus, MoreHorizontal, Move3D, Package, BookOpen, Download,
+  Bug, FilePlus2, FolderOpen, Grid2X2, HandHeart, HelpCircle, Keyboard, Magnet, QrCode, Layers3, Maximize2, Minimize2, Minus, MoreHorizontal, Move3D, Package, BookOpen, Download,
   PanelLeftClose, PanelRightClose, Pencil, Plus, Power, Redo2, Rocket, Rotate3D, Ruler, Save, Scissors, Search, Settings2, GitBranch, Trash2, Undo2, X, Sparkles,
 } from 'lucide-react'
 import { changeLanguage } from './i18n'
@@ -55,12 +55,19 @@ import SheetToolsDialog from './components/solid/SheetToolsDialog'
 import { applySurfaceOp, type SurfaceOpKind, type SurfaceOpParams } from './features/geometry/surfaceOps'
 import { applyTabAndSlot, cutVent, type SheetApplyParams, type SheetToolKind } from './features/geometry/sheetTools'
 import { solidColorOf, type SolidColorMode } from './features/geometry/solidColors'
+import type { UserParameter } from './features/parameters/parameters'
+import { buildMeshWithParameters } from './features/parameters/apply'
+import type { CameraPose, NamedView } from './features/view/views'
+import { SHORTCUT_ACTIONS, matchShortcut, resolveShortcuts, type ShortcutAction } from './features/shortcuts/shortcuts'
+import { formatExportName, type DocumentMetadata } from './features/export/documentMeta'
+import { massGrams, meshPhysicalMetrics } from './features/analysis/meshMetrics'
 // The tutorial, advanced tools and manufacturing panels are large and used
 // rarely. Loading them on first open keeps the first window responsive.
 const TutorialCenter = lazy(() => import('./components/tutorial/TutorialCenter'))
 import ProblemReportDialog from './components/report/ProblemReportDialog'
 import UpdateBanner from './components/update/UpdateBanner'
 import WebsiteDialog from './components/website/WebsiteDialog'
+import DonateDialog from './components/donate/DonateDialog'
 import { buildSteps } from './features/geometry/buildSteps'
 import { DRAWING_PARTS, type DrawingPartKind } from './features/geometry/drawingParts'
 import type { GearPresetKind } from './features/geometry/gearParts'
@@ -77,6 +84,8 @@ import { applyThreadSurfaces, detectThreadBores } from './features/solid/threadS
 import { useThreadStore } from './store/useThreadStore'
 import { applyMeshFeature, customEdgeOptions, relieveHoleRim, relieveHoleRims, type DraftFace, type HoleSpec, type SolidFeatureKind, type SolidFeatureOptions } from './features/solid/features'
 import { applyEdgeFeatures, detectEdges, type EdgeFeaturePath, type EdgeSide, type MeshEdge } from './features/solid/edges'
+import { isEdgePreviewCancelled, runEdgePreviewJob } from './features/solid/edgePreviewClient'
+import { serializeEdgePreviewGeometry, serializeMeshEdge, type SolidEdgePreviewJob } from './features/solid/edgePreviewProtocol'
 import type { EdgeTreat } from './features/solid/boxRounding'
 import { plainBoxBounds, inferHollowBox } from './features/solid/boxRounding'
 import { useSolidFeatureStore } from './store/useSolidFeatureStore'
@@ -84,7 +93,8 @@ import { useSplitStore } from './store/useSplitStore'
 import { usePartStore } from './features/geometry/partStore'
 import { Vector2, Vector3, type BufferGeometry } from 'three'
 import { mergeVertices, toCreasedNormals } from 'three-stdlib'
-import { createImportedMesh, createMeshFromGeometry, exportGlbBase64, exportObjText, exportStlBase64, fromBase64, meshFormat, meshToBase64, meshToSaved, MILLIMETRES_PER_UNIT, parseMeshFile, parseMeshFileAsync, savedToMesh } from './features/mesh/meshIo'
+import { createImportedMesh, createMeshFromGeometry, exportGlbBase64, exportObjText, exportStlBase64, fromBase64, meshFormat, meshToBase64, meshToSaved, MILLIMETRES_PER_UNIT, parseMeshFile, parseMeshFileAsync, savedToMesh, type StlUnit } from './features/mesh/meshIo'
+import { export3mfBase64 } from './features/mesh/threeMf'
 import { repairForExport, repairStats } from './features/mesh/repair'
 import { clampSeatRequests, seatHoleRims, seatSkipped } from './features/solid/seats'
 import { groundPlacement, mirrorRowCentres, worldXBounds } from './features/mesh/transforms'
@@ -457,13 +467,18 @@ export default function App() {
   /** STL export asks for the bed plane before the save dialog opens. */
   const [stlPlaneOpen, setStlPlaneOpen] = useState(false)
   const [stlPlane, setStlPlane] = useState<PrintPlane>('xz')
+  const [stlUnit, setStlUnit] = useState<StlUnit>('mm')
   /** "Report a problem" form; the project snapshot is taken when it opens. */
   const [reportOpen, setReportOpen] = useState(false)
   /** "SymCad website" dialog with the QR code. */
   const [websiteOpen, setWebsiteOpen] = useState(false)
+  /** Voluntary PayPal donation dialog with the QR code. */
+  const [donateOpen, setDonateOpen] = useState(false)
   const [reportProject, setReportProject] = useState<string | null>(null)
   const [aiMode, setAiMode] = useState<AiDialogMode | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [treeQuery, setTreeQuery] = useState('')
+  const [treeColor, setTreeColor] = useState('all')
   /** Solid part colours section in the properties panel, opened from the ribbon. */
   const [solidColorMode, setSolidColorMode] = useState<SolidColorMode>('single')
   const [assemblyKitsOpen, setAssemblyKitsOpen] = useState(false)
@@ -482,6 +497,24 @@ export default function App() {
   const saveConfigurations = (list: PartConfiguration[]) => {
     configurationsRef.current = list
     setConfigurations(list)
+  }
+  const [parameters, setParameters] = useState<UserParameter[]>([])
+  const parametersRef = useRef<UserParameter[]>([])
+  const saveParameters = (list: UserParameter[]) => {
+    parametersRef.current = list
+    setParameters(list)
+  }
+  const [namedViews, setNamedViews] = useState<NamedView[]>([])
+  const namedViewsRef = useRef<NamedView[]>([])
+  const saveNamedViews = (list: NamedView[]) => {
+    namedViewsRef.current = list
+    setNamedViews(list)
+  }
+  const [documentMeta, setDocumentMeta] = useState<DocumentMetadata>({})
+  const documentMetaRef = useRef<DocumentMetadata>({})
+  const saveDocumentMeta = (metadata: DocumentMetadata) => {
+    documentMetaRef.current = metadata
+    setDocumentMeta(metadata)
   }
   const [builderKind, setBuilderKind] = useState<GeneratedPartKind | null>(null)
   const [solidFeature, setSolidFeature] = useState<SolidFeatureKind | null>(null)
@@ -686,6 +719,23 @@ export default function App() {
   // so a fresh install checks the public release without any setup.
   useEffect(() => { void window.symcad.setAutoUpdate(store.autoUpdate) }, [store.autoUpdate])
   useEffect(() => { void window.symcad.setUpdateFeed(store.updateFeed) }, [store.updateFeed])
+  useEffect(() => { void window.symcad.setUpdateChannel(store.updateChannel) }, [store.updateChannel])
+  // Anonymous usage statistics (Settings → Privacy). The choice saved by the
+  // main process wins on startup, so clearing the browser storage or importing
+  // another profile never silently switches the reports back on.
+  const [telemetryReady, setTelemetryReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void window.symcad.getTelemetryEnabled().then((enabled) => {
+      if (!alive) return
+      if (enabled !== useAppStore.getState().telemetryEnabled) useAppStore.getState().set('telemetryEnabled', enabled)
+      setTelemetryReady(true)
+    }).catch(() => { if (alive) setTelemetryReady(true) })
+    return () => { alive = false }
+  }, [])
+  useEffect(() => {
+    if (telemetryReady) void window.symcad.setTelemetryEnabled(store.telemetryEnabled)
+  }, [telemetryReady, store.telemetryEnabled])
   /** Re-read the icon packs from disk, so an imported pack applies at once. */
   const reloadIconThemes = async () => {
     try {
@@ -736,6 +786,16 @@ export default function App() {
     // Geometry and transform arrays keep identity until a real edit happens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMesh?.geometry, selectedMesh?.position, selectedMesh?.rotation, selectedMesh?.scale, store.measurementUnit])
+  /** Real volume, surface area and mass estimate for the selected body. */
+  const selectedMeshMetrics = useMemo(() => {
+    if (!selectedMesh) return null
+    const metrics = meshPhysicalMetrics(selectedMesh.geometry, selectedMesh.scale)
+    const preset = MATERIALS.find((entry) => entry.id === selectedMesh.material)
+    const custom = store.customMaterials.find((entry) => entry.id === selectedMesh.customMaterialId)
+    const density = preset?.density ?? custom?.density
+    return { ...metrics, density, massG: massGrams(metrics.volumeCm3, density) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedMesh?.id, selectedMesh?.geometry, selectedMesh?.scale, selectedMesh?.material, selectedMesh?.customMaterialId, store.customMaterials])
   /**
    * Part the open solid-command dialog works on. The command sets this when it
    * opens, so the dialog shows the saved feature even though `setSelection` has
@@ -759,7 +819,11 @@ export default function App() {
         sketches: useSketchStore.getState().saved,
         meshes: useMeshStore.getState().meshes.map(meshToSaved),
           configurations: configurationsRef.current,
+        parameters: parametersRef.current,
+        namedViews: namedViewsRef.current,
+        metadata: documentMetaRef.current,
         appVersion: version ?? undefined,
+        units: { measurementUnit: store.measurementUnit, decimals: store.decimals, angleDecimals: store.angleDecimals },
       }))
     } catch {
       setReportProject(null)
@@ -774,8 +838,14 @@ export default function App() {
     const fallback = filePath?.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Untitled Design'
     const name = parsed.name || fallback
     setDocumentName(name)
+    if (parsed.units?.measurementUnit) store.set('measurementUnit', parsed.units.measurementUnit as MeasurementUnit)
+    if (typeof parsed.units?.decimals === 'number') store.set('decimals', parsed.units.decimals)
+    if (typeof parsed.units?.angleDecimals === 'number') store.set('angleDecimals', parsed.units.angleDecimals)
     useSketchStore.getState().setSavedSketches(parsed.sketches ?? [])
     saveConfigurations(parsed.configurations ?? [])
+    saveParameters(parsed.parameters ?? [])
+    saveNamedViews(parsed.namedViews ?? [])
+    saveDocumentMeta(parsed.metadata ?? {})
     // Solids come back with their transforms, generator and edge feature, so a
     // fillet can be reopened and changed after loading the file.
     const restored = (parsed.meshes ?? []).map(savedToMesh).filter((mesh): mesh is ImportedMesh => mesh !== null)
@@ -810,6 +880,7 @@ export default function App() {
   // A held/repeated Ctrl+O used to start one native dialog per keydown, leaving
   // several dialogs stacked. Only one open operation may run at a time.
   const openingDocument = useRef(false)
+  const explodeAnimRef = useRef<number | null>(null)
   const openDocument = async () => {
     if (openingDocument.current) return false
     openingDocument.current = true
@@ -868,7 +939,11 @@ export default function App() {
         sketches: useSketchStore.getState().saved,
         meshes: useMeshStore.getState().meshes.map(meshToSaved),
           configurations: configurationsRef.current,
+        parameters: parametersRef.current,
+        namedViews: namedViewsRef.current,
+        metadata: documentMetaRef.current,
         appVersion: await window.symcad.getAppVersion().catch(() => undefined),
+        units: { measurementUnit: useAppStore.getState().measurementUnit, decimals: useAppStore.getState().decimals, angleDecimals: useAppStore.getState().angleDecimals },
       })
       const result = await window.symcad.writeDocumentPath(path, contents)
       return result.ok
@@ -892,6 +967,7 @@ export default function App() {
           min: bounds ? [bounds.min.x, bounds.min.y, bounds.min.z] : null,
           vertices: mesh.geometry.getAttribute('position')?.count ?? 0,
           triangles: mesh.geometry.index ? mesh.geometry.index.count / 3 : (mesh.geometry.getAttribute('position')?.count ?? 0) / 3,
+          openEdges: (() => { try { return repairStats(mesh.geometry, 1e-3).boundary } catch { return -1 } })(),
           features: mesh.features?.map((op) => ({ kind: op.kind, params: { ...op.params }, model: op.model ?? null, enabled: op.enabled !== false })) ?? null,
           recognition: mesh.recognition ? mesh.recognition.features.length : null,
         generator: mesh.generator ? { kind: mesh.generator.kind, params: mesh.generator.params, meta: mesh.generator.meta } : null,
@@ -1001,7 +1077,11 @@ export default function App() {
           sketches: useSketchStore.getState().saved,
           meshes: useMeshStore.getState().meshes.map(meshToSaved),
           configurations: configurationsRef.current,
+          parameters: parametersRef.current,
+          namedViews: namedViewsRef.current,
+          metadata: documentMetaRef.current,
           appVersion: version ?? undefined,
+          units: { measurementUnit: store.measurementUnit, decimals: store.decimals, angleDecimals: store.angleDecimals },
         }),
         suggestedName: `${documentName || t('start.new_part', { defaultValue: 'Jauna detaļa' })}.symcad`,
         backupCount: store.backupEnabled ? store.backupCount : 0,
@@ -1024,6 +1104,10 @@ export default function App() {
     useMeshStore.getState().setMeshes([])
     useMeshStore.getState().clearHistory()
     useSketchStore.getState().setSavedSketches([])
+    saveConfigurations([])
+    saveParameters([])
+    saveNamedViews([])
+    saveDocumentMeta({})
     if (useSketchStore.getState().active) useSketchStore.getState().close()
     setDocumentName(t('start.new_part', { defaultValue: 'Jauna detaļa' }))
     setPartVisible(false)
@@ -1045,6 +1129,10 @@ export default function App() {
     useMeshStore.getState().setMeshes([])
     useMeshStore.getState().clearHistory()
     useSketchStore.getState().setSavedSketches([])
+    saveConfigurations([])
+    saveParameters([])
+    saveNamedViews([])
+    saveDocumentMeta({})
     if (useSketchStore.getState().active) useSketchStore.getState().close()
     setPartVisible(false)
     setSelection({ kind: 'document' })
@@ -1628,7 +1716,7 @@ export default function App() {
 
   /* ------------------------------------------------------- solid features */
 
-  const EDGE_KINDS: GeneratedPartKind[] = ['box', 'cylinder', 'prism', 'cone', 'nut', 'gear', 'sketch']
+  const EDGE_KINDS: GeneratedPartKind[] = ['box', 'cylinder', 'prism', 'cone', 'nut', 'gear', 'sketch', 'wormPulley']
 
   /** Geometry an edge feature starts from, so repeated edits never stack. */
   const baseGeometryOf = (target: ImportedMesh) => target.edgeFeature?.base ?? target.geometry
@@ -1751,7 +1839,7 @@ export default function App() {
     const openStartedAt = Date.now()
     let edges: MeshEdge[] = isEdgeFeature ? (edgeCache.get(edgeSource.uuid) ?? []) : []
     if (isEdgeFeature && !edgeCache.has(edgeSource.uuid)) {
-      const scanned = detectEdges(edgeSource, 220, insetDepth)
+      const scanned = detectEdges(edgeSource, 1000, insetDepth)
       edgeCache.set(edgeSource.uuid, scanned)
       edges = scanned
       // Keep a few geometries: delete the oldest entry when the map grows.
@@ -2744,7 +2832,7 @@ export default function App() {
       const generatedKind = target.generator?.kind as GeneratedPartKind | undefined
       const timingPart = generatedKind === 'pulley' && target.generator?.meta?.type === 'timing'
       const allEdgesPicked = picks.edges.length > 0 && picked.length === picks.edges.length
-      const uniform = picked.every((edge) => pickedSides[edge.id] === options.side
+      const uniform = picked.every((edge) => (generatedKind === 'wormPulley' || pickedSides[edge.id] === options.side)
         && (picks.sizes[edge.id] === undefined || picks.sizes[edge.id] === options.size))
       // A box is only treated by the builder when the picked edges are exactly a
       // rim set (all top, all bottom, or both rims). Eight boolean rim coves do
@@ -3063,12 +3151,134 @@ export default function App() {
     return result.geometry ? { geometry: result.geometry } : { error: result.error }
   }
 
+  /**
+   * Build a worker job for a fillet/chamfer preview when the geometry is built
+   * from the part builder or from the generic per-edge path. Returns null for
+   * paths that need extra main-thread context (stored holes, prism corners,
+   * hole-rim relief); those keep the synchronous preview.
+   */
+  const buildSolidEdgePreviewJob = (
+    target: ImportedMesh,
+    feature: 'fillet' | 'chamfer',
+    options: SolidFeatureOptions,
+  ): SolidEdgePreviewJob | null => {
+    const picks = featurePicks()
+    if (target.holeFeature?.holes?.length) return null
+    if (options.holeRim || target.edgeFeature?.holeRim) return null
+    const source = cleanBaseOf(target)
+    const reliefEdges = holeRimEdgeIds(target, source, picks, true, options.holeRimSide ?? 'top', picks.rimOff)
+    const picked = picks.edges.filter((edge) => picks.selected.includes(edge.id) && !reliefEdges.has(edge.id))
+    if (!picked.length) return null
+    if ((feature === 'fillet' || feature === 'chamfer') && picks.edges.length > 0 && !picked.length) return null
+    const pickedSides: Record<string, EdgeSide> = Object.fromEntries(picked.map((edge) => [edge.id, picks.sides[edge.id] ?? options.side]))
+    const shellFeatureBuild = target.solidFeature?.kind === 'shell' ? target.solidFeature : undefined
+    const explicitShellBuild = shellFeatureBuild && plainBoxBounds(shellFeatureBuild.base) ? shellFeatureBuild : undefined
+    const inferredShellBuild = explicitShellBuild ? undefined : inferHollowBox(source)
+    const shellPartBuild = Boolean(explicitShellBuild || inferredShellBuild)
+    if (shellPartBuild) {
+      for (const edge of picked) {
+        if (edge.inset && edge.convex) pickedSides[edge.id] = 'inner'
+      }
+    }
+    const generatedKind = target.generator?.kind as GeneratedPartKind | undefined
+    const timingPart = generatedKind === 'pulley' && target.generator?.meta?.type === 'timing'
+    const allEdgesPicked = picks.edges.length > 0 && picked.length === picks.edges.length
+    const uniform = picked.every((edge) => (generatedKind === 'wormPulley' || pickedSides[edge.id] === options.side)
+      && (picks.sizes[edge.id] === undefined || picks.sizes[edge.id] === options.size))
+    let rimScope: 'top' | 'bottom' | 'all' | null = null
+    if (generatedKind === 'box' && picked.length) {
+      source.computeBoundingBox()
+      const bounds = source.boundingBox
+      const midY = bounds ? (bounds.min.y + bounds.max.y) / 2 : 0
+      const horizontal = (edge: (typeof picked)[number]) => {
+        const ys = edge.points.map((point) => point.y)
+        return Math.max(...ys) - Math.min(...ys) < 1e-4
+      }
+      const meanY = (edge: (typeof picked)[number]) => edge.points.reduce((sum, point) => sum + point.y, 0) / edge.points.length
+      const rimEdges = picks.edges.filter(horizontal)
+      const topRim = rimEdges.filter((edge) => meanY(edge) >= midY)
+      const bottomRim = rimEdges.filter((edge) => meanY(edge) < midY)
+      const ids = new Set(picked.map((edge) => edge.id))
+      const covers = (set: typeof picked) => set.length > 0 && set.length === picked.length && set.every((edge) => ids.has(edge.id))
+      rimScope = covers(topRim) ? 'top' : covers(bottomRim) ? 'bottom' : covers([...topRim, ...bottomRim]) ? 'all' : null
+    }
+    const verticalEdge = (edge: (typeof picked)[number]) => {
+      const ys = edge.points.map((point) => point.y)
+      return Math.max(...ys) - Math.min(...ys) > 1e-3
+        && edge.points.every((point) => Math.abs(point.x - edge.points[0].x) < 1e-3
+          && Math.abs(point.z - edge.points[0].z) < 1e-3)
+    }
+    const prismSideOnly = generatedKind === 'prism' && picked.length > 0 && picked.every(verticalEdge)
+    const builderCovers = generatedKind === 'box'
+      ? Boolean(rimScope)
+      : generatedKind === 'prism'
+        ? (prismSideOnly || (allEdgesPicked && uniform))
+        : allEdgesPicked && uniform
+    if (builderCovers && !(generatedKind === 'box' && customEdgeOptions(options))
+      && target.generator && generatedKind && (EDGE_KINDS.includes(generatedKind) || timingPart)) {
+      // Prism corners take an extra plan pass on the main thread; keep that
+      // path synchronous so its exact rounding stays unchanged.
+      if (generatedKind === 'prism') return null
+      const meta = {
+        ...(target.generator.meta ?? {}),
+        edge: String(options.size),
+        edgeRound: feature === 'fillet' ? '1' : '0',
+        edgeScope: generatedKind === 'box' ? (rimScope ?? options.scope) : options.scope,
+        edgeSide: options.side,
+      }
+      const params = { ...target.generator.params, edge: options.size }
+      return { kind: 'generated', feature, generatedKind, params, meta }
+    }
+    if (generatedKind === 'prism' && (prismSideOnly || (allEdgesPicked && uniform))) return null
+    const unit = meshUnit(target)
+    const edgeSettings = edgeTreatOf(options, target, unit)
+    const scaledSizes = Object.fromEntries(Object.entries(picks.sizes).map(([id, value]) => [id, value * unit]))
+    const serialized = serializeEdgePreviewGeometry(source)
+    if (!serialized) return null
+    const shellContext = explicitShellBuild
+      ? { thickness: Math.abs(explicitShellBuild.options.size) * unit, openTop: explicitShellBuild.options.openTop !== false }
+      : inferredShellBuild
+        ? { thickness: inferredShellBuild.thickness, openTop: inferredShellBuild.openTop }
+        : undefined
+    return {
+      kind: 'edges',
+      feature,
+      geometry: serialized,
+      edges: picked.map(serializeMeshEdge),
+      size: edgeSettings.size * unit,
+      sizes: scaledSizes,
+      sides: pickedSides,
+      angle: options.angle,
+      ...(shellContext ? { shellContext } : {}),
+      treat: edgeSettings.treat,
+    }
+  }
+
   const previewSolidFeature = (options: SolidFeatureOptions) => {
     const feature = solidFeature
     const state = useSolidFeatureStore.getState()
     const target = state.meshId ? meshes.find((mesh) => mesh.id === state.meshId) : undefined
     if (!feature || !target) return null
-    return buildFeatureGeometry(featureSource(target, feature), feature, options).geometry ?? null
+    const source = featureSource(target, feature)
+    if (feature === 'fillet' || feature === 'chamfer') {
+      try {
+        const job = buildSolidEdgePreviewJob(source, feature, options)
+        if (job) {
+          return runEdgePreviewJob(job)
+            .then((result) => {
+              if (!result.geometry) throw new Error(result.error ?? 'edge preview failed')
+              return result.geometry
+            })
+            .catch((error) => {
+              if (isEdgePreviewCancelled(error)) return null
+              return buildFeatureGeometry(source, feature, options).geometry ?? null
+            })
+        }
+      } catch {
+        // The worker can not start here; fall through to the main-thread build.
+      }
+    }
+    return buildFeatureGeometry(source, feature, options).geometry ?? null
   }
 
   /**
@@ -3759,27 +3969,35 @@ export default function App() {
     setToast(fileName ? `${t('ui.toast_export_ok')}: ${fileName}` : t('ui.toast_export_ok'))
   }
 
-  const exportMesh = async (kind: 'stl' | 'obj' | 'ply' | 'glb', plane?: PrintPlane) => {
+  const exportMesh = async (kind: 'stl' | 'obj' | 'ply' | 'glb' | '3mf', plane?: PrintPlane, unit: StlUnit = 'mm') => {
     if (!sceneObjects.length) { setToast(t('ui.toast_nothing_to_export')); return }
     // An STL goes to a slicer, so the user picks which face lies on the bed
     // first. Every other format keeps the scene orientation.
     if (kind === 'stl' && !plane) { setStlPlaneOpen(true); return }
-    const name = documentName || 'symcad'
+    const selectedBody = selection.kind === 'mesh' ? meshes.find((mesh) => mesh.id === selection.id) : undefined
+    const name = formatExportName(useAppStore.getState().exportNameTemplate, {
+      design: documentName || 'symcad',
+      body: selectedBody?.name ?? (meshes.length === 1 ? meshes[0].name : ''),
+      metadata: documentMetaRef.current,
+    })
     void window.symcad?.log?.('Export requested', { kind, name, objects: sceneObjects.length, plane })
     try {
       if (kind === 'stl') {
-        const result = await window.symcad.exportFile({ data: exportStlBase64(sceneObjects, plane), encoding: 'base64', suggestedName: `${name}.stl`, title: 'Export STL' })
+        const result = await window.symcad.exportFile({ data: exportStlBase64(sceneObjects, plane, unit), encoding: 'base64', suggestedName: `${name}.stl`, title: t('app.exportStl') })
         if (result.canceled) void window.symcad?.log?.('Export canceled before a folder was chosen', { kind })
         reportExport(result)
+      } else if (kind === '3mf') {
+        const result = await window.symcad.exportFile({ data: export3mfBase64(sceneObjects), encoding: 'base64', suggestedName: `${name}.3mf`, title: t('ui.action_export_3mf') })
+        reportExport(result)
       } else if (kind === 'obj') {
-        const result = await window.symcad.exportFile({ data: exportObjText(sceneObjects), encoding: 'utf8', suggestedName: `${name}.obj`, title: 'Export OBJ' })
+        const result = await window.symcad.exportFile({ data: exportObjText(sceneObjects), encoding: 'utf8', suggestedName: `${name}.obj`, title: t('app.exportObj') })
         reportExport(result)
       } else if (kind === 'glb') {
         const data = await exportGlbBase64(sceneObjects)
-        const result = await window.symcad.exportFile({ data, encoding: 'base64', suggestedName: `${name}.glb`, title: 'Export GLB' })
+        const result = await window.symcad.exportFile({ data, encoding: 'base64', suggestedName: `${name}.glb`, title: t('app.exportGlb') })
         reportExport(result)
       } else {
-        const result = await window.symcad.exportFile({ data: exportPlyText(sceneObjects), encoding: 'utf8', suggestedName: `${name}.ply`, title: 'Export PLY' })
+        const result = await window.symcad.exportFile({ data: exportPlyText(sceneObjects), encoding: 'utf8', suggestedName: `${name}.ply`, title: t('app.exportPly') })
         reportExport(result)
       }
     } catch (error) {
@@ -4267,12 +4485,40 @@ export default function App() {
   const explodeMeshes = () => {
     const list = useMeshStore.getState().meshes
     if (!list.length) { setToast(t('ui.pb_need_mesh', { defaultValue: 'Select a mesh first' })); return }
+    if (explodeAnimRef.current !== null) { cancelAnimationFrame(explodeAnimRef.current); explodeAnimRef.current = null }
     const spread = 3
-    list.forEach((mesh, index) => {
+    const targets = list.map((mesh, index) => {
       const offset = (index - (list.length - 1) / 2) * spread
-      updateMesh(mesh.id, { position: [mesh.position[0] + offset, mesh.position[1], mesh.position[2]] })
+      return {
+        id: mesh.id,
+        from: mesh.position,
+        to: [mesh.position[0] + offset, mesh.position[1], mesh.position[2]] as [number, number, number],
+      }
     })
-    setToast(t('ui.pb_explode_done', { defaultValue: 'Exploded view applied' }))
+    const done = () => setToast(t('ui.pb_explode_done', { defaultValue: 'Exploded view applied' }))
+    if (!useAppStore.getState().animations) {
+      for (const target of targets) updateMesh(target.id, { position: target.to })
+      done()
+      return
+    }
+    const startedAt = performance.now()
+    const duration = 650
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startedAt) / duration)
+      const eased = 1 - (1 - progress) ** 3
+      for (const target of targets) {
+        updateMesh(target.id, {
+          position: [
+            target.from[0] + (target.to[0] - target.from[0]) * eased,
+            target.from[1],
+            target.from[2],
+          ],
+        })
+      }
+      if (progress < 1) explodeAnimRef.current = requestAnimationFrame(step)
+      else { explodeAnimRef.current = null; done() }
+    }
+    explodeAnimRef.current = requestAnimationFrame(step)
   }
 
   const checkInterference = () => {
@@ -4484,7 +4730,9 @@ export default function App() {
       setSelection({ kind: 'mesh', id: mesh.id })
       setToast(t('ui.adv_import_done', { defaultValue: 'Modelis importēts' }))
     } catch (error) {
-      console.error('SymCad exchange import failed', error)
+      // A malformed user file is an expected input error: show it as a toast
+      // and keep the console clean (the browser audit treats error logs as bugs).
+      console.warn('SymCad exchange import failed', error)
       reportError(`${t('ui.adv_export_failed', { defaultValue: 'Eksports neizdevās' })}: ${error instanceof Error ? error.message : ''}`)
     }
   }
@@ -4493,6 +4741,29 @@ export default function App() {
     for (const mesh of meshes) updateMesh(mesh.id, { color })
   }
   const applySolidColorBody = (id: string, color: string) => updateMesh(id, { color })
+  /** Rebuild every parametric body whose inputs are driven by named parameters. */
+  const applyDocumentParameters = (values: Record<string, number>) => {
+    const names = new Set<string>()
+    let updated = 0
+    for (const mesh of useMeshStore.getState().meshes) {
+      try {
+        const result = buildMeshWithParameters(mesh, values)
+        if (!result) continue
+        updateMesh(mesh.id, {
+          geometry: result.geometry,
+          ...(result.generator
+            ? { generator: result.generator, edgeFeature: undefined, holeFeature: undefined, threadFeature: undefined }
+            : {}),
+          ...(result.features ? { features: result.features, generator: undefined } : {}),
+        })
+        for (const name of result.applied) names.add(name)
+        updated += 1
+      } catch (error) {
+        console.warn('SymCad parameter rebuild failed', mesh.name, error)
+      }
+    }
+    return { meshes: updated, names: [...names] }
+  }
   const resetSolidColors = () => {
     for (const mesh of meshes) updateMesh(mesh.id, { color: undefined })
   }
@@ -4748,6 +5019,7 @@ export default function App() {
     { id: 'export-stl', label: t('ui.action_export_stl'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_export_stl'), run: () => void exportMesh('stl') },
     { id: 'export-ply', label: t('ui.action_export_ply'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_export_ply'), run: () => void exportMesh('ply') },
     { id: 'export-obj', label: t('ui.action_export_obj'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_export_obj'), run: () => void exportMesh('obj') },
+    { id: 'export-3mf', label: t('ui.action_export_3mf'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_export_3mf'), run: () => void exportMesh('3mf') },
     { id: 'screenshot', label: t('ui.action_screenshot'), group: t('ui.palette_group_commands'), keywords: translatedAliases('ui.action_screenshot'), run: () => void screenshot() },
     { id: 'advanced-tools', label: t('app.advancedTools'), group: t('ui.palette_group_tools'), keywords: `${translatedAliases('app.advancedTools')} step iges fea fits drawing kinematics surfacing script history`, run: () => openAdvanced() },
     { id: 'manufacturing', label: t('ui.man_title'), group: t('ui.palette_group_tools'), keywords: `manufacturing cam nesting dxf laser flat mates bom cost brep repair gcode`, run: () => openManufacturing() },
@@ -4763,6 +5035,7 @@ export default function App() {
     { id: 'sketch', label: t('ui.sk_title'), hint: t('ui.sk_plane'), group: t('ui.palette_group_tools'), keywords: translatedAliases('ui.sk_title'), run: () => openSketch('select') },
     { id: 'measure-distance', label: t('ui.measure_distance_mode'), hint: 'M', group: t('ui.palette_group_tools'), run: () => startMeasure('distance') },
     { id: 'measure-angle', label: t('ui.measure_angle_mode'), group: t('ui.palette_group_tools'), run: () => startMeasure('angle') },
+    { id: 'measure-plane-angle', label: t('ui.measure_plane_angle_mode'), group: t('ui.palette_group_tools'), run: () => startMeasure('planeAngle') },
     { id: 'clear-measure', label: t('ui.action_clear_measure'), group: t('ui.palette_group_tools'), run: clearMeasure },
     { id: 'fit', label: t('app.fitView'), hint: 'F', group: t('ui.palette_group_tools'), run: () => requestView('fit') },
     { id: 'shortcut-desktop', label: t('ui.integration_desktop'), group: t('ui.palette_group_tools'), run: () => void createShortcut('desktop') },
@@ -4814,6 +5087,9 @@ export default function App() {
           setDocumentName(parsed.name)
           useSketchStore.getState().setSavedSketches(parsed.sketches ?? [])
           saveConfigurations(parsed.configurations ?? [])
+          saveParameters(parsed.parameters ?? [])
+          saveNamedViews(parsed.namedViews ?? [])
+          saveDocumentMeta(parsed.metadata ?? {})
           const restored = (parsed.meshes ?? []).map(savedToMesh).filter((mesh): mesh is ImportedMesh => mesh !== null)
           healRestoredMeshes(restored)
           useMeshStore.getState().setMeshes(restored)
@@ -4838,6 +5114,10 @@ export default function App() {
         setPart(parsed.part, { history: false })
         setDocumentName(parsed.name)
         useSketchStore.getState().setSavedSketches(parsed.sketches ?? [])
+        saveConfigurations(parsed.configurations ?? [])
+        saveParameters(parsed.parameters ?? [])
+        saveNamedViews(parsed.namedViews ?? [])
+        saveDocumentMeta(parsed.metadata ?? {})
         const restored = (parsed.meshes ?? []).map(savedToMesh).filter((mesh): mesh is ImportedMesh => mesh !== null)
         healRestoredMeshes(restored)
         useMeshStore.getState().setMeshes(restored)
@@ -4862,6 +5142,9 @@ export default function App() {
           sketches: useSketchStore.getState().saved,
           meshes: useMeshStore.getState().meshes.map(meshToSaved),
           configurations: configurationsRef.current,
+          parameters: parametersRef.current,
+          namedViews: namedViewsRef.current,
+          metadata: documentMetaRef.current,
           appVersion: version ?? undefined,
         }),
         historyLimit: useAppStore.getState().autosaveHistory,
@@ -4892,14 +5175,22 @@ export default function App() {
       const target = event.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
       const control = event.ctrlKey || event.metaKey
-      if (control && event.key.toLowerCase() === 'k') { event.preventDefault(); setPaletteOpen((open) => !open); return }
-      if (control && event.shiftKey && event.key.toLowerCase() === 'b') { event.preventDefault(); openProblemReport(); return }
-      if (control && (event.key === '=' || event.key === '+')) { event.preventDefault(); store.set('uiScale', store.uiScale + 0.05); return }
-      if (control && event.key === '-') { event.preventDefault(); store.set('uiScale', store.uiScale - 0.05); return }
-      if (control && event.key === '0') { event.preventDefault(); store.set('uiScale', 1); return }
-      if (control && event.key.toLowerCase() === 'n') { event.preventDefault(); newDocument(); return }
-      if (control && event.key.toLowerCase() === 's') { event.preventDefault(); void saveDocument(); return }
-      if (control && event.key.toLowerCase() === 'o') { event.preventDefault(); void openDocument(); return }
+      const bindings = resolveShortcuts(useAppStore.getState().keybindings)
+      const runAction = (action: ShortcutAction) => {
+        try { window.symcad?.telemetryFeature?.(`shortcut.${action}`) } catch { /* statistics never block a command */ }
+        switch (action) {
+          case 'palette': setPaletteOpen((open) => !open); break
+          case 'report': openProblemReport(); break
+          case 'new': newDocument(); break
+          case 'save': void saveDocument(); break
+          case 'open': void openDocument(); break
+          case 'import': void importMesh(); break
+          case 'fit': requestView('fit'); break
+          case 'measure': toggleMeasure(); break
+          case 'settings': openSettings(); break
+          case 'shortcuts': setShortcutsOpen((open) => !open); break
+        }
+      }
       if (control && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         if (event.shiftKey) {
@@ -4922,9 +5213,16 @@ export default function App() {
         redo()
         return
       }
-      if (control && event.key.toLowerCase() === 'i') { event.preventDefault(); void importMesh(); return }
-      if (!control && event.key.toLowerCase() === 'f') { requestView('fit'); return }
-      if (!control && event.key.toLowerCase() === 'm') { toggleMeasure(); return }
+      for (const action of SHORTCUT_ACTIONS) {
+        if (matchShortcut(event, bindings[action])) {
+          event.preventDefault()
+          runAction(action)
+          return
+        }
+      }
+      if (control && (event.key === '=' || event.key === '+')) { event.preventDefault(); store.set('uiScale', store.uiScale + 0.05); return }
+      if (control && event.key === '-') { event.preventDefault(); store.set('uiScale', store.uiScale - 0.05); return }
+      if (control && event.key === '0') { event.preventDefault(); store.set('uiScale', 1); return }
       if (!control && event.key === 'Delete' && selectedMesh) { deleteSelectedMesh() }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -5000,6 +5298,21 @@ export default function App() {
     const labelKey = PARAM_LABEL_KEYS[key]
     return labelKey ? t(labelKey) : key
   }
+
+  const treeColorGroups = (() => {
+    const groups = new Map<string, number>()
+    for (const mesh of meshes) {
+      const color = solidColorOf(mesh).toLowerCase()
+      groups.set(color, (groups.get(color) ?? 0) + 1)
+    }
+    return [...groups.entries()].map(([color, count]) => ({ color, count })).sort((a, b) => b.count - a.count)
+  })()
+  const treeNeedle = treeQuery.trim().toLowerCase()
+  const filteredTreeMeshes = meshes.filter((mesh) => {
+    if (treeColor !== 'all' && solidColorOf(mesh).toLowerCase() !== treeColor) return false
+    if (treeNeedle && !meshLabel(mesh, t).toLowerCase().includes(treeNeedle)) return false
+    return true
+  })
 
   const treePanel = store.treeVisible ? (
     <aside key="tree-panel" className={`browser-panel dock-${store.treeDock}${store.treeFloating ? ' floating' : ''}`} style={store.treeFloating ? { left: store.treeFloatX, top: store.treeFloatY } : { width: store.treeWidth }}>
@@ -5098,23 +5411,46 @@ export default function App() {
           </div>
         ))}
         <div className="tree-divider" />
-        <div className="tree-section-label">{t('ui.tree_meshes')}<span className="tree-count">{meshes.length}</span></div>
+        <div className="tree-filter" data-tree-filter style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <input
+            data-tree-search
+            value={treeQuery}
+            placeholder={t('ui.tree_search_placeholder')}
+            aria-label={t('ui.tree_search')}
+            onChange={(event) => setTreeQuery(event.target.value)}
+            style={{ width: '100%', boxSizing: 'border-box', fontSize: 12, padding: '3px 6px' }}
+          />
+          <select
+            data-tree-color-filter
+            value={treeColor}
+            onChange={(event) => setTreeColor(event.target.value)}
+            aria-label={t('ui.tree_color_filter')}
+            style={{ width: '100%', fontSize: 11, padding: '2px 4px' }}
+          >
+            <option value="all">{t('ui.tree_color_all', { count: meshes.length })}</option>
+            {treeColorGroups.map((group) => (
+              <option key={group.color} value={group.color}>{t('ui.tree_color_group', { color: group.color, count: group.count })}</option>
+            ))}
+          </select>
+        </div>
+        <div className="tree-section-label">{t('ui.tree_meshes')}<span className="tree-count">{filteredTreeMeshes.length}</span></div>
         {meshes.length === 0 && <div className="tree-empty">{t('ui.tree_no_meshes')}</div>}
-        {meshes.map((mesh, index) => {
+        {meshes.length > 0 && filteredTreeMeshes.length === 0 && <div className="tree-empty" data-tree-empty>{t('ui.tree_no_match')}</div>}
+        {filteredTreeMeshes.map((mesh, index) => {
           const chosen = selection.kind === 'mesh' && selection.id === mesh.id
           const features = mesh.features ?? []
           const steps = !features.length && mesh.generator
             ? buildSteps(mesh.generator.kind as GeneratedPartKind, mesh.generator.params, mesh.generator.meta ?? {})
             : []
           const subassembly = mesh.assemblyInfo?.subassembly
-          const firstOfSubassembly = Boolean(subassembly) && !meshes.slice(0, index).some((entry) => entry.assemblyInfo?.subassembly?.id === subassembly?.id)
+          const firstOfSubassembly = Boolean(subassembly) && !filteredTreeMeshes.slice(0, index).some((entry) => entry.assemblyInfo?.subassembly?.id === subassembly?.id)
           const hiddenByAlt = altHidden.includes(mesh.id)
           return (
             <Fragment key={mesh.id}>
               {firstOfSubassembly && subassembly && (
                 <div className="tree-row tree-child tree-subassembly" data-subassembly-id={subassembly.id} data-subassembly-name={subassembly.name} title={t('ui.asm_sub_label')}>
                   <Layers3 size={14} className="tree-icon-cyan" /><span>{subassembly.name}</span>
-                  <span className="tree-count">{meshes.filter((entry) => entry.assemblyInfo?.subassembly?.id === subassembly.id).length}</span>
+                  <span className="tree-count">{filteredTreeMeshes.filter((entry) => entry.assemblyInfo?.subassembly?.id === subassembly.id).length}</span>
                 </div>
               )}
               <div
@@ -5236,38 +5572,95 @@ export default function App() {
               <span>{t('app.material')}</span>
               <select
                 className="material-select"
+                data-material-select
                 aria-label={t('app.material')}
-                value={MATERIALS.some((preset) => preset.id === selectedMesh.material) ? selectedMesh.material : 'solid'}
+                value={MATERIALS.some((preset) => preset.id === selectedMesh.material)
+                  ? selectedMesh.material
+                  : selectedMesh.customMaterialId && store.customMaterials.some((entry) => entry.id === selectedMesh.customMaterialId)
+                    ? `custom:${selectedMesh.customMaterialId}`
+                    : 'solid'}
                 onChange={(event) => {
                   const id = event.currentTarget.value
-                  if (id === 'solid') { updateMesh(selectedMesh.id, { material: undefined, color: undefined }); return }
+                  if (id === 'solid') {
+                    updateMesh(selectedMesh.id, { material: undefined, color: undefined, customMaterialId: undefined, metalness: undefined, roughness: undefined })
+                    return
+                  }
+                  if (id.startsWith('custom:')) {
+                    const custom = store.customMaterials.find((entry) => entry.id === id.slice(7))
+                    if (!custom) return
+                    updateMesh(selectedMesh.id, {
+                      material: undefined,
+                      customMaterialId: custom.id,
+                      color: custom.color,
+                      metalness: custom.metalness,
+                      roughness: custom.roughness,
+                      opacity: custom.opacity < 0.999 ? custom.opacity : undefined,
+                    })
+                    return
+                  }
                   const preset = materialPreset(id)
-                  updateMesh(selectedMesh.id, { material: id, color: preset.color })
+                  updateMesh(selectedMesh.id, { material: id, color: preset.color, customMaterialId: undefined, metalness: undefined, roughness: undefined })
                 }}
               >
                 <option value="solid">{t('ui.mat_default')}</option>
                 {MATERIALS.map((preset) => <option key={preset.id} value={preset.id}>{t(preset.labelKey)}</option>)}
+                {store.customMaterials.length > 0 && (
+                  <optgroup label={t('ui.pro_mat_custom_group')}>
+                    {store.customMaterials.map((entry) => <option key={entry.id} value={`custom:${entry.id}`}>{entry.name}</option>)}
+                  </optgroup>
+                )}
               </select>
             </div>
+            <div className="property-row">
+              <span>{t('ui.pro_opacity')}</span>
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={selectedMesh.opacity ?? 1}
+                data-body-opacity
+                aria-label={t('ui.pro_opacity')}
+                onChange={(event) => {
+                  const value = Number(event.currentTarget.value)
+                  updateMesh(selectedMesh.id, { opacity: value >= 0.999 ? undefined : value })
+                }}
+              />
+              <span className="property-value">{(selectedMesh.opacity ?? 1).toFixed(2)}</span>
+            </div>
           </div>
-          {(() => {
-            // Bounding box readout: overall size of the selected body on the Design page.
-            const geometry = selectedMesh.geometry
-            if (!geometry.boundingBox) geometry.computeBoundingBox()
-            const box = geometry.boundingBox
-            if (!box) return null
-            const size = { x: box.max.x - box.min.x, y: box.max.y - box.min.y, z: box.max.z - box.min.z }
-            const fmt = (value: number) => value.toFixed(2)
+          {selectedMeshSize && (() => {
+            // Bounding box readout: overall size of the selected body on the Design page,
+            // in the document unit (not the geometry's local scene units).
+            const unit = store.measurementUnit
+            const toMm = millimetersPerUnit[unit] || 1
+            const fmt = (value: number) => value.toFixed(store.decimals)
+            const { x, y, z } = selectedMeshSize
+            const volume = (x * toMm * y * toMm * z * toMm) / 1000
             return (
               <div className="property-section" data-design-bbox>
                 <div className="property-heading">{t('ui.bbox_title')}<ChevronDown size={13} /></div>
-                <div className="property-row"><span>{t('ui.bbox_x')}</span><span data-bbox-x>{fmt(size.x)} mm</span></div>
-                <div className="property-row"><span>{t('ui.bbox_y')}</span><span data-bbox-y>{fmt(size.y)} mm</span></div>
-                <div className="property-row"><span>{t('ui.bbox_z')}</span><span data-bbox-z>{fmt(size.z)} mm</span></div>
-                <div className="property-row"><span>{t('ui.bbox_volume')}</span><span data-bbox-volume>{fmt((size.x * size.y * size.z) / 1000)} cm³</span></div>
+                <div className="property-row"><span>{t('ui.bbox_x')}</span><span data-bbox-x>{fmt(x)} {unit}</span></div>
+                <div className="property-row"><span>{t('ui.bbox_y')}</span><span data-bbox-y>{fmt(y)} {unit}</span></div>
+                <div className="property-row"><span>{t('ui.bbox_z')}</span><span data-bbox-z>{fmt(z)} {unit}</span></div>
+                <div className="property-row"><span>{t('ui.bbox_volume')}</span><span data-bbox-volume>{fmt(volume)} cm³</span></div>
               </div>
             )
           })()}
+          {selectedMeshMetrics && (
+            <div className="property-section" data-quick-measure>
+              <div className="property-heading">{t('ui.pro_measure_title')}<ChevronDown size={13} /></div>
+              <div className="property-row"><span>{t('ui.pro_measure_volume')}</span><span data-mesh-volume>{selectedMeshMetrics.volumeCm3.toFixed(Math.max(2, store.decimals))} cm³</span></div>
+              <div className="property-row"><span>{t('ui.pro_measure_area')}</span><span data-mesh-area>{selectedMeshMetrics.areaCm2.toFixed(Math.max(2, store.decimals))} cm²</span></div>
+              <div className="property-row"><span>{t('ui.pro_measure_triangles')}</span><span data-mesh-triangles>{selectedMeshMetrics.triangles}</span></div>
+              {selectedMeshMetrics.massG !== undefined && selectedMeshMetrics.density !== undefined && (
+                <div className="property-row">
+                  <span>{t('ui.pro_measure_mass')} <small>· {selectedMeshMetrics.density} g/cm³</small></span>
+                  <span data-mesh-mass>{selectedMeshMetrics.massG >= 1000 ? `${(selectedMeshMetrics.massG / 1000).toFixed(Math.max(2, store.decimals))} kg` : `${selectedMeshMetrics.massG.toFixed(1)} g`}</span>
+                </div>
+              )}
+            </div>
+          )}
           {(() => {
             // Every body made of wood can take one colour at once, or each body
             // its own colour, right here on the Design page.
@@ -5663,7 +6056,17 @@ export default function App() {
           <div className="property-section">
             <div className="property-heading">{t('ui.tree_document')}<ChevronDown size={13} /></div>
             <div className="property-row"><span>{t('ui.tree_document')}</span><input className="property-name-input document-name-input" aria-label={t('ui.tree_document')} value={documentName} onChange={(event) => setDocumentName(event.currentTarget.value)} /></div>
-            <div className="property-row"><span>{t('ui.general_units')}</span><code className="su-code">{store.measurementUnit}</code></div>
+            <div className="property-row"><span>{t('ui.general_units')}</span>
+              <select aria-label={t('ui.general_units')} value={store.measurementUnit} onChange={(event) => store.set('measurementUnit', event.target.value as MeasurementUnit)}>
+                <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option>
+              </select>
+            </div>
+            <div className="property-row"><span>{t('ui.doc_decimals')}</span>
+              <input type="number" min={0} max={6} aria-label={t('ui.doc_decimals')} value={store.decimals} onChange={(event) => store.set('decimals', Math.max(0, Math.min(6, Math.round(Number(event.target.value) || 0))))} />
+            </div>
+            <div className="property-row"><span>{t('ui.doc_angle_decimals')}</span>
+              <input type="number" min={0} max={4} aria-label={t('ui.doc_angle_decimals')} value={store.angleDecimals} onChange={(event) => store.set('angleDecimals', Math.max(0, Math.min(4, Math.round(Number(event.target.value) || 0))))} />
+            </div>
             <div className="property-row"><span>{t('ui.tree_meshes')}</span><code className="su-code">{meshes.length}</code></div>
             <div className="property-row"><span>{t('app.body')}</span><code className="su-code">{partDisplayName(part.name)}</code></div>
           </div>
@@ -5718,7 +6121,7 @@ export default function App() {
         <button type="button" title={t('app.hide', { defaultValue: 'Hide panel' })} onClick={store.toggleProperties}><PanelRightClose size={15} /></button>
       </div>
       {sketchActive ? (
-        <SketchPad onSolid={addSketchSolid} onNotify={setToast} onError={reportError} />
+        <SketchPad onSolid={addSketchSolid} onNotify={setToast} onError={reportError} parameters={parameters} />
       ) : (
         <Viewport
           selectedMeshId={selection.kind === 'mesh' ? selection.id : null}
@@ -5742,8 +6145,24 @@ export default function App() {
     </div>
   )
 
+  const colorVisionMatrix: Record<string, string> = {
+    protan: '0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0',
+    deutan: '0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0',
+    tritan: '0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0',
+  }
+  const colorVisionFilter = store.colorVision === 'off' ? undefined : 'url(#symcad-color-vision)'
+
   return (
-    <main className="app-shell">
+    <main className={`app-shell${sketchActive ? ' sketch-mode' : ''}`} data-color-vision={store.colorVision} style={{ filter: colorVisionFilter }}>
+      {store.colorVision !== 'off' && (
+        <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+          <defs>
+            <filter id="symcad-color-vision" colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values={colorVisionMatrix[store.colorVision]} />
+            </filter>
+          </defs>
+        </svg>
+      )}
       {startScreenVisible && (
         <StartScreen
           version={version}
@@ -5763,7 +6182,8 @@ export default function App() {
           onImport={() => { void importMesh().then((imported) => { if (imported) dismissStartScreen() }) }}
           onLibrary={() => { dismissStartScreen(); setLibraryOpen(true) }}
           onTutorial={() => { dismissStartScreen(); setTutorialTopic(null); setTutorialCenterOpen(true) }}
-          onWhatsNew={() => { dismissStartScreen(); setTutorialTopic('whats-new'); setTutorialCenterOpen(true) }}
+          onWhatsNew={() => { dismissStartScreen(); setTutorialTopic('whats-new-01376'); setTutorialCenterOpen(true) }}
+          onDonate={() => { dismissStartScreen(); setDonateOpen(true) }}
           onReference={() => { void addReferenceImage().then((loaded) => { if (loaded) dismissStartScreen() }) }}
           onShortcuts={() => { dismissStartScreen(); setShortcutsOpen(true) }}
           onSettings={() => { dismissStartScreen(); openSettings() }}
@@ -5806,7 +6226,8 @@ export default function App() {
         <div className="titlebar-right">
           <button type="button" className="launch-button" title={t('ui.launcher_create')} onClick={() => void createShortcut('desktop')}><Rocket size={16} /></button>
           <button type="button" className="launch-button" title={t('tutorial.title')} data-action="open-tutorial" onClick={() => { setTutorialTopic(null); setTutorialCenterOpen(true) }}><BookOpen size={16} /></button>
-          <button type="button" className="launch-button" title={t('tutorial.t_whats_new')} data-action="open-whats-new" onClick={() => { setTutorialTopic('whats-new'); setTutorialCenterOpen(true) }}><Sparkles size={16} /></button>
+          <button type="button" className="launch-button" title={t('tutorial.t_whats_new_01376')} data-action="open-whats-new" onClick={() => { setTutorialTopic('whats-new-01376'); setTutorialCenterOpen(true) }}><Sparkles size={16} /></button>
+          <button type="button" className="launch-button" title={t('ui.donate_title')} data-action="open-donate" onClick={() => setDonateOpen(true)}><HandHeart size={16} /></button>
           <button type="button" className="launch-button" title={t('ui.shortcuts_title')} onClick={() => setShortcutsOpen(true)}><Keyboard size={16} /></button>
           <button type="button" className="avatar-button" title={t('app.settings')} onClick={() => openSettings()}><Settings2 size={17} /></button>
           <button type="button" className="window-control" onClick={() => void window.symcad.minimizeWindow()}><Minus size={15} /></button>
@@ -5895,10 +6316,12 @@ export default function App() {
             <button type="button" onClick={() => { setMenuOpen(false); void importMesh() }}><FolderOpen size={16} />{t('ui.action_import_mesh')}<kbd>Ctrl+I</kbd></button>
             <button type="button" onClick={() => { setMenuOpen(false); void exportMesh('stl') }}><Save size={16} />{t('ui.action_export_stl')}</button>
             <button type="button" onClick={() => { setMenuOpen(false); void exportMesh('obj') }}><Save size={16} />{t('ui.action_export_obj')}</button>
+            <button type="button" onClick={() => { setMenuOpen(false); void exportMesh('3mf') }}><Save size={16} />{t('ui.action_export_3mf')}</button>
             <button type="button" onClick={() => { setMenuOpen(false); void screenshot() }}><Activity size={16} />{t('ui.action_screenshot')}</button>
             <div className="quick-menu-divider" />
             <button type="button" onClick={toggleMeasure}><Ruler size={16} />{t('ui.action_measure')}<kbd>M</kbd></button>
             <button type="button" onClick={() => startMeasure('angle')}><Ruler size={16} />{t('ui.measure_angle_mode')}</button>
+            <button type="button" onClick={() => startMeasure('planeAngle')}><Ruler size={16} />{t('ui.measure_plane_angle_mode')}</button>
             {(measureDistance !== null || measureAngle !== null || measureRadius !== null) && <button type="button" onClick={clearMeasure}><Trash2 size={16} />{t('ui.action_clear_measure')}</button>}
             <div className="quick-menu-divider" />
             <button type="button" onClick={() => { setMenuOpen(false); setPaletteOpen(true) }}><Search size={16} />{t('ui.palette_title')}<kbd>Ctrl+K</kbd></button>
@@ -5982,10 +6405,14 @@ export default function App() {
           iconThemes={iconThemes}
           onReloadIconThemes={reloadIconThemes}
           version={version}
+          metadata={documentMeta}
+          onMetadataChange={saveDocumentMeta}
+          onOpenDonate={() => { setSettingsOpen(false); setDonateOpen(true) }}
         />
       )}
 
       {websiteOpen && <WebsiteDialog onClose={() => setWebsiteOpen(false)} onNotify={setToast} />}
+      {donateOpen && <DonateDialog onClose={() => setDonateOpen(false)} />}
 
       {reportOpen && (
         <ProblemReportDialog
@@ -6008,6 +6435,13 @@ export default function App() {
             documentName={documentName}
             initialTab={advancedTab ?? undefined}
             configurations={configurations}
+            parameters={parameters}
+            namedViews={namedViews}
+            metadata={documentMeta}
+            onSaveParameters={saveParameters}
+            onSaveNamedViews={saveNamedViews}
+            onApplyParameters={applyDocumentParameters}
+            onRequestPose={(pose: CameraPose) => useToolStore.getState().requestPose(pose)}
             getDocumentContents={() => serializeSymCadDocument({
               name: documentName,
               part,
@@ -6015,6 +6449,9 @@ export default function App() {
               sketches: useSketchStore.getState().saved,
               meshes: useMeshStore.getState().meshes.map(meshToSaved),
               configurations: configurationsRef.current,
+              parameters: parametersRef.current,
+              namedViews: namedViewsRef.current,
+          metadata: documentMetaRef.current,
               appVersion: version ?? undefined,
             })}
             onClose={() => setAdvancedOpen(false)}
@@ -6222,8 +6659,10 @@ export default function App() {
         <ExportPlaneDialog
           plane={stlPlane}
           onPick={setStlPlane}
+          unit={stlUnit}
+          onPickUnit={setStlUnit}
           onClose={() => setStlPlaneOpen(false)}
-          onExport={() => { setStlPlaneOpen(false); void exportMesh('stl', stlPlane) }}
+          onExport={() => { setStlPlaneOpen(false); void exportMesh('stl', stlPlane, stlUnit) }}
         />
       )}
 
@@ -6298,7 +6737,7 @@ export default function App() {
               items: [
                 { label: t('ui.library_title'), run: () => setLibraryOpen(true) },
                 { label: t('tutorial.title'), run: () => { setTutorialTopic(null); setTutorialCenterOpen(true) } },
-                { label: t('tutorial.t_whats_new'), run: () => { setTutorialTopic('whats-new'); setTutorialCenterOpen(true) } },
+                { label: t('tutorial.t_whats_new_01376'), run: () => { setTutorialTopic('whats-new-01376'); setTutorialCenterOpen(true) } },
                 { label: t('app.settings'), run: () => openSettings() },
               ],
             },

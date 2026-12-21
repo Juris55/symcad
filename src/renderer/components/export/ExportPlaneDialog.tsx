@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Box, Layers, X } from 'lucide-react'
-import type { PrintPlane } from '../../features/mesh/meshIo'
+import type { PrintPlane, StlUnit } from '../../features/mesh/meshIo'
 
 const planes: { id: PrintPlane; labelKey: string; hintKey: string; Icon: typeof Box }[] = [
   { id: 'xz', labelKey: 'ui.plane_xz', hintKey: 'ui.plane_xz_hint', Icon: Layers },
@@ -12,9 +12,11 @@ const planes: { id: PrintPlane; labelKey: string; hintKey: string; Icon: typeof 
  * Asks which side of the part rests on the printer bed before an STL export.
  * The part always stands on the bed; the plane only changes which face is down.
  */
-export default function ExportPlaneDialog({ plane, onPick, onExport, onClose }: {
+export default function ExportPlaneDialog({ plane, onPick, unit, onPickUnit, onExport, onClose }: {
   plane: PrintPlane
   onPick: (plane: PrintPlane) => void
+  unit: StlUnit
+  onPickUnit: (unit: StlUnit) => void
   onExport: () => void
   onClose: () => void
 }) {
@@ -51,6 +53,21 @@ export default function ExportPlaneDialog({ plane, onPick, onExport, onClose }: 
               <Icon size={16} />
               <strong>{t(labelKey)}</strong>
               <small>{t(hintKey)}</small>
+            </button>
+          ))}
+        </div>
+        <div className="export-plane-units" data-export-units style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 16px 10px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 12 }}>{t('ui.export_plane_unit')}</span>
+          {(['mm', 'cm', 'm', 'in'] as StlUnit[]).map((value) => (
+            <button
+              key={value}
+              type="button"
+              data-export-unit={value}
+              className={unit === value ? 'on' : ''}
+              aria-pressed={unit === value}
+              onClick={() => onPickUnit(value)}
+            >
+              {t(`ui.export_plane_unit_${value}`)}
             </button>
           ))}
         </div>

@@ -1156,7 +1156,7 @@ export function combinedProjectGcode(project: FurnitureProject, machine: Machine
   const lines: string[] = [
     `; SymCad ${projectName}`,
     `; ${project.parts.length} ${partsWord}, ${programs.length} ${programsWord}, ABS ${project.edgeThickness} mm`,
-    `; SymCad 0.13.75`,
+    `; SymCad 0.13.76`,
   ]
   for (const [index, entry] of programs.entries()) {
     const { part, result } = entry

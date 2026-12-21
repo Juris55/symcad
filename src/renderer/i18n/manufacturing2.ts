@@ -312,7 +312,7 @@ define('de', {
   laser_image_x: 'X-Position, mm', laser_image_y: 'Y-Position, mm',
   laser_image_runs: 'Zeilen', laser_image_planned: 'Bild zum Auftrag hinzugefügt',
   laser_image_hint: 'Legen Sie das Bild mit X/Y auf das Blech. Prüfen Sie vor dem Export die Simulation — sie zeigt auch die Bilddurchgänge.',
-  nest_note: 'Professionelles Nesting (MaxRects): Plattenbibliothek, Faserrichtung, Randbeschnitt, Reststücke und Zuschnittliste.',
+  nest_note: 'Professionelle Verschachtelung (MaxRects): Plattenbibliothek, Faserrichtung, Randbeschnitt, Reststücke und Zuschnittliste.',
   nest_sheet_size: 'Plattengröße', nest_custom: 'Eigene', nest_trim: 'Randbeschnitt',
   nest_min_offcut: 'Mindestreststück', nest_rotate: 'Drehen erlauben', nest_grain: 'Faserrichtung beachten',
   nest_offcuts: 'Reststücke', nest_parts: 'Teile', nest_cut_list: 'Zuschnittliste (CSV)', nest_banding: 'Kantenanleimen',

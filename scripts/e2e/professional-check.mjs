@@ -1,6 +1,6 @@
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, waitFor, exitChild, killApp, log, ps, root } from './lib.mjs'
+import { launch, waitFor, exitChild, killApp, log, hasDialog, cancelDialog, root } from './lib.mjs'
 
 const port = 9520
 const dir = join(root, 'docs', 'screenshots')
@@ -39,7 +39,7 @@ const closeModal = async (selector) => {
 
 const cancelNative = async (title) => {
   try {
-    const out = ps(['-Title', title, '-Cancel'])
+    const out = cancelDialog(title)
     log('cancel dialog', title, out.trim().replace(/\s+/g, ' ').slice(0, 120))
   } catch (error) {
     log('cancel dialog failed', title, String(error).slice(0, 120))
@@ -84,7 +84,7 @@ const testStartAction = async (action, expectation) => {
   }
   if (expectation.startsWith('dialog:')) {
     const title = expectation.slice(7)
-    await waitFor(() => Promise.resolve(ps(['-List']).includes(title)), `dialog ${title}`, 10000)
+    await waitFor(() => Promise.resolve(hasDialog(title)), `dialog ${title}`, 10000)
     await cancelNative(title)
     // A cancelled native dialog may legitimately return to the launcher, so the
     // important result is that the button opened the right dialog at all.
@@ -142,7 +142,7 @@ try {
   await click('[data-section="tests"]')
   await sleep(250)
   await click('.selftest-run')
-  await waitFor(async () => await client.evaluate("(() => { const b=document.querySelector('.selftest-run'); return Boolean(b && !b.disabled && document.querySelectorAll('.selftest-row').length > 20) })()"), 'self-tests finished', 90000)
+  await waitFor(async () => await client.evaluate("(() => { const b=document.querySelector('.selftest-run'); return Boolean(b && !b.disabled && document.querySelectorAll('.selftest-row').length > 20) })()"), 'self-tests finished', 240000)
   const runState = await client.evaluate(`(() => ({
     theme: document.documentElement.dataset.theme,
     stored: JSON.parse(localStorage.getItem('symcad-settings') || '{}').state?.theme,

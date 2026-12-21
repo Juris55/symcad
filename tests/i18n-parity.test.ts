@@ -47,6 +47,7 @@ import * as tools from '../src/renderer/i18n/tools'
 import * as tutorial from '../src/renderer/i18n/tutorial'
 import * as ui from '../src/renderer/i18n/ui'
 import * as workspace from '../src/renderer/i18n/workspace'
+import * as simulation from '../src/renderer/i18n/simulation'
 
 /**
  * Every dictionary ships in the same eight languages. A key added to one
@@ -58,7 +59,7 @@ const LANGS = ['lv', 'ru', 'en', 'de', 'uk', 'lt', 'et', 'kk'] as const
 const BASE = 'lv'
 
 const modules: Record<string, Record<string, unknown>> = {
-  advancedCommands, advancedCore, advancedEngineering, advancedTools,
+  advancedCommands, advancedCore, advancedEngineering, advancedTools, simulation,
   ai, assembly, commands, library, manufacturing, manufacturing2, manufacturing3, manufacturing4, manufacturing5, manufacturing6, manufacturing7, manufacturing8, manufacturing9, manufacturing10, manufacturing11, manufacturing12, manufacturing13, manufacturing14, manufacturing15, manufacturing16, manufacturing17, manufacturing18, manufacturing19, woodColors, sketchVideo, solidColors, assemblyTools, surfaceTools, sheetBom, sketchExtras, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
 }
 
@@ -128,6 +129,7 @@ describe('translation dictionaries', () => {
       ['sketchVideo', sketchVideo.sketchVideoResources], ['solidColors', solidColors.solidColorResources],
       ['assemblyTools', assemblyTools.assemblyToolResources], ['surfaceTools', surfaceTools.surfaceToolResources],
       ['sheetBom', sheetBom.sheetBomResources], ['sketchExtras', sketchExtras.sketchExtrasResources],
+      ['simulation', simulation.simulationResources],
     ]
     const problems: string[] = []
     for (const lang of LANGS) {

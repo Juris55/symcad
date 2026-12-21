@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { useTranslation } from 'react-i18next'
 import type { LucideIcon } from 'lucide-react'
 import {
-  Box, Calculator, Check, CheckCheck, Cuboid, Image as ImageIcon, Layers, Lock, LockOpen, Magnet, Maximize2, Minus, Move3D, Plus, Redo2, RotateCcw, Ruler, Scissors, Trash2, Undo2, X,
+  Box, Calculator, Check, CheckCheck, Cuboid, Download, Eye, EyeOff, Image as ImageIcon, Layers, Lock, LockOpen, Magnet, Maximize2, Minus, Move3D, Plus, Redo2, RotateCcw, Ruler, Scissors, Sigma, Trash2, Undo2, Upload, X,
 } from 'lucide-react'
 import type { BufferGeometry } from 'three'
 import * as THREE from 'three'
@@ -28,13 +28,18 @@ import {
 import { evaluateExpression } from '../../features/sketch/expression'
 import { entityAnchor, entityLength, linearPatternCopies, virtualSharp } from '../../features/sketch/videoTools'
 import { readImagePixels, traceImageToLines } from '../../features/sketch/sketchExtras'
+import { EquationCurveError, evaluateEquationNumber, sampleEquation } from '../../features/sketch/equation'
+import { sketchToDxf, sketchToSvg } from '../../features/sketch/sketchExport'
+import { importSketchFile } from '../../features/sketch/importGeometry'
+import { evaluateParameters, type UserParameter } from '../../features/parameters/parameters'
 import {
   constrainCoincident, constrainEqual, constrainHorizontal, constrainParallel, constrainPerpendicular,
-  constrainTangent, constrainVertical, type ConstraintError, type ConstraintResult,
+  constrainConcentric, constrainCollinear, constrainMidpoint, constrainFix, constrainPointOnLine, constrainSymmetry,
+  autoConstrain, constrainTangent, constrainVertical, sketchDefinition, type ConstraintError, type ConstraintResult,
 } from '../../features/sketch/constraints'
 import {
-  CHAINED_TOOLS, SKETCH_TEXT_COLORS, SKETCH_TOOL_COMMANDS, TOOL_CLICKS, type Pt, type SketchDimension,
-  type SketchEntity, type SketchPlane, type SketchSolidOperation, type SketchTool,
+  CHAINED_TOOLS, SKETCH_TEXT_COLORS, SKETCH_TOOL_COMMANDS, TOOL_CLICKS, type EquationCurveSpec, type Pt, type SketchDimension,
+  type SketchEntity, type SketchPicture, type SketchPlane, type SketchSolidOperation, type SketchTool,
 } from '../../features/sketch/types'
 
 const MM_PER_UNIT: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 }
@@ -46,9 +51,10 @@ const SHAPES: SketchTool[] = [
   'polygon', 'slot', 'ellipse', 'spline', 'polyline', 'point', 'text', 'gear',
 ]
 /** Constraints that solve as soon as one entity is picked. */
-const SINGLE_CONSTRAINTS: SketchTool[] = ['horizontal', 'vertical']
+const SINGLE_CONSTRAINTS: SketchTool[] = ['horizontal', 'vertical', 'fix']
 /** Constraints that need two picks. */
-const PAIR_CONSTRAINTS: SketchTool[] = ['parallel', 'perpendicular', 'equal', 'tangent', 'coincident']
+const PAIR_CONSTRAINTS: SketchTool[] = ['parallel', 'perpendicular', 'equal', 'tangent', 'coincident', 'concentric', 'collinear', 'midpoint', 'pointOnLine']
+const TRIPLE_CONSTRAINTS: SketchTool[] = ['symmetry']
 
 /* The sketch tools live in the top ribbon only; the sketch window keeps
  * duplicate-free controls (plane, snapping, view and finish). */
@@ -72,6 +78,8 @@ interface SketchPadProps {
   onNotify: (message: string) => void
   /** A modelling failure: shown in red until dismissed. */
   onError?: (message: string, detail?: string) => void
+  /** Design parameters available to equation curves. */
+  parameters?: UserParameter[]
 }
 
 /** Extra information the workspace needs to link/update the created solid. */
@@ -139,7 +147,7 @@ function CalcField({ label, value, unit, onCommit, disabled }: {
   )
 }
 
-export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps) {
+export default function SketchPad({ onSolid, onNotify, onError, parameters = [] }: SketchPadProps) {
   const { t } = useTranslation()
   const unit = useAppStore((state) => state.measurementUnit)
   const decimals = useAppStore((state) => state.decimals)
@@ -157,6 +165,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
   const sketchPicture = sketch.picture
   const setSketchPicture = sketch.setPicture
   const propertiesVisible = useAppStore((state) => state.propertiesVisible)
+  const constructionVisible = useAppStore((state) => state.constructionVisible)
   const meshes = useMeshStore((state) => state.meshes)
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -184,7 +193,28 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
   const [quickSize, setQuickSize] = useState<{ id: string; field: EntityField; text: string; sx: number; sy: number } | null>(null)
   /** The dimension list is a panel of its own, so it stays closed until asked for. */
   const [dimsOpen, setDimsOpen] = useState(false)
+  /** Equation curve panel: formulas create a sampled polyline in one click. */
+  const [equationOpen, setEquationOpen] = useState(false)
+  const [equationMode, setEquationMode] = useState<'parametric' | 'function'>('parametric')
+  const [equationX, setEquationX] = useState('40 * cos(t)')
+  const [equationY, setEquationY] = useState('40 * sin(t)')
+  const [equationFrom, setEquationFrom] = useState('0')
+  const [equationTo, setEquationTo] = useState('2 * pi')
+  const [equationSamples, setEquationSamples] = useState('96')
+  const [equationClosed, setEquationClosed] = useState(false)
+  const [equationConstruction, setEquationConstruction] = useState(false)
+  const [equationError, setEquationError] = useState('')
+  const importInputRef = useRef<HTMLInputElement>(null)
   const [pictureBusy, setPictureBusy] = useState(false)
+  const [autoTraceOn, setAutoTraceOn] = useState(false)
+  /** The picture/AutoTrace controls can be collapsed when no picture is loaded. */
+  const [picturePanelOpen, setPicturePanelOpen] = useState(true)
+  /** Mirrors autoTraceOn for async callbacks (image load, width timer). */
+  const autoTraceOnRef = useRef(false)
+  const autoTraceIds = useRef<string[]>([])
+  const retraceTimer = useRef<number | null>(null)
+  /** Bumped whenever a pending trace becomes stale (new picture, off, clear, unmount). */
+  const traceToken = useRef(0)
   const panning = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null)
   const dragging = useRef<{ ids: string[]; last: Pt; moved: boolean } | null>(null)
 
@@ -293,10 +323,20 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
 
   /** First entity picked for a two-entity constraint. */
   const constraintPick = useRef<string | null>(null)
+  /** Picked entities for a three-entity constraint (two shapes and a mirror axis). */
+  const triplePick = useRef<string[]>([])
 
   const constraintMessage = (error?: ConstraintError) => {
     if (!error) return
-    onNotify(t(error === 'need_line_circle' ? 'ui.sk_constraint_need_circle' : 'ui.sk_constraint_need_lines'))
+    onNotify(t(error === 'need_line_circle' ? 'ui.sk_constraint_need_circle' : error === 'need_circles' ? 'ui.sk_constraint_need_circles' : 'ui.sk_constraint_need_lines'))
+  }
+
+  const autoConstrainSketch = () => {
+    const state = useSketchStore.getState()
+    const result = autoConstrain(state.entities)
+    if (!result.applied) { onNotify(t('ui.sk_auto_none')); return }
+    state.replaceEntities(result.entities)
+    onNotify(t('ui.sk_auto_done', { count: result.applied }))
   }
 
   const applyConstraint = (tool: SketchTool, ids: string[]) => {
@@ -310,6 +350,12 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     else if (tool === 'equal') result = constrainEqual(state.entities, first, second)
     else if (tool === 'tangent') result = constrainTangent(state.entities, first, second)
     else if (tool === 'coincident') result = constrainCoincident(state.entities, first, second)
+    else if (tool === 'concentric') result = constrainConcentric(state.entities, first, second)
+    else if (tool === 'collinear') result = constrainCollinear(state.entities, first, second)
+    else if (tool === 'midpoint') result = constrainMidpoint(state.entities, first, second)
+    else if (tool === 'fix') result = constrainFix(state.entities, first)
+    else if (tool === 'pointOnLine') result = constrainPointOnLine(state.entities, first, second)
+    else if (tool === 'symmetry') result = constrainSymmetry(state.entities, first, second, ids[2])
     if (!result) return
     if (result.error || !result.entities) { constraintMessage(result.error); return }
     state.replaceEntities(result.entities)
@@ -383,7 +429,23 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       }
       if (first === hit.entity.id) { onNotify(t('ui.sk_need_second_entity')); return }
       constraintPick.current = null
+    triplePick.current = []
       applyConstraint(tool, [first, hit.entity.id])
+      return
+    }
+
+    if (TRIPLE_CONSTRAINTS.includes(tool)) {
+      const hit = pickEntity(point, state.entities, tolerance)
+      if (!hit) { onNotify(t('ui.sk_pick_entity')); return }
+      const picks = triplePick.current
+      if (picks.includes(hit.entity.id)) { onNotify(t('ui.sk_need_second_entity')); return }
+      picks.push(hit.entity.id)
+      state.select([...picks])
+      if (picks.length === 3) {
+        const [firstShape, secondShape, axis] = picks
+        triplePick.current = []
+        applyConstraint(tool, [firstShape, secondShape, axis])
+      }
       return
     }
 
@@ -899,6 +961,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
   // Tool changes start a fresh constraint / dimension pick.
   useEffect(() => {
     constraintPick.current = null
+    triplePick.current = []
     sharpPick.current = null
     setClicks([])
     setFilletPicks({})
@@ -918,6 +981,10 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     }
     if (PAIR_CONSTRAINTS.includes(state.tool) && state.selection.length >= 2) {
       applyConstraint(state.tool, state.selection.slice(0, 2))
+      return
+    }
+    if (TRIPLE_CONSTRAINTS.includes(state.tool) && state.selection.length >= 3) {
+      applyConstraint(state.tool, state.selection.slice(0, 3))
     }
     // applyConstraint reads the live store, so only the tool needs to trigger it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -971,6 +1038,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
           setClicks([])
           setFilletPicks({})
           constraintPick.current = null
+    triplePick.current = []
           state.setTool('select')
         }
         return
@@ -1135,6 +1203,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     setClicks([])
     setFilletPicks({})
     constraintPick.current = null
+    triplePick.current = []
     state.setTool('select')
   }
 
@@ -1407,6 +1476,64 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     return <Layers size={14} />
   }
 
+  useEffect(() => () => {
+    if (retraceTimer.current !== null) window.clearTimeout(retraceTimer.current)
+    traceToken.current += 1
+  }, [])
+
+  const setAutoTrace = (on: boolean) => {
+    autoTraceOnRef.current = on
+    setAutoTraceOn(on)
+  }
+
+  const cancelRetrace = () => {
+    if (retraceTimer.current !== null) {
+      window.clearTimeout(retraceTimer.current)
+      retraceTimer.current = null
+    }
+  }
+
+  /** Cancel pending timers and ignore results of traces already in flight. */
+  const invalidateTrace = () => {
+    cancelRetrace()
+    traceToken.current += 1
+    setPictureBusy(false)
+  }
+
+  const removeTracedLines = () => {
+    if (autoTraceIds.current.length) {
+      useSketchStore.getState().removeEntities(autoTraceIds.current)
+      autoTraceIds.current = []
+    }
+  }
+
+  const tracePicture = async (picture: SketchPicture, notifyEmpty = true) => {
+    const token = ++traceToken.current
+    setPictureBusy(true)
+    try {
+      const pixels = await readImagePixels(picture.dataUrl, 64)
+      if (token !== traceToken.current) return false
+      const existing = useSketchStore.getState().entities
+      const traced = traceImageToLines(pixels, {
+        widthMm: picture.mmWidth, threshold: 128, minLength: 0.4, maxLines: 300, existing,
+      })
+      if (!traced.length) {
+        if (notifyEmpty) onNotify(t('ui.pic_no_new'))
+        return false
+      }
+      useSketchStore.getState().addEntities(traced)
+      autoTraceIds.current = traced.map((entry) => entry.id)
+      setAutoTrace(true)
+      onNotify(t('ui.pic_traced', { count: traced.length }))
+      return true
+    } catch {
+      if (token === traceToken.current) onNotify(t('ui.pic_no_contour'))
+      return false
+    } finally {
+      if (token === traceToken.current) setPictureBusy(false)
+    }
+  }
+
   const onPictureFile = (file: File | undefined) => {
     if (!file) return
     const reader = new FileReader()
@@ -1415,8 +1542,13 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
       if (!dataUrl) { onNotify(t('ui.pic_none')); return }
       const image = new Image()
       image.onload = () => {
-        setSketchPicture({ dataUrl, width: image.naturalWidth || 64, height: image.naturalHeight || 64, mmWidth: 80 })
+        const next: SketchPicture = { dataUrl, width: image.naturalWidth || 64, height: image.naturalHeight || 64, mmWidth: 80, visible: true, opacity: 0.45 }
+        invalidateTrace()
+        removeTracedLines()
+        setSketchPicture(next)
+        setPicturePanelOpen(true)
         onNotify(t('ui.pic_loaded'))
+        if (autoTraceOnRef.current) void tracePicture(next)
       }
       image.onerror = () => onNotify(t('ui.pic_none'))
       image.src = dataUrl
@@ -1427,21 +1559,57 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
 
   const runAutoTrace = async () => {
     if (!sketchPicture) { onNotify(t('ui.pic_none')); return }
-    setPictureBusy(true)
-    try {
-      const pixels = await readImagePixels(sketchPicture.dataUrl, 64)
-      const existing = useSketchStore.getState().entities
-      const traced = traceImageToLines(pixels, {
-        widthMm: sketchPicture.mmWidth, threshold: 128, minLength: 0.4, maxLines: 300, existing,
-      })
-      if (!traced.length) { onNotify(t('ui.pic_no_new')); return }
-      useSketchStore.getState().addEntities(traced)
-      onNotify(t('ui.pic_traced', { count: traced.length }))
-    } catch {
-      onNotify(t('ui.pic_no_contour'))
-    } finally {
-      setPictureBusy(false)
+    if (autoTraceOnRef.current) {
+      invalidateTrace()
+      removeTracedLines()
+      setAutoTrace(false)
+      onNotify(t('ui.pic_autotrace_off'))
+      return
     }
+    await tracePicture(sketchPicture)
+  }
+
+  const changePictureWidth = (value: number) => {
+    if (!sketchPicture) return
+    const next: SketchPicture = { ...sketchPicture, mmWidth: Math.max(1, value || 1) }
+    setSketchPicture(next)
+    if (!autoTraceOnRef.current) return
+    cancelRetrace()
+    retraceTimer.current = window.setTimeout(() => {
+      retraceTimer.current = null
+      removeTracedLines()
+      void tracePicture(next, false)
+    }, 250)
+  }
+
+  const clearPicture = () => {
+    invalidateTrace()
+    removeTracedLines()
+    setAutoTrace(false)
+    setSketchPicture(null)
+  }
+
+  /** Show or hide the sketch picture and AutoTrace overlay from the sketch screen. */
+  const pictureVisible = sketchPicture ? sketchPicture.visible !== false : true
+  const pictureOpacity = sketchPicture?.opacity ?? 0.45
+  const setPictureVisible = (visible: boolean) => {
+    if (!sketchPicture) return
+    if (!visible && autoTraceOnRef.current) {
+      invalidateTrace()
+      removeTracedLines()
+      setAutoTrace(false)
+    }
+    setSketchPicture({ ...sketchPicture, visible })
+    if (visible) setPicturePanelOpen(true)
+    onNotify(t(visible ? 'ui.pic_shown' : 'ui.pic_hidden'))
+  }
+  const togglePictureVisibility = () => {
+    if (!sketchPicture) { setPicturePanelOpen((open) => !open); return }
+    setPictureVisible(!pictureVisible)
+  }
+  const setPictureOpacity = (value: number) => {
+    if (!sketchPicture) return
+    setSketchPicture({ ...sketchPicture, opacity: Math.min(1, Math.max(0.05, value)) })
   }
 
   const toggleDimensionLock = (dimension: SketchDimension) => {
@@ -1460,6 +1628,91 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
     state.setDimensions(state.dimensions.map((entry) => entry.id === dimension.id ? locked : entry))
     onNotify(t('ui.dim_locked_on', { axis: t(horizontal ? 'ui.dim_axis_h' : 'ui.dim_axis_v') }))
   }
+
+  const insertEquationCurve = () => {
+    setEquationError('')
+    try {
+      const scope = evaluateParameters(parameters).values
+      const from = evaluateEquationNumber(equationFrom, scope)
+      const to = evaluateEquationNumber(equationTo, scope)
+      const samples = Math.round(evaluateEquationNumber(equationSamples, scope))
+      const spec: EquationCurveSpec = {
+        mode: equationMode,
+        xExpr: equationX,
+        yExpr: equationY,
+        from,
+        to,
+        samples,
+        ...(equationClosed ? { closed: true } : {}),
+      }
+      const points = sampleEquation(spec, scope)
+      const state = useSketchStore.getState()
+      const id = newId('eq')
+      state.addEntities([{
+        id,
+        kind: 'polyline',
+        points,
+        closed: equationClosed || (points.length > 2 && Math.hypot(points[0].x - points[points.length - 1].x, points[0].y - points[points.length - 1].y) < 0.01),
+        ...(equationConstruction || state.construction ? { construction: true } : {}),
+        equation: spec,
+      }])
+      state.select([id])
+      state.setTool('select')
+      onNotify(t('ui.pro_equation_inserted', { count: points.length }))
+    } catch (error) {
+      setEquationError(error instanceof EquationCurveError ? error.code : 'bad-expression')
+    }
+  }
+
+  const exportSketch = async (kind: 'dxf' | 'svg') => {
+    const state = useSketchStore.getState()
+    if (!state.entities.length) { onNotify(t('ui.pro_sketch_export_empty')); return }
+    const name = state.saved.find((entry) => entry.id === state.activeId)?.name
+      || t('ui.sketch_default_name', { n: state.saved.length + 1 })
+    const source = { name, plane: state.plane, offset: state.offset, entities: state.entities }
+    const data = kind === 'dxf' ? sketchToDxf(source) : sketchToSvg(source)
+    if (!data) { onNotify(t('ui.pro_sketch_export_empty')); return }
+    try {
+      const result = await window.symcad.exportFile({
+        data,
+        encoding: 'utf8',
+        suggestedName: `${name}.${kind}`,
+        title: t(kind === 'dxf' ? 'ui.pro_sketch_export_dxf' : 'ui.pro_sketch_export_svg'),
+      })
+      if (result && !result.canceled) onNotify(t('ui.pro_sketch_export_done'))
+    } catch {
+      onNotify(t('ui.pro_sketch_export_failed'))
+    }
+  }
+
+  const onImportSketchFile = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const text = await file.text()
+      const result = importSketchFile(file.name, text, { chord: 100, pivot: 0.25, angle: 0 })
+      if (!result.entities.length) {
+        onNotify(t(result.skipped ? 'ui.pro_sketch_import_none' : 'ui.pro_sketch_import_empty'))
+        return
+      }
+      const state = useSketchStore.getState()
+      state.addEntities(result.entities)
+      state.select(result.entities.map((entity) => entity.id))
+      state.setTool('select')
+      onNotify(result.skipped
+        ? t('ui.pro_sketch_import_done_skipped', { count: result.entities.length, skipped: result.skipped })
+        : t('ui.pro_sketch_import_done', { count: result.entities.length }))
+      window.setTimeout(fitView, 0)
+    } catch {
+      onNotify(t('ui.pro_sketch_import_failed'))
+    }
+  }
+
+  const equationErrorKey = (code: string) => (
+    code === 'bad-range' ? 'ui.pro_equation_err_range'
+      : code === 'bad-samples' ? 'ui.pro_equation_err_samples'
+        : code === 'empty' ? 'ui.pro_equation_err_empty'
+          : 'ui.pro_equation_err_expression'
+  )
 
   return (
     <section className="sketch-pad" aria-label={t('ui.sk_title')}>
@@ -1491,6 +1744,29 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
             <small>mm</small>
           </label>
           <button type="button" data-sketch-dims-toggle className={`sketch-icon${dimsOpen && sketch.dimensions.length > 0 ? ' on' : ''}`} title={t('ui.sk_dims_title')} onClick={() => setDimsOpen((open) => !open)}><Ruler size={15} /></button>
+          <button
+            type="button"
+            data-sketch-picture-toggle
+            className={`sketch-action sketch-picture-visibility${sketchPicture && pictureVisible ? ' on' : ''}`}
+            title={t(sketchPicture && pictureVisible ? 'ui.pic_hide' : 'ui.pic_show')}
+            aria-pressed={Boolean(sketchPicture && pictureVisible)}
+            onClick={togglePictureVisibility}
+          >
+            {sketchPicture && pictureVisible ? <Eye size={14} /> : <EyeOff size={14} />}
+            {t('ui.pic_toggle_label')}
+          </button>
+          <button type="button" data-sketch-equation-toggle className={`sketch-icon${equationOpen ? ' on' : ''}`} title={t('ui.pro_equation_title')} aria-pressed={equationOpen} onClick={() => setEquationOpen((open) => !open)}><Sigma size={15} /></button>
+          <button type="button" data-sketch-export-dxf className="sketch-icon" title={t('ui.pro_sketch_export_dxf')} aria-label={t('ui.pro_sketch_export_dxf')} onClick={() => void exportSketch('dxf')}><Download size={15} /></button>
+          <button type="button" data-sketch-export-svg className="sketch-icon" title={t('ui.pro_sketch_export_svg')} aria-label={t('ui.pro_sketch_export_svg')} onClick={() => void exportSketch('svg')}><Download size={15} /></button>
+          <input
+            ref={importInputRef}
+            data-sketch-import-input
+            type="file"
+            accept=".dat,.dxf,.svg,.txt"
+            style={{ display: 'none' }}
+            onChange={(event) => { void onImportSketchFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}
+          />
+          <button type="button" data-sketch-import className="sketch-icon" title={t('ui.pro_sketch_import')} aria-label={t('ui.pro_sketch_import')} onClick={() => importInputRef.current?.click()}><Upload size={15} /></button>
           <button type="button" className="sketch-icon" title={t('ui.sk_zoom_fit')} onClick={fitView}><Maximize2 size={15} /></button>
           <button type="button" className="sketch-icon" title={t('ui.sk_zoom_in', { defaultValue: 'Zoom in' })} onClick={() => zoomStep(1)}><Plus size={15} /></button>
           <button type="button" className="sketch-icon" title={t('ui.sk_zoom_out', { defaultValue: 'Zoom out' })} onClick={() => zoomStep(-1)}><Minus size={15} /></button>
@@ -1549,7 +1825,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                 </g>
               )
             })()}
-            {sketchPicture && (() => {
+            {sketchPicture && pictureVisible && (() => {
               const pictureHeight = sketchPicture.mmWidth * sketchPicture.height / Math.max(1, sketchPicture.width)
               const [px1, py1] = toScreen({ x: -sketchPicture.mmWidth / 2, y: pictureHeight / 2 })
               const [px2, py2] = toScreen({ x: sketchPicture.mmWidth / 2, y: -pictureHeight / 2 })
@@ -1561,13 +1837,13 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
                   y={Math.min(py1, py2)}
                   width={Math.abs(px2 - px1)}
                   height={Math.abs(py2 - py1)}
-                  opacity={0.45}
+                  opacity={pictureOpacity}
                   preserveAspectRatio="none"
                   pointerEvents="none"
                 />
               )
             })()}
-            {sketch.entities.map((entity) => renderEntity(entity))}
+            {sketch.entities.filter((entity) => constructionVisible || !entity.construction).map((entity) => renderEntity(entity))}
             {sketch.dimensions.map(renderDimension)}
             {previewEntities.map((entity) => renderEntity(entity as SketchEntity, true))}
             {guide()}
@@ -1585,42 +1861,115 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
               : measureMode === 'angle' ? t('ui.measure_angle_hint')
                 : measureMode === 'radius' ? t('ui.measure_radius_hint') : t('app.measureHint')
             : t('ui.sk_hint')}</div>
-          <div
-            className="sketch-picture-panel"
-            data-sketch-picture
-            style={{ position: 'absolute', left: 10, bottom: 34, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', background: 'var(--panel-raised, #1c2229)', color: 'var(--text, #e6edf3)', border: '1px solid var(--border, #2b3440)', borderRadius: 6, padding: '5px 8px', fontSize: 11, zIndex: 4, maxWidth: 'calc(100% - 24px)' }}
-          >
-            <strong><ImageIcon size={12} /> {t('ui.pic_title')}</strong>
-            <label style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <input
-                data-sketch-picture-input
-                type="file"
-                accept="image/*"
-                style={{ display: 'none' }}
-                onChange={(event) => { onPictureFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}
-              />
-              <span>{t('ui.pic_choose')}</span>
-            </label>
-            {sketchPicture && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                {t('ui.pic_width')}
+          {picturePanelOpen && (!sketchPicture || pictureVisible) && (
+            <div className="sketch-picture-panel" data-sketch-picture>
+              <strong><ImageIcon size={12} /> {t('ui.pic_title')}</strong>
+              <label>
                 <input
-                  data-sketch-picture-width
-                  type="number"
-                  min={1}
-                  style={{ width: 56 }}
-                  value={sketchPicture.mmWidth}
-                  onChange={(event) => setSketchPicture({ ...sketchPicture, mmWidth: Math.max(1, Number(event.currentTarget.value) || 1) })}
+                  data-sketch-picture-input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(event) => { onPictureFile(event.currentTarget.files?.[0]); event.currentTarget.value = '' }}
                 />
+                <span className="sketch-picture-choose">{t('ui.pic_choose')}</span>
               </label>
-            )}
-            <button type="button" data-sketch-autotrace disabled={!sketchPicture || pictureBusy} onClick={() => void runAutoTrace()}>
-              {t('ui.pic_autotrace')}
-            </button>
-            {sketchPicture && (
-              <button type="button" data-sketch-picture-clear onClick={() => setSketchPicture(null)}>{t('ui.pic_clear')}</button>
-            )}
-          </div>
+              {sketchPicture && (
+                <>
+                  <label>
+                    {t('ui.pic_width')}
+                    <input
+                      data-sketch-picture-width
+                      type="number"
+                      min={1}
+                      value={sketchPicture.mmWidth}
+                      onChange={(event) => changePictureWidth(Number(event.currentTarget.value))}
+                    />
+                  </label>
+                  <label className="sketch-picture-opacity">
+                    {t('ui.pic_opacity')}
+                    <input
+                      data-sketch-picture-opacity
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      value={pictureOpacity}
+                      onChange={(event) => setPictureOpacity(Number(event.currentTarget.value))}
+                    />
+                    <small>{Math.round(pictureOpacity * 100)}%</small>
+                  </label>
+                </>
+              )}
+              <button
+                type="button"
+                data-sketch-autotrace
+                aria-pressed={autoTraceOn}
+                className={`sketch-picture-toggle${autoTraceOn ? ' on' : ''}`}
+                disabled={!sketchPicture || pictureBusy}
+                onClick={() => void runAutoTrace()}
+              >
+                {autoTraceOn ? t('ui.pic_autotrace_on') : t('ui.pic_autotrace_off')}
+              </button>
+              {sketchPicture && (
+                <button type="button" data-sketch-picture-hide onClick={() => setPictureVisible(false)} title={t('ui.pic_hide')}>
+                  <EyeOff size={12} />{t('ui.pic_hide')}
+                </button>
+              )}
+              {sketchPicture && (
+                <button type="button" data-sketch-picture-clear onClick={clearPicture}>{t('ui.pic_clear')}</button>
+              )}
+            </div>
+          )}
+          {equationOpen && (
+            <div className="sketch-equation-panel" data-sketch-equation onPointerDown={(event) => event.stopPropagation()}>
+              <header>
+                <strong><Sigma size={13} /> {t('ui.pro_equation_title')}</strong>
+                <button type="button" title={t('ui.sk_close')} onClick={() => setEquationOpen(false)}><X size={13} /></button>
+              </header>
+              <div className="sketch-equation-mode">
+                <button type="button" className={equationMode === 'parametric' ? 'on' : ''} onClick={() => setEquationMode('parametric')}>{t('ui.pro_equation_parametric')}</button>
+                <button type="button" className={equationMode === 'function' ? 'on' : ''} onClick={() => setEquationMode('function')}>{t('ui.pro_equation_function')}</button>
+              </div>
+              {equationMode === 'parametric' && (
+                <label>
+                  <span>{t('ui.pro_equation_x')}</span>
+                  <input data-equation-x value={equationX} spellCheck={false} onChange={(event) => { setEquationX(event.currentTarget.value); setEquationError('') }} />
+                </label>
+              )}
+              <label>
+                <span>{equationMode === 'parametric' ? t('ui.pro_equation_y') : t('ui.pro_equation_fx')}</span>
+                <input data-equation-y value={equationY} spellCheck={false} onChange={(event) => { setEquationY(event.currentTarget.value); setEquationError('') }} />
+              </label>
+              <div className="sketch-equation-row">
+                <label>
+                  <span>{equationMode === 'parametric' ? t('ui.pro_equation_from_t') : t('ui.pro_equation_from_x')}</span>
+                  <input data-equation-from value={equationFrom} spellCheck={false} onChange={(event) => { setEquationFrom(event.currentTarget.value); setEquationError('') }} />
+                </label>
+                <label>
+                  <span>{equationMode === 'parametric' ? t('ui.pro_equation_to_t') : t('ui.pro_equation_to_x')}</span>
+                  <input data-equation-to value={equationTo} spellCheck={false} onChange={(event) => { setEquationTo(event.currentTarget.value); setEquationError('') }} />
+                </label>
+                <label>
+                  <span>{t('ui.pro_equation_samples')}</span>
+                  <input data-equation-samples type="number" min={2} max={2000} value={equationSamples} onChange={(event) => { setEquationSamples(event.currentTarget.value); setEquationError('') }} />
+                </label>
+              </div>
+              <label className="sketch-equation-check">
+                <input type="checkbox" checked={equationClosed} onChange={(event) => setEquationClosed(event.currentTarget.checked)} />
+                {t('ui.pro_equation_closed')}
+              </label>
+              <label className="sketch-equation-check">
+                <input type="checkbox" checked={equationConstruction} onChange={(event) => setEquationConstruction(event.currentTarget.checked)} />
+                {t('ui.pro_equation_construction')}
+              </label>
+              <small className="sketch-equation-hint">{t('ui.pro_equation_hint')}</small>
+              {equationError && <small className="invalid" data-equation-error>{t(equationErrorKey(equationError))}</small>}
+              <button type="button" className="sketch-equation-insert" data-equation-insert onClick={insertEquationCurve}>
+                <Check size={14} />{t('ui.pro_equation_insert')}
+              </button>
+            </div>
+          )}
           {sketch.tool === 'text' && (
             <div className="sketch-text-panel">
               <label>
@@ -1859,7 +2208,7 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
               </div>
             )
           })()}
-          {constraintPick.current && <div className="sketch-pick-hint">{t('ui.sk_pick_second')}</div>}
+          {(constraintPick.current || triplePick.current.length > 0) && <div className="sketch-pick-hint">{t('ui.sk_pick_second')}</div>}
           {dimsOpen && sketch.dimensions.length > 0 && !sketch.solidOp && !quickSize && !dimensionEdit && (
             <div className="sketch-dims-panel">
               <header>
@@ -1956,6 +2305,14 @@ export default function SketchPad({ onSolid, onNotify, onError }: SketchPadProps
 
       <footer className="sketch-foot">
         <span className="sketch-tool-name">{toolLabel(sketch.tool)}</span>
+        {(() => {
+          const definition = sketchDefinition(sketch.entities, sketch.dimensions)
+          const label = definition.status === 'fully' ? t('ui.sk_defined_fully')
+            : definition.status === 'under' ? t('ui.sk_defined_under', { count: definition.remaining })
+              : definition.status === 'over' ? t('ui.sk_defined_over') : t('ui.sk_defined_empty')
+          return <span className="sketch-foot-item" data-sketch-definition={definition.status}>{label}</span>
+        })()}
+        <button type="button" className="sketch-foot-item" data-sketch-auto-constraints onClick={autoConstrainSketch}>{t('ui.sk_auto_constraints')}</button>
         <span className="sketch-foot-item">{t('ui.sk_cursor')}: {cursorLabel}</span>
         <span className="sketch-foot-item">{t('ui.sk_entities')}: {sketch.entities.length}</span>
         <span className="sketch-foot-item">{t('ui.sk_dimensions')}: {sketch.dimensions.length}</span>

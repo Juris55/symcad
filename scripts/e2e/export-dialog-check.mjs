@@ -60,9 +60,19 @@ const main = async () => {
     await client.evaluate(`[...document.querySelectorAll('[role="dialog"] nav button')][1]?.click()`)
     await sleep(400)
     await clickText(client, '[role="dialog"] button', 'Aprēķināt trajektorijas')
-    await sleep(2200)
+    await waitFor(() => client.evaluate(`(() => [...document.querySelectorAll('[role="dialog"] button')].some((b) => /Eksportēt G-kodu/i.test(b.innerText || '')))()`), 'G-code plan ready', 15000)
+    const exportButton = `[...document.querySelectorAll('[role="dialog"] button')].find((b) => /Eksportēt G-kodu/i.test(b.innerText || ''))`
+    const locked = await client.evaluate(`(() => { const b=${exportButton}; return Boolean(b && b.innerText.includes('🔒')) })()`)
     const clicked = await clickText(client, '[role="dialog"] button', 'Eksportēt G-kodu')
     record('Eksporta poga nospiesta', clicked, '')
+    if (locked) {
+      await waitFor(() => client.evaluate("Boolean(document.querySelector('[data-sim-checked]'))"), 'simulation gate', 5000)
+      await client.evaluate("document.querySelector('[data-sim-checked]')?.click()")
+      await sleep(400)
+      await client.evaluate("[...document.querySelectorAll('[role=\"dialog\"] nav button')][1]?.click()")
+      await sleep(400)
+      await clickText(client, '[role="dialog"] button', 'Eksportēt G-kodu')
+    }
 
     // PowerShell decodes the window title in the OEM code page, so match the
     // ASCII part of "G-kods: izvēlies mapi" rather than the diacritics.

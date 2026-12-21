@@ -3,6 +3,7 @@ import {
 } from 'three'
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg'
 import { internalThreadRidge, mergeTriangles } from './thread'
+import { repairForExport } from '../mesh/repair'
 
 /**
  * Parametric versions of the three detail drawings. Every dimension the
@@ -470,6 +471,64 @@ function vBeltPulley(p: DrawingParams): BufferGeometry {
 }
 
 /**
+ * Round or chamfer every corner of a closed lathe cross-section profile.
+ * The profile is a polygon in (radius, height); moving each vertex back along
+ * both edges and bridging with an arc gives the same fillet on outer and
+ * inner corners.
+ */
+function treatedLatheProfile(input: Vector2[], size: number, round: boolean): Vector2[] {
+  const pts = input.filter((point, index) => index === 0 || point.distanceTo(input[index - 1]) > 1e-6)
+  if (pts.length > 2 && pts[0].distanceTo(pts[pts.length - 1]) < 1e-6) pts.pop()
+  const count = pts.length
+  if (count < 3) return input.map((point) => point.clone())
+  const out: Vector2[] = []
+  for (let index = 0; index < count; index += 1) {
+    const prev = pts[(index + count - 1) % count]
+    const point = pts[index]
+    const next = pts[(index + 1) % count]
+    const r1 = new Vector2().subVectors(prev, point)
+    const r2 = new Vector2().subVectors(next, point)
+    const len1 = r1.length()
+    const len2 = r2.length()
+    if (len1 < 1e-6 || len2 < 1e-6) { out.push(point.clone()); continue }
+    r1.multiplyScalar(1 / len1)
+    r2.multiplyScalar(1 / len2)
+    const dot = Math.max(-1, Math.min(1, r1.dot(r2)))
+    const theta = Math.PI - Math.acos(dot)
+    if (theta < 0.08 || Math.cos(theta / 2) < 0.08) { out.push(point.clone()); continue }
+    const minLen = Math.min(len1, len2)
+    if (!round) {
+      const t = Math.min(size, minLen * 0.45)
+      out.push(point.clone().addScaledVector(r1, t))
+      out.push(point.clone().addScaledVector(r2, t))
+      continue
+    }
+    const tanHalf = Math.tan(theta / 2)
+    const radius = Math.min(size, (minLen * 0.45) / Math.max(tanHalf, 1e-3))
+    if (radius < 1e-4) { out.push(point.clone()); continue }
+    const t = radius * tanHalf
+    const centre = point.clone().addScaledVector(r1.clone().add(r2).normalize(), radius / Math.cos(theta / 2))
+    const q1 = point.clone().addScaledVector(r1, t)
+    const q2 = point.clone().addScaledVector(r2, t)
+    const u1 = q1.clone().sub(centre)
+    const u2 = q2.clone().sub(centre)
+    const delta = Math.atan2(u1.x * u2.y - u1.y * u2.x, u1.x * u2.x + u1.y * u2.y)
+    const steps = Math.max(4, Math.min(6, Math.ceil(Math.sqrt(Math.max(0.1, size)) * 5)))
+    for (let step = 0; step <= steps; step += 1) {
+      const angle = (delta * step) / steps
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      out.push(new Vector2(
+        centre.x + u1.x * cos - u1.y * sin,
+        centre.y + u1.x * sin + u1.y * cos,
+      ))
+    }
+  }
+  if (out.length) out.push(out[0].clone())
+  return out
+}
+
+/**
  * Trapezoid-groove wheel of drawing 1 (СПА.13032019.000.002): Ø104.8 outside,
  * grooves on a 19 mm pitch with 34° flanks, Ø74 root, 65 wide body, Ø45 × 20
  * hub, Ø28 H8 bore with an Ø18 counterbore, and 8 × Ø12 holes on a Ø60 PCD.
@@ -495,10 +554,11 @@ function wormPulley(p: DrawingParams): BufferGeometry {
   const lean = Math.tan((Math.max(5, Math.min(120, p.grooveAngle)) / 2) * (Math.PI / 180))
   const halfRoot = Math.max(0.25, halfTop - depth * lean)
 
-  const points: Vector2[] = [new Vector2(boreR + chamfer, 0), new Vector2(flangeR, 0), new Vector2(flangeR, flangeThickness)]
+  let points: Vector2[] = [new Vector2(boreR + chamfer, 0), new Vector2(flangeR, 0), new Vector2(flangeR, flangeThickness)]
   points.push(new Vector2(outerR, flangeThickness))
 
   // Grooves fill the body; when they would overlap, the pitch is widened to fit.
+  const edgeRequested = Math.max(0, Number(p.edge) || 0) > 0.01
   const pitch = Math.max(p.groovePitch, 2 * halfTop + 0.5)
   const span = (count - 1) * pitch
   const start = flangeThickness + Math.max(halfTop, (width - flangeThickness - span) / 2)
@@ -516,7 +576,9 @@ function wormPulley(p: DrawingParams): BufferGeometry {
   points.push(new Vector2(boreR, chamfer))
   points.push(new Vector2(boreR + chamfer, 0))
 
-  const body = new LatheGeometry(points, 160)
+  const edgeSize = Math.max(0, Number(p.edge) || 0)
+  if (edgeSize > 0.01) points = treatedLatheProfile(points, edgeSize, Number(p.edgeRound ?? 1) !== 0)
+  const body = new LatheGeometry(points, edgeRequested ? 80 : 160)
   body.computeVertexNormals()
 
   const cutters: BufferGeometry[] = []
@@ -545,21 +607,32 @@ function wormPulley(p: DrawingParams): BufferGeometry {
   }
   // Ø6 radial hole in the hub, as on the drawing's section.
   if (p.crossHole > 0.2) {
-    const drill = new CylinderGeometry(p.crossHole / 2, p.crossHole / 2, outerR * 4, 24)
+    const drill = new CylinderGeometry(p.crossHole / 2, p.crossHole / 2, edgeRequested ? hubR * 2 + 4 : outerR * 4, 24)
     drill.rotateX(Math.PI / 2)
     drill.translate(0, width + hubLength * 0.5, 0)
     cutters.push(drill)
+  }
+  if (edgeRequested) {
+    // A merged cutter soup leaves open T-junctions where the bore, the keyway
+    // and the hub end meet; one cutter per boolean keeps the shell closed.
+    let result: BufferGeometry = body
+    for (const cutter of cutters) result = subtract(result, [cutter])
+    // Weld the last fraction of a millimetre so the closed result also passes
+    // the default export repair without leaving sliver triangles behind.
+    const sealed = repairForExport(result, Math.max(0.001, Math.min(0.01, edgeSize * 0.004)))
+    result.dispose()
+    return sealed
   }
   return subtract(body, cutters)
 }
 
 export function buildDrawingPart(kind: DrawingPartKind, params: DrawingParams = {}): BufferGeometry {
   const p = { ...DRAWING_DEFAULTS[kind], ...params }
-  switch (kind) {
-    case 'flywheelHousing': return flywheelHousing(p)
-    case 'supportBracket': return supportBracket(p)
-    case 'electronicsEnclosure': return electronicsEnclosure(p)
-    case 'vBeltPulley': return vBeltPulley(p)
-    case 'wormPulley': return wormPulley(p)
-  }
+  const geometry = kind === 'flywheelHousing' ? flywheelHousing(p)
+    : kind === 'supportBracket' ? supportBracket(p)
+      : kind === 'electronicsEnclosure' ? electronicsEnclosure(p)
+        : kind === 'vBeltPulley' ? vBeltPulley(p)
+          : wormPulley(p)
+  geometry.userData.drawingPart = { kind, params: p }
+  return geometry
 }

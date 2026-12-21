@@ -42,8 +42,8 @@ const step2: SelfTestDetailGroup = {
     'tüübiparameetrit töötavad: {n}',
     'түр параметрі жұмыс істейді: {n}',
   ),
-  'noapaļojums un sķautne atšķiras': entry(
-    'noapaļojums un sķautne atšķiras',
+  'noapaļojums un šķautne atšķiras': entry(
+    'noapaļojums un šķautne atšķiras',
     'fillet and chamfer differ',
     'скругление и фаска различаются',
     'Verrundung und Fase unterscheiden sich',
@@ -182,8 +182,8 @@ const step2: SelfTestDetailGroup = {
     'ruumala {n} → {n} mm³ (sisenurk täitus)',
     'көлем {n} → {n} мм³ (ішкі бұрыш толды)',
   ),
-  'R{n}: noapaļojums +{n} mm³ (gaidīts {n}), sķautne +{n} mm³ (gaidīts {n})': entry(
-    'R{n}: noapaļojums +{n} mm³ (gaidīts {n}), sķautne +{n} mm³ (gaidīts {n})',
+  'R{n}: noapaļojums +{n} mm³ (gaidīts {n}), šķautne +{n} mm³ (gaidīts {n})': entry(
+    'R{n}: noapaļojums +{n} mm³ (gaidīts {n}), šķautne +{n} mm³ (gaidīts {n})',
     'R{n}: fillet +{n} mm³ (expected {n}), chamfer +{n} mm³ (expected {n})',
     'R{n}: скругление +{n} мм³ (ожидалось {n}), фаска +{n} мм³ (ожидалось {n})',
     'R{n}: Verrundung +{n} mm³ (erwartet {n}), Fase +{n} mm³ (erwartet {n})',
@@ -202,8 +202,8 @@ const step2: SelfTestDetailGroup = {
     'soon {n} mm³ < välimine {n} mm³',
     'ойық {n} мм³ < сыртқы {n} мм³',
   ),
-  'sķautne → {n} virsotnes': entry(
-    'sķautne → {n} virsotnes',
+  'šķautne → {n} virsotnes': entry(
+    'šķautne → {n} virsotnes',
     'chamfer → {n} vertices',
     'фаска → {n} вершин',
     'Fase → {n} Scheitel',

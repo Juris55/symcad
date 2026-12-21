@@ -13,6 +13,12 @@ export const themes: Record<Exclude<Theme, 'custom'>, Record<string, string>> = 
     '--accent-strong': '#087d68', '--viewport-bg': '#e7ebef', '--viewport-grid': '#ccd2da', '--danger': '#bb4343',
     '--icon-stroke': '#39424e',
   },
+  'high-contrast': {
+    '--app-bg': '#000000', '--panel-bg': '#0a0a0a', '--panel-raised': '#141414', '--panel-hover': '#2a2a2a',
+    '--border': '#ffffff', '--text': '#ffffff', '--text-muted': '#e6e6e6', '--accent': '#ffff00', '--icon-file': '#66ccff', '--icon-sketch': '#66ff99', '--icon-solid': '#66ccff', '--icon-inspect': '#ffcc00', '--icon-view': '#cc99ff', '--icon-settings': '#dddddd', '--icon-assembly': '#ff8080', '--icon-ai': '#d0a0ff',
+    '--accent-strong': '#ffff66', '--viewport-bg': '#000000', '--viewport-grid': '#777777', '--danger': '#ff6666',
+    '--icon-stroke': '#ffffff',
+  },
 }
 
 /** How much light a `#rrggbb` colour carries: 0 is black, 1 is white. */
@@ -29,7 +35,7 @@ function lightness(color: string) {
 
 /** The palette a window shows: the base theme with the shop's own colours laid over it. */
 export function resolvePalette(theme: Theme, customTheme?: CustomTheme): Record<string, string> {
-  const baseTheme = theme === 'light' ? 'light' : 'dark'
+  const baseTheme = theme === 'light' ? 'light' : theme === 'high-contrast' ? 'high-contrast' : 'dark'
   if (theme !== 'custom' || !customTheme) return themes[baseTheme]
   return {
     ...themes[baseTheme],
@@ -89,6 +95,9 @@ export function applyTheme(theme: Theme, customTheme?: CustomTheme) {
   const root = document.documentElement
   const palette = resolvePalette(theme, customTheme)
   root.dataset.theme = theme === 'light' ? 'light' : 'dark'
+  // Native controls (scrollbars, dropdown arrows, date pickers) follow the
+  // palette, not the theme name, so a pale custom theme also stays pale.
+  root.style.colorScheme = paletteIsLight(palette) ? 'light' : 'dark'
   for (const [key, value] of Object.entries(palette)) root.style.setProperty(key, value)
   for (const [key, value] of Object.entries(roleVariables(palette))) root.style.setProperty(key, value)
 }

@@ -247,7 +247,7 @@ export function exportStep(meshes: ExchangeMesh[], options: StepExportOptions = 
     'ISO-10303-21;',
     'HEADER;',
     `FILE_DESCRIPTION(('SymCad faceted B-Rep exchange'),'2;1');`,
-    `FILE_NAME('${stepName(options.name ?? 'symcad')}','${timestamp}',('${author}'),('${organization}'),'SymCad 0.13.75','SymCad','');`,
+    `FILE_NAME('${stepName(options.name ?? 'symcad')}','${timestamp}',('${author}'),('${organization}'),'SymCad 0.13.76','SymCad','');`,
     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
     'ENDSEC;',
     'DATA;',

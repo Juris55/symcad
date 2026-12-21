@@ -137,7 +137,7 @@ export function labelHtml(part: ProjectPart, name: string, texts: LabelTexts, qr
       ${options.showEdges ? `<div class="diagram">${edgeDiagram(part, texts)}</div>` : ''}
       ${options.showQr ? `<div class="qr">${qr}</div>` : ''}
     </div>
-    <footer><span>SymCad 0.13.75</span><span>${escapeHtml(texts.qrHint)}</span></footer>
+    <footer><span>SymCad 0.13.76</span><span>${escapeHtml(texts.qrHint)}</span></footer>
   </article>`
 }
 

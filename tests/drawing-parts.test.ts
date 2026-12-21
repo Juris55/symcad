@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildDrawingPart, DRAWING_DEFAULTS, DRAWING_PARTS } from '../src/renderer/features/geometry/drawingParts'
+import { applyEdgeFeatures, detectEdges } from '../src/renderer/features/solid/edges'
+import { repairStats } from '../src/renderer/features/mesh/repair'
 
 /** The library presets must load fast, stay finite and match the drawing envelope. */
 describe('drawing parts', () => {
@@ -150,4 +152,23 @@ describe('drawing parts', () => {
     expect(Math.abs(deepest - rootR)).toBeLessThan(0.3)
     expect(Math.abs(highest - outerR)).toBeLessThan(0.3)
   }, 20000)
+
+  /** Rounding all 50 worm pulley edges used to tear the mesh and run for minutes. */
+  it('rounds and chamfers all 50 wormPulley edges into a closed shell quickly', () => {
+    const base = buildDrawingPart('wormPulley', DRAWING_DEFAULTS.wormPulley)
+    const edges = detectEdges(base)
+    expect(edges.length).toBe(50)
+    for (const kind of ['fillet', 'chamfer'] as const) {
+      const started = performance.now()
+      const result = applyEdgeFeatures(base, edges, kind, 0.5)
+      const elapsed = performance.now() - started
+      expect(result.geometry).toBeTruthy()
+      expect(result.path).not.toBe('csg')
+      const stats = repairStats(result.geometry!, 1e-3)
+      expect(stats.boundary).toBe(0)
+      expect(stats.degenerate).toBe(0)
+      expect(stats.triangles).toBeGreaterThan(10000)
+      expect(elapsed).toBeLessThan(25000)
+    }
+  }, 60000)
 })

@@ -1,6 +1,6 @@
 import { writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, waitFor, waitDialog, fillDialog, exitChild, log, ps, outDir, root } from './lib.mjs'
+import { launch, waitFor, waitDialog, fillDialog, exitChild, log, outDir, root } from './lib.mjs'
 
 /**
  * A hinge united with a box stays editable across a document save.
@@ -90,10 +90,6 @@ const deferredNumber = (label, value) => client.evaluate(`(() => {
   }, 0)
   return true
 })()`)
-const dialogShown = async (title) => {
-  try { return String(ps(['-List'])).includes(title) } catch { return false }
-}
-
 try {
   const one = await launch(port, 'hinge-save')
   client = one.client
@@ -148,8 +144,7 @@ try {
 
   // 2. Save the document through the real dialog.
   await modKey('s', 'KeyS')
-  await sleep(1600)
-  if (!(await dialogShown('Save SymCad document'))) throw new Error('no save dialog')
+  await waitDialog('Save SymCad document', 15000)
   fillDialog('Save SymCad document', docsDir)
   const savedPath = await waitFor(() => {
     const files = readdirSync(docsDir).filter((file) => file.toLowerCase().endsWith('.symcad'))
@@ -168,8 +163,7 @@ try {
   await sleep(1200)
 
   await modKey('o', 'KeyO')
-  await sleep(1400)
-  if (!(await dialogShown('Open SymCad document'))) throw new Error('no open dialog')
+  await waitDialog('Open SymCad document', 15000)
   fillDialog('Open SymCad document', savedPath)
   await waitFor(async () => JSON.parse(await state()).length === 1, 'document reopened', 30000)
   await sleep(1800)

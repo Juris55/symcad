@@ -210,9 +210,16 @@ export default function Ribbon({ tab, actions }: { tab: RibbonTab; actions: Ribb
  * Execute one ribbon entry. Shared by the ribbon and the command palette so
  * both always offer exactly the same commands.
  */
-export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label: string) {
-  const generated: Record<string, 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus' | 'prism' | 'bolt' | 'nut' | 'threadedRod' | 'threadedCylinder' | 'gear' | 'pulley' | 'sketch' | 'sheetMetalBracket' | 'universalHandle'> = {
+export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label: string, track = true) {
+  // Anonymous usage statistics: only the fixed command key is counted, never
+  // anything the user typed or opened. Self-tests pass track = false.
+  if (track && typeof window !== 'undefined') {
+    try { window.symcad?.telemetryFeature?.(entry.key) } catch { /* statistics never block a command */ }
+  }
+  const generated: Record<string, 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus' | 'prism' | 'rib' | 'pipe' | 'bolt' | 'nut' | 'threadedRod' | 'threadedCylinder' | 'gear' | 'pulley' | 'sketch' | 'sheetMetalBracket' | 'universalHandle'> = {
       primitiveBox: 'box', cylinder: 'cylinder', sphere: 'sphere', cone: 'cone', torus: 'torus', prism: 'prism',
+      rib: 'rib',
+      pipe: 'pipe',
       nut: 'nut', gear: 'gear', pulley: 'pulley', universalHandle: 'universalHandle',
     }
     if (generated[entry.key]) {
@@ -232,8 +239,9 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       return
     }
     const advancedTabs: Record<string, string> = {
-      exportStep: 'exchange', exportIges: 'exchange', technicalDrawing: 'drawings',
-      feaAnalysis: 'fea', standardParts: 'standards', fitsTolerances: 'fits',
+      exportStep: 'exchange', exportIges: 'exchange', exportUrdf: 'exchange', technicalDrawing: 'drawings',
+      bodyInspect: 'inspect',
+      feaAnalysis: 'fea', simulation: 'simulation', standardParts: 'standards', fitsTolerances: 'fits',
       scripting: 'script', advancedTools: 'exchange',
     }
     if (advancedTabs[entry.key]) {

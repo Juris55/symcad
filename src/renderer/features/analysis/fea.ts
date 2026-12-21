@@ -47,6 +47,8 @@ export interface FeaOptions {
 
 export interface FeaHotspot { x: number; y: number; z: number; stress: number }
 
+export interface FeaFieldPoint { x: number; y: number; z: number; stress: number; displacement: number }
+
 export interface FeaResult {
   elements: number
   nodes: number
@@ -60,6 +62,8 @@ export interface FeaResult {
   volumeMm3: number
   massKg: number
   hotspots: FeaHotspot[]
+  /** Element-centre stress and displacement samples for the contour plot. */
+  field: FeaFieldPoint[]
   converged: boolean
   iterations: number
   /** Voxel size in millimetres. */
@@ -489,6 +493,7 @@ export function analyzeStatic(geometry: BufferGeometry, options: FeaOptions = {}
     B[5][column] = dz; B[5][column + 2] = dx
   }
   const hotspots: FeaHotspot[] = []
+  const field: FeaFieldPoint[] = []
   let maxStress = 0
   for (const element of elementNodes) {
     const local = new Array(24)
@@ -515,9 +520,19 @@ export function analyzeStatic(geometry: BufferGeometry, options: FeaOptions = {}
     ))
     if (!Number.isFinite(vonMises)) continue
     maxStress = Math.max(maxStress, vonMises)
+    const centre = element.reduce((sum, node) => [sum[0] + positions[node][0], sum[1] + positions[node][1], sum[2] + positions[node][2]], [0, 0, 0])
+      .map((value) => value / 8)
+    let sumX = 0, sumY = 0, sumZ = 0
+    for (let node = 0; node < 8; node += 1) {
+      sumX += local[node * 3]
+      sumY += local[node * 3 + 1]
+      sumZ += local[node * 3 + 2]
+    }
+    field.push({
+      x: centre[0], y: centre[1], z: centre[2], stress: vonMises,
+      displacement: Math.hypot(sumX / 8, sumY / 8, sumZ / 8),
+    })
     if (hotspots.length < 5 || vonMises > hotspots[hotspots.length - 1].stress) {
-      const centre = element.reduce((sum, node) => [sum[0] + positions[node][0], sum[1] + positions[node][1], sum[2] + positions[node][2]], [0, 0, 0])
-        .map((value) => value / 8)
       hotspots.push({ x: centre[0], y: centre[1], z: centre[2], stress: vonMises })
       hotspots.sort((first, second) => second.stress - first.stress)
       if (hotspots.length > 5) hotspots.pop()
@@ -534,6 +549,7 @@ export function analyzeStatic(geometry: BufferGeometry, options: FeaOptions = {}
     volumeMm3,
     massKg: (volumeMm3 / 1000) * (material.density / 1000),
     hotspots,
+    field,
     converged: solution.converged,
     iterations: solution.iterations,
     gridSize: grid.size,

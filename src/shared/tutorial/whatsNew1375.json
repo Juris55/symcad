@@ -1,7 +1,7 @@
 {
   "lv": {
     "t_whats_new": "Kas jauns 0.13.75",
-    "s_whatsNew": "24 jaunās un uzlabotās 0.13.75 funkcijas: mēbeļu projekti un to redaktors, STL sadalīšana, caurumu formas, vītnes, eņģes, rasējuma pārklājums, lāzeru nestings, G-kods, simulācija, izmēru mērīšana, cietvielu krāsas un pieci Skeleta skati — kopā ar iestatījumu un atjauninājumu norādēm.",
+    "s_whatsNew": "24 jaunās un uzlabotās 0.13.75 funkcijas: mēbeļu projekti un to redaktors, STL sadalīšana, caurumu formas, vītnes, eņģes, rasējuma pārklājums, lāzeru izklāšana, G-kods, simulācija, izmēru mērīšana, cietvielu krāsas un pieci Skeleta skati — kopā ar iestatījumu un atjauninājumu norādēm.",
     "detail_whats_new_01375": "Šī nodaļa apkopo visas 0.13.75 jaunās un pārveidotās funkcijas vienuviet. Katrā solī ir norādīts, kur atrast rīku un ko pārbaudīt 3D skatā; sākotnējo darbplūsmu skaidro Pirmā pamācība.",
     "st_whats_1": "Atver Rīki → Ražošana → Mēbeļu projekts un izvēlies gatavu skapi, virtuves skapīti, kumodi vai galdu. Daudzdurvju korpusiem ir īstas starpsienas, plaukti pa nodalījumiem, melnās Ø30 regulējamās kājas un rokturi.",
     "st_whats_2": "Izvēlies gatavu mēbeli, 3D apskatā pagriez un pietuvini skatu, ieslēdz “Rādīt eņģes un vadotnes” un spied “Saglabāt attēlu”, lai iegūtu PNG ar fonu un ēnu.",
@@ -13,7 +13,7 @@
     "st_whats_8": "Spied “Vītne”, atzīmē dzeltenos apļus vai rindas un spied “Piemērot” — izveidojas īsta spirālveida vītne. To var noņemt, atzīmi izslēdzot, un caurums paliek rediģējams.",
     "st_whats_9": "Detaļu bibliotēka → Enģes: ievieto klasisko, klavieru, mucveida, dzīvo, šarnīra, nobīdes vai karoga enģi un novieto to uz korpusa vai vāka.",
     "st_whats_10": "Ievietot → Uzziņas rasējums: ielādē PNG, JPG vai WebP kā pārklājumu, maini caurspīdību un mērogu, pēc vajadzības paslēp vai noņem. Attēls paliek tikai līdz sesijas beigām.",
-    "st_whats_11": "Rīki → Ražošana → Lāzera griešana: izvēlies materiālu, loksni, biezumu un atstarpi. Nestings izvieto detaļas uz loksnes un parāda izmantojumu un atkritumus.",
+    "st_whats_11": "Rīki → Ražošana → Lāzera griešana: izvēlies materiālu, loksni, biezumu un atstarpi. Izklāšana izvieto detaļas uz loksnes un parāda izmantojumu un atkritumus.",
     "st_whats_12": "Tajā pašā cilnē ģenerē instrumenta ceļu un spied “Eksportēt G-kodu”. Tukšam ceļam parādās tulkots brīdinājums, nevis tukšs fails.",
     "st_whats_13": "Rīki → Ražošana → Simulācija → “Sākt”: SymCad parāda instrumenta ceļu, pārbauda gājienus un skaidri pasaka, ja trūkst ceļa vai iestatījuma.",
     "st_whats_14": "Pārbaude → Mērīt izmēru: atlasi ķermeni vai mēri visu montāžu. 3D skatā parādās pārtraukta izmēru kaste un X, Y, Z izmēri.",
@@ -88,7 +88,7 @@
   },
   "de": {
     "t_whats_new": "Neu in 0.13.75",
-    "s_whatsNew": "24 neue und verbesserte Funktionen in 0.13.75: Möbelprojekte und ihr Editor, STL-Zerlegen, Lochformen, Gewinde, Scharniere, Referenzzeichnung als Überlagerung, Laser-Nesting, G-Code, Simulation, Größenmessung, Körperfarben und fünf Skelettansichten — dazu Einstellungen und Update-Hinweise.",
+    "s_whatsNew": "24 neue und verbesserte Funktionen in 0.13.75: Möbelprojekte und ihr Editor, STL-Zerlegen, Lochformen, Gewinde, Scharniere, Referenzzeichnung als Überlagerung, Laser-Verschachtelung, G-Code, Simulation, Größenmessung, Körperfarben und fünf Skelettansichten — dazu Einstellungen und Update-Hinweise.",
     "detail_whats_new_01375": "Dieses Kapitel bündelt die neuen und überarbeiteten Funktionen von 0.13.75. Jeder Schritt nennt den Ort des Werkzeugs und was in der 3D-Ansicht zu prüfen ist; den grundlegenden Ablauf erklärt die Erste Anleitung.",
     "st_whats_1": "Öffne Werkzeuge → Fertigung → Möbelprojekt und wähle einen fertigen Schrank, Küchenunterschrank, eine Kommode oder einen Tisch. Mehrfachschränke haben echte Trennwände, Böden je Fach, schwarze verstellbare Füße Ø30 und Griffe.",
     "st_whats_2": "Wähle ein fertiges Möbelstück, drehe und zoome die 3D-Ansicht, blende „Scharniere und Führungen zeigen“ ein und drücke „Bild speichern“ für ein PNG mit Hintergrund und Schatten.",
@@ -100,7 +100,7 @@
     "st_whats_8": "Drücke „Gewinde“, markiere die gelben Kreise oder Zeilen und drücke „Anwenden“, um ein echtes Schraubengewinde zu schneiden. Öffne Gewinde erneut und hebe die Markierung auf, um es zu entfernen; das Loch bleibt bearbeitbar.",
     "st_whats_9": "Teilebibliothek → Scharniere: Füge ein klassisches, Klavier-, Tonnen-, verdecktes, Dreh-, versetztes oder Fahnen-Scharnier ein und setze es auf Körper oder Deckel.",
     "st_whats_10": "Einfügen → Referenzzeichnung: Lade PNG, JPG oder WebP als Überlagerung, ändere Deckkraft und Maßstab und blende sie aus oder entferne sie danach. Das Bild gilt nur bis zum Ende der Sitzung.",
-    "st_whats_11": "Werkzeuge → Fertigung → Laserschneiden: Wähle Material, Blech, Dicke und Abstand. Das Nesting legt die Teile auf das Blech und meldet Nutzung und Verschnitt.",
+    "st_whats_11": "Werkzeuge → Fertigung → Laserschneiden: Wähle Material, Blech, Dicke und Abstand. Die Verschachtelung legt die Teile auf das Blech und meldet Nutzung und Verschnitt.",
     "st_whats_12": "Erzeuge im selben Register die Werkzeugbahn und drücke „G-Code exportieren“. Eine leere Bahn zeigt eine übersetzte Warnung, statt eine leere Datei zu schreiben.",
     "st_whats_13": "Werkzeuge → Fertigung → Simulation → „Start“: SymCad zeichnet die Werkzeugbahn, prüft die Durchgänge und sagt klar, was fehlt, wenn Bahn oder Einstellung fehlen.",
     "st_whats_14": "Prüfen → Größe messen: Wähle einen Körper oder miss die ganze Baugruppe. Die 3D-Ansicht zeigt einen gestrichelten Maßkasten und die Maße X, Y und Z.",

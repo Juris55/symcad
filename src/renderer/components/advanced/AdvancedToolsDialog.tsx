@@ -4,17 +4,26 @@ import type { BufferGeometry } from 'three'
 import type { ImportedMesh } from '../../store/useToolStore'
 import type { FeatureOp } from '../../features/geometry/featureTree'
 import { solvePoses, type Joint, type JointKind, type Axis } from '../../features/assembly/kinematics'
-import { buildDrawingSheet, bomToCsv, drawingToDxf, drawingToPdf, drawingToSvg, type BomCsvHeaders, type RevisionRow } from '../../features/drawings/technical'
+import { buildDrawingSheet, bomToCsv, drawingToDxf, drawingToPdfPages, drawingToSvg, type BomCsvHeaders, type DimensionArrow, type DimensionTolerance, type DrawingLogo, type RevisionRow } from '../../features/drawings/technical'
 import { FEA_MATERIALS, analyzeStatic, type FeaResult } from '../../features/analysis/fea'
+import { bodyMetrics, compareBodies, draftAnalysis, surfaceAnalysis, type InspectAxis } from '../../features/analysis/inspect'
 import { FASTENER_STANDARDS, fastenerById, fastenerGeometry, fastenerLabel, fastenersOf } from '../../features/geometry/fasteners'
 import { HOLE_LETTERS, IT_GRADES, SHAFT_LETTERS, fitResult, recommendedFits } from '../../features/geometry/fits'
-import { EXAMPLE_SCRIPT, runScript, type ScriptResult } from '../../features/scripting/scripting'
+import { EXAMPLE_SCRIPT, SCRIPT_EXAMPLES, runScript, type ScriptResult } from '../../features/scripting/scripting'
 import { LocalHistory, compareSnapshotChanges, summarizeDocument, type SnapshotChange } from '../../features/versioning/localHistory'
 import { designTableCsv, newConfiguration, parseDesignTableCsv, type PartConfiguration } from '../../features/geometry/configurations'
 import { adaptFeatureTree, baseDimensions, repairFeatureTree } from '../../features/geometry/stableFeatures'
 import { buildGeneratedPart } from '../../features/geometry/standardParts'
 import { buildErgonomicHandle } from '../../features/geometry/surfacing'
 import { ASSISTANT_SUGGESTIONS, runAssistantCommand } from '../../features/ai/assistantCommands'
+import SimulationTab from '../simulation/SimulationTab'
+import {
+  evaluateParameters, makeParameter, parameterNameProblem, parametersToCsv, parametersToJson,
+  parseParametersCsv, parseParametersJson, type ParameterErrorCode, type UserParameter,
+} from '../../features/parameters/parameters'
+import { compareMeshVariants, editableParamNames, parseVariantLines, sweepMeshParameters, sweepValues, type VariantRow } from '../../features/parameters/apply'
+import { getCurrentCameraPose, newNamedView, type CameraPose, type NamedView } from '../../features/view/views'
+import type { DocumentMetadata } from '../../features/export/documentMeta'
 
 /** Millimetres per scene unit, matching the rest of the renderer. */
 const MM = 25
@@ -58,16 +67,23 @@ export interface AdvancedToolsDialogProps {
   configurations: PartConfiguration[]
   onSaveConfigurations: (configurations: PartConfiguration[]) => void
   onApplyConfiguration: (meshId: string, configuration: PartConfiguration) => void
+  parameters?: UserParameter[]
+  namedViews?: NamedView[]
+  onSaveParameters?: (parameters: UserParameter[]) => void
+  onSaveNamedViews?: (views: NamedView[]) => void
+  onApplyParameters?: (values: Record<string, number>) => { meshes: number; names: string[] }
+  onRequestPose?: (pose: CameraPose) => void
+  metadata?: DocumentMetadata
   initialTab?: string
 }
 
 type TabKey =
-  | 'exchange' | 'drawings' | 'kinematics' | 'fea' | 'standards' | 'fits'
-  | 'ai' | 'config' | 'surface' | 'script' | 'history' | 'tnp'
+  | 'parameters' | 'views' | 'exchange' | 'drawings' | 'kinematics' | 'fea' | 'simulation'
+  | 'standards' | 'fits' | 'ai' | 'config' | 'surface' | 'script' | 'history' | 'tnp' | 'inspect'
 
 const TABS: TabKey[] = [
-  'exchange', 'drawings', 'kinematics', 'fea', 'standards', 'fits',
-  'ai', 'config', 'surface', 'script', 'history', 'tnp',
+  'parameters', 'views', 'exchange', 'drawings', 'kinematics', 'fea', 'simulation',
+  'standards', 'fits', 'ai', 'config', 'surface', 'script', 'history', 'tnp', 'inspect',
 ]
 
 const label = { fontSize: 12, color: 'var(--text-dim)', display: 'block', marginBottom: 3 } as const
@@ -154,10 +170,15 @@ export default function AdvancedToolsDialog(props: AdvancedToolsDialogProps) {
           ))}
         </nav>
         <div data-adv-pane={tab} style={{ flex: 1, overflow: 'auto', padding: 14 }}>
+          {tab === 'parameters' && <ParametersTab {...props} />}
+          {tab === 'views' && <NamedViewsTab {...props} />}
           {tab === 'exchange' && <ExchangeTab {...props} />}
           {tab === 'drawings' && <DrawingsTab {...props} />}
           {tab === 'kinematics' && <KinematicsTab {...props} />}
           {tab === 'fea' && <FeaTab {...props} />}
+          {tab === 'simulation' && (
+            <SimulationTab meshes={props.meshes} selectedId={props.selectedId} onPose={props.onPose} onExport={props.onExport} onToast={props.onToast} />
+          )}
           {tab === 'standards' && <StandardsTab {...props} />}
           {tab === 'fits' && <FitsTab {...props} />}
           {tab === 'ai' && <AiTab {...props} />}
@@ -166,6 +187,7 @@ export default function AdvancedToolsDialog(props: AdvancedToolsDialogProps) {
           {tab === 'script' && <ScriptTab {...props} />}
           {tab === 'history' && <HistoryTab {...props} />}
           {tab === 'tnp' && <TnpTab {...props} />}
+          {tab === 'inspect' && <InspectTab {...props} />}
         </div>
       </div>
     </div>
@@ -177,21 +199,358 @@ export function exchangeMeshesOf(meshes: ImportedMesh[]) {
   return meshes.map((mesh) => ({ name: mesh.name, geometry: mmGeometry(mesh.geometry, millimetresPerUnit(mesh)) }))
 }
 
+const PARAM_ERROR_KEYS: Record<string, string> = {
+  empty: 'adv_param_err_empty',
+  'invalid-name': 'adv_param_err_invalid_name',
+  duplicate: 'adv_param_err_duplicate',
+  reserved: 'adv_param_err_reserved',
+  syntax: 'adv_param_err_syntax',
+  unknown: 'adv_param_err_unknown',
+  cycle: 'adv_param_err_cycle',
+  'not-finite': 'adv_param_err_not_finite',
+  'no-parameter': 'adv_param_err_no_param',
+}
+
+function ParametersTab({ meshes, selectedId, parameters = [], onSaveParameters, onApplyParameters, onExport, onToast }: AdvancedToolsDialogProps) {
+  const { t } = useTranslation()
+  const tx = (key: string, options?: Record<string, unknown>) => t(`ui.${key}`, { defaultValue: key, ...(options ?? {}) })
+  const [name, setName] = useState('')
+  const [expression, setExpression] = useState('')
+  const [comment, setComment] = useState('')
+  const [sweepMeshId, setSweepMeshId] = useState(() => {
+    const preferred = meshes.find((mesh) => mesh.id === selectedId && editableParamNames(mesh).length)
+    return preferred?.id ?? meshes.find((mesh) => editableParamNames(mesh).length)?.id ?? ''
+  })
+  const [sweepParam, setSweepParam] = useState('')
+  const [sweepFrom, setSweepFrom] = useState('20')
+  const [sweepTo, setSweepTo] = useState('120')
+  const [sweepSteps, setSweepSteps] = useState('5')
+  const [sweepRows, setSweepRows] = useState<Array<{ value: number; ok: boolean; error?: string; volumeCm3?: number; triangles?: number; sizeMm?: [number, number, number] }>>([])
+  const [variantText, setVariantText] = useState(() => t('ui.adv_param_variants_default', { defaultValue: 'Compact: width=40, height=6\nStandard: width=60, height=8\nWide: width=90, height=8' }))
+  const [variantRows, setVariantRows] = useState<VariantRow[]>([])
+  const [variantBase, setVariantBase] = useState<{ volumeCm3: number; triangles: number } | null>(null)
+
+  const evaluation = useMemo(() => evaluateParameters(parameters), [parameters])
+  const save = (list: UserParameter[]) => onSaveParameters?.(list)
+  const paramErrorText = (code?: ParameterErrorCode | string) =>
+    code && code in PARAM_ERROR_KEYS ? tx(PARAM_ERROR_KEYS[code as ParameterErrorCode]) : (code ?? '')
+
+  const addParameter = () => {
+    const trimmedName = name.trim()
+    const problem = parameterNameProblem(trimmedName)
+    if (problem) { onToast(tx(PARAM_ERROR_KEYS[problem])); return }
+    if (parameters.some((parameter) => parameter.name === trimmedName)) { onToast(tx('adv_param_err_duplicate')); return }
+    if (!expression.trim()) { onToast(tx('adv_param_err_empty')); return }
+    const candidate = makeParameter({ name: trimmedName, expression, comment })
+    const check = evaluateParameters([...parameters, candidate])
+    if (check.errors[trimmedName]) { onToast(paramErrorText(check.errors[trimmedName])); return }
+    save([...parameters, candidate])
+    setName('')
+    setExpression('')
+    setComment('')
+    onToast(tx('adv_param_added', { name: trimmedName, value: Number(check.values[trimmedName].toFixed(4)) }))
+  }
+
+  const updateParameter = (id: string, patch: Partial<UserParameter>) => {
+    save(parameters.map((parameter) => (parameter.id === id ? { ...parameter, ...patch } : parameter)))
+  }
+
+  const importParameters = async () => {
+    try {
+      const file = await window.symcad.openJson()
+      if (file.canceled || !file.contents) return
+      const trimmed = file.contents.trim()
+      const imported = trimmed.startsWith('[') || trimmed.startsWith('{')
+        ? parseParametersJson(trimmed)
+        : parseParametersCsv(trimmed)
+      if (!imported.length) { onToast(tx('adv_param_import_failed')); return }
+      save(imported)
+      onToast(tx('adv_param_imported', { count: imported.length }))
+    } catch {
+      onToast(tx('adv_param_import_failed'))
+    }
+  }
+
+  const applyToDesign = () => {
+    if (!parameters.length) { onToast(tx('adv_param_none')); return }
+    if (Object.keys(evaluation.errors).length) { onToast(tx('adv_param_errors_apply')); return }
+    if (!onApplyParameters) return
+    const result = onApplyParameters(evaluation.values)
+    if (!result.meshes) { onToast(tx('adv_param_no_targets')); return }
+    onToast(tx('adv_param_applied', { names: result.names.join(', ') || '—', meshes: result.meshes }))
+  }
+
+  const sweepMesh = meshes.find((mesh) => mesh.id === sweepMeshId) ?? null
+  const sweepNames = useMemo(() => {
+    const names: string[] = []
+    const add = (entry: string) => { if (entry && !names.includes(entry)) names.push(entry) }
+    for (const entry of sweepMesh ? editableParamNames(sweepMesh) : []) add(entry)
+    for (const parameter of parameters) add(parameter.name)
+    return names
+  }, [sweepMesh, parameters])
+  const activeSweepParam = sweepNames.includes(sweepParam) ? sweepParam : (sweepNames[0] ?? '')
+
+  const runSweep = () => {
+    if (!sweepMesh || !activeSweepParam) { onToast(tx('adv_param_sweep_need')); return }
+    const from = Number(sweepFrom)
+    const to = Number(sweepTo)
+    const steps = Number(sweepSteps)
+    if (!Number.isFinite(from) || !Number.isFinite(to) || !Number.isFinite(steps)) { onToast(tx('adv_param_sweep_invalid')); return }
+    const rows = sweepMeshParameters(sweepMesh, parameters, activeSweepParam, sweepValues(from, to, steps))
+    setSweepRows(rows)
+    const failed = rows.filter((row) => !row.ok).length
+    onToast(tx('adv_param_sweep_done', { count: rows.length, failed }))
+  }
+
+  const runVariants = () => {
+    if (!sweepMesh) { onToast(tx('adv_param_sweep_need')); return }
+    const variants = parseVariantLines(variantText)
+    if (!variants.length) { onToast(tx('adv_param_variants_invalid')); return }
+    const result = compareMeshVariants(sweepMesh, parameters, variants)
+    setVariantRows(result.rows)
+    setVariantBase(result.baseline ? { volumeCm3: result.baseline.volumeCm3, triangles: result.baseline.triangles } : null)
+    onToast(tx('adv_param_variants_done', { count: result.rows.length }))
+  }
+
+  const sweepInput = { ...input, width: 90 } as const
+
+  return (
+    <div>
+      <Note text={tx('adv_param_help')} />
+      <Row>
+        <Field text={tx('adv_param_name')}><input style={{ ...input, width: 150 }} data-param-name value={name} onChange={(event) => setName(event.target.value)} placeholder="width" /></Field>
+        <Field text={tx('adv_param_expression')}><input style={{ ...input, width: 220 }} data-param-expression value={expression} onChange={(event) => setExpression(event.target.value)} placeholder="60 / 2 + 10" onKeyDown={(event) => { if (event.key === 'Enter') addParameter() }} /></Field>
+        <Field text={tx('adv_param_comment')}><input style={{ ...input, width: 180 }} value={comment} onChange={(event) => setComment(event.target.value)} /></Field>
+        <button style={button} data-param-add onClick={addParameter}>{tx('adv_param_add')}</button>
+      </Row>
+      <Row>
+        <button style={button} data-param-apply onClick={applyToDesign}>{tx('adv_param_apply')}</button>
+        <button style={button} onClick={() => onExport({ data: parametersToJson(parameters), encoding: 'utf8', suggestedName: 'symcad-parameters.json', title: tx('adv_param_export_json') })}>{tx('adv_param_export_json')}</button>
+        <button style={button} onClick={() => onExport({ data: parametersToCsv(parameters), encoding: 'utf8', suggestedName: 'symcad-parameters.csv', title: tx('adv_param_export_csv') })}>{tx('adv_param_export_csv')}</button>
+        <button style={button} data-param-import onClick={() => void importParameters()}>{tx('adv_param_import')}</button>
+      </Row>
+      {parameters.length ? (
+        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 14 }}>
+          <thead>
+            <tr>
+              <th style={cell}>{tx('adv_param_name')}</th>
+              <th style={cell}>{tx('adv_param_expression')}</th>
+              <th style={cell}>{tx('adv_param_value')}</th>
+              <th style={cell}>{tx('adv_param_comment')}</th>
+              <th style={cell} />
+            </tr>
+          </thead>
+          <tbody>
+            {parameters.map((parameter) => {
+              const problem = parameterNameProblem(parameter.name) ?? (evaluation.errors[parameter.name] ? undefined : null)
+              const error = evaluation.errors[parameter.name] ?? problem
+              return (
+                <tr key={parameter.id} data-param-row={parameter.name}>
+                  <td style={cell}><input style={{ ...input, width: 130 }} value={parameter.name} aria-label={tx('adv_param_name')} onChange={(event) => updateParameter(parameter.id, { name: event.target.value })} /></td>
+                  <td style={cell}><input style={{ ...input, width: 190 }} value={parameter.expression} aria-label={tx('adv_param_expression')} onChange={(event) => updateParameter(parameter.id, { expression: event.target.value })} /></td>
+                  <td style={{ ...cell, whiteSpace: 'nowrap' }} data-param-value={parameter.name}>
+                    {error ? <span style={{ color: '#ff8a8a' }}>{paramErrorText(error)}</span> : Number(evaluation.values[parameter.name]?.toFixed(4))}
+                  </td>
+                  <td style={cell}><input style={{ ...input, width: 150 }} value={parameter.comment ?? ''} aria-label={tx('adv_param_comment')} onChange={(event) => updateParameter(parameter.id, { comment: event.target.value })} /></td>
+                  <td style={cell}><button style={button} onClick={() => save(parameters.filter((entry) => entry.id !== parameter.id))}>{tx('adv_delete')}</button></td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : <p style={{ fontSize: 12 }} data-param-empty>{tx('adv_param_empty')}</p>}
+
+      <strong style={{ display: 'block', fontSize: 12.5, margin: '14px 0 4px' }}>{tx('adv_param_sweep_title')}</strong>
+      <Note text={tx('adv_param_sweep_help')} />
+      <Row>
+        <Field text={tx('adv_param_sweep_body')}>
+          <select style={{ ...input, minWidth: 170 }} value={sweepMeshId} onChange={(event) => setSweepMeshId(event.target.value)}>
+            <option value="">—</option>
+            {meshes.map((mesh) => <option key={mesh.id} value={mesh.id}>{mesh.name}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('adv_param_sweep_param')}>
+          <select style={{ ...input, minWidth: 130 }} value={activeSweepParam} onChange={(event) => setSweepParam(event.target.value)}>
+            {sweepNames.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('adv_param_sweep_from')}><input style={sweepInput} data-sweep-from value={sweepFrom} onChange={(event) => setSweepFrom(event.target.value)} /></Field>
+        <Field text={tx('adv_param_sweep_to')}><input style={sweepInput} data-sweep-to value={sweepTo} onChange={(event) => setSweepTo(event.target.value)} /></Field>
+        <Field text={tx('adv_param_sweep_steps')}><input style={sweepInput} data-sweep-steps value={sweepSteps} onChange={(event) => setSweepSteps(event.target.value)} /></Field>
+        <button style={button} data-sweep-run onClick={runSweep}>{tx('adv_param_sweep_run')}</button>
+      </Row>
+      {sweepRows.length > 0 && (
+        <table style={{ width: '100%', borderCollapse: 'collapse' }} data-sweep-results>
+          <thead>
+            <tr>
+              <th style={cell}>{activeSweepParam}</th>
+              <th style={cell}>{tx('adv_param_sweep_size')}</th>
+              <th style={cell}>{tx('adv_param_sweep_volume')}</th>
+              <th style={cell}>{tx('adv_param_sweep_triangles')}</th>
+              <th style={cell}>{tx('adv_param_sweep_state')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sweepRows.map((row) => (
+              <tr key={row.value}>
+                <td style={cell}>{row.value}</td>
+                <td style={cell}>{row.ok && row.sizeMm ? `${row.sizeMm.map((value) => Math.round(value * 100) / 100).join(' × ')} mm` : '—'}</td>
+                <td style={cell}>{row.ok && row.volumeCm3 !== undefined ? `${row.volumeCm3.toFixed(2)} cm³` : '—'}</td>
+                <td style={cell}>{row.ok ? row.triangles : '—'}</td>
+                <td style={{ ...cell, color: row.ok ? 'var(--text)' : '#ff8a8a' }}>{row.ok ? tx('adv_param_sweep_ok') : paramErrorText(row.error)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <strong style={{ display: 'block', fontSize: 12.5, margin: '18px 0 4px' }}>{tx('adv_param_variants_title')}</strong>
+      <Note text={tx('adv_param_variants_help')} />
+      <textarea
+        data-variant-lines
+        value={variantText}
+        spellCheck={false}
+        onChange={(event) => setVariantText(event.currentTarget.value)}
+        placeholder={tx('adv_param_variants_placeholder')}
+        style={{ ...input, minHeight: 72, fontFamily: 'var(--font-mono)', resize: 'vertical', marginBottom: 8 }}
+      />
+      <Row>
+        <button style={button} data-variant-run onClick={runVariants}>{tx('adv_param_variants_run')}</button>
+        {variantBase && (
+          <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
+            {tx('adv_param_variants_base', { volume: variantBase.volumeCm3.toFixed(2), triangles: variantBase.triangles })}
+          </span>
+        )}
+      </Row>
+      {variantRows.length > 0 && (
+        <table style={{ width: '100%', borderCollapse: 'collapse' }} data-variant-results>
+          <thead>
+            <tr>
+              <th style={cell}>{tx('adv_param_variants_name')}</th>
+              <th style={cell}>{tx('adv_param_sweep_size')}</th>
+              <th style={cell}>{tx('adv_param_sweep_volume')}</th>
+              <th style={cell}>{tx('adv_param_variants_delta')}</th>
+              <th style={cell}>{tx('adv_param_sweep_state')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {variantRows.map((row) => (
+              <tr key={row.name}>
+                <td style={cell}>{row.name}</td>
+                <td style={cell}>{row.ok && row.sizeMm ? `${row.sizeMm.map((value) => Math.round(value * 100) / 100).join(' × ')} mm` : '—'}</td>
+                <td style={cell}>{row.ok && row.volumeCm3 !== undefined ? `${row.volumeCm3.toFixed(2)} cm³` : '—'}</td>
+                <td style={cell}>{row.ok && row.deltaPct !== undefined ? `${row.deltaPct >= 0 ? '+' : ''}${row.deltaPct.toFixed(1)}%` : '—'}</td>
+                <td style={{ ...cell, color: row.ok ? 'var(--text)' : '#ff8a8a' }}>{row.ok ? tx('adv_param_sweep_ok') : paramErrorText(row.error)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+function NamedViewsTab({ namedViews = [], onSaveNamedViews, onRequestPose, onToast }: AdvancedToolsDialogProps) {
+  const { t } = useTranslation()
+  const tx = (key: string, options?: Record<string, unknown>) => t(`ui.${key}`, { defaultValue: key, ...(options ?? {}) })
+  const [name, setName] = useState('')
+  const save = (views: NamedView[]) => onSaveNamedViews?.(views)
+
+  const saveCurrent = () => {
+    const pose = getCurrentCameraPose()
+    const trimmed = name.trim()
+    const existing = trimmed ? namedViews.find((view) => view.name === trimmed) : undefined
+    if (existing) {
+      save(namedViews.map((view) => (view.id === existing.id ? { ...view, pose } : view)))
+      onToast(tx('adv_views_saved', { name: existing.name }))
+    } else {
+      const view = newNamedView(trimmed || `${tx('adv_views_default_name')} ${namedViews.length + 1}`, pose)
+      save([...namedViews, view])
+      onToast(tx('adv_views_saved', { name: view.name }))
+    }
+    setName('')
+  }
+
+  const apply = (view: NamedView) => {
+    onRequestPose?.(view.pose)
+    onToast(tx('adv_views_applied', { name: view.name }))
+  }
+
+  const standard = (kind: 'front' | 'top' | 'right' | 'isometric' | 'fit') => {
+    void import('../../store/useToolStore').then(({ useToolStore }) => useToolStore.getState().requestView(kind))
+  }
+
+  return (
+    <div>
+      <Note text={tx('adv_views_help')} />
+      <Row>
+        <Field text={tx('adv_views_name')}><input style={{ ...input, width: 190 }} data-view-name value={name} onChange={(event) => setName(event.target.value)} placeholder={tx('adv_views_placeholder')} onKeyDown={(event) => { if (event.key === 'Enter') saveCurrent() }} /></Field>
+        <button style={button} data-view-save onClick={saveCurrent}>{tx('adv_views_save')}</button>
+      </Row>
+      <Row>
+        <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{tx('adv_views_standard')}</span>
+        <button style={button} onClick={() => standard('front')}>{tx('adv_views_front')}</button>
+        <button style={button} onClick={() => standard('top')}>{tx('adv_views_top')}</button>
+        <button style={button} onClick={() => standard('right')}>{tx('adv_views_right')}</button>
+        <button style={button} onClick={() => standard('isometric')}>{tx('adv_views_iso')}</button>
+        <button style={button} onClick={() => standard('fit')}>{tx('adv_views_fit')}</button>
+      </Row>
+      {namedViews.length ? (
+        <table style={{ width: '100%', borderCollapse: 'collapse' }} data-views-table>
+          <thead><tr><th style={cell}>{tx('adv_views_name')}</th><th style={cell}>{tx('adv_views_camera')}</th><th style={cell} /></tr></thead>
+          <tbody>
+            {namedViews.map((view) => (
+              <tr key={view.id}>
+                <td style={cell}>{view.name}</td>
+                <td style={{ ...cell, fontSize: 11, color: 'var(--text-dim)' }}>
+                  ({view.pose.position.map((value) => value.toFixed(1)).join(', ')}) → ({view.pose.target.map((value) => value.toFixed(1)).join(', ')})
+                </td>
+                <td style={{ ...cell, whiteSpace: 'nowrap' }}>
+                  <button style={button} data-view-apply={view.name} onClick={() => apply(view)}>{tx('adv_views_apply')}</button>{' '}
+                  <button style={button} onClick={() => save(namedViews.filter((entry) => entry.id !== view.id))}>{tx('adv_delete')}</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p style={{ fontSize: 12 }} data-views-empty>{tx('adv_views_empty')}</p>}
+    </div>
+  )
+}
+
 function ExchangeTab({ meshes, onExport, onImportExchange, onToast }: AdvancedToolsDialogProps) {
   const { t } = useTranslation()
   const tx = (key: string) => t(`ui.${key}`, { defaultValue: key })
-  const run = async (kind: 'step' | 'iges') => {
+  const run = async (kind: 'step' | 'iges' | 'urdf') => {
     try {
-      const { exportStep } = await import('../../features/exchange/step')
-      const { exportIges } = await import('../../features/exchange/iges')
       const list = exchangeMeshesOf(meshes)
       if (!list.length) { onToast(tx('adv_need_body')); return }
-      const text = kind === 'step' ? exportStep(list, { name: 'SymCad' }) : exportIges(list, { name: 'SymCad' })
+      let text: string
+      if (kind === 'urdf') {
+        const { exportUrdf } = await import('../../features/exchange/urdf')
+        text = exportUrdf(meshes.map((mesh) => {
+          const perUnit = millimetresPerUnit(mesh)
+          return {
+            name: mesh.name,
+            geometry: mmGeometry(mesh.geometry, perUnit),
+            position: mesh.position.map((value) => value * perUnit) as [number, number, number],
+            rotation: mesh.rotation,
+            scale: mesh.scale,
+            visible: mesh.visible,
+          }
+        }), { name: 'SymCad' })
+      } else if (kind === 'step') {
+        const { exportStep } = await import('../../features/exchange/step')
+        text = exportStep(list, { name: 'SymCad' })
+      } else {
+        const { exportIges } = await import('../../features/exchange/iges')
+        text = exportIges(list, { name: 'SymCad' })
+      }
       onExport({
         data: text,
         encoding: 'utf8',
-        suggestedName: `symcad.${kind === 'step' ? 'step' : 'iges'}`,
-        title: tx(kind === 'step' ? 'adv_export_step' : 'adv_export_iges'),
+        suggestedName: `symcad.${kind}`,
+        title: tx(kind === 'step' ? 'adv_export_step' : kind === 'iges' ? 'adv_export_iges' : 'adv_export_urdf'),
       })
       onToast(tx('adv_export_done'))
     } catch (error) {
@@ -205,66 +564,159 @@ function ExchangeTab({ meshes, onExport, onImportExchange, onToast }: AdvancedTo
       <Row>
         <button style={button} onClick={() => void run('step')}>{tx('adv_export_step')}</button>
         <button style={button} onClick={() => void run('iges')}>{tx('adv_export_iges')}</button>
+        <button style={button} onClick={() => void run('urdf')}>{tx('adv_export_urdf')}</button>
         <button style={button} onClick={() => onImportExchange('step')}>{tx('adv_import_step')}</button>
         <button style={button} onClick={() => onImportExchange('iges')}>{tx('adv_import_iges')}</button>
       </Row>
       <Note text={tx('adv_export_iges_note')} />
+      <Note text={tx('adv_export_urdf_note')} />
       <p style={{ fontSize: 12 }}>{meshes.length} · {tx('adv_draw_parts')}</p>
     </div>
   )
 }
 
-function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
+function DrawingsTab({ meshes, onExport, onToast, metadata, documentName }: AdvancedToolsDialogProps) {
   const { t, i18n } = useTranslation()
-  const tx = (key: string) => t(`ui.${key}`, { defaultValue: key })
-  const [author, setAuthor] = useState('SymCad')
-  const [title, setTitle] = useState('SymCad')
-  const [number, setNumber] = useState('SC-001')
-  const [paper, setPaper] = useState<'A4' | 'A3'>('A3')
+  const tx = (key: string, options?: Record<string, unknown>) => t(`ui.${key}`, { defaultValue: key, ...(options ?? {}) })
+  const [author, setAuthor] = useState(metadata?.author || 'SymCad')
+  const [company, setCompany] = useState(metadata?.organization || '')
+  const [drawingDate, setDrawingDate] = useState(new Date().toISOString().slice(0, 10))
+  const [logo, setLogo] = useState<DrawingLogo | null>(null)
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null)
+  const [printOpen, setPrintOpen] = useState(false)
+  const [title, setTitle] = useState(metadata?.description || documentName || 'SymCad')
+  const [number, setNumber] = useState(metadata?.partNumber || 'SC-001')
+  const [paper, setPaper] = useState<'A4' | 'A3' | 'A2'>('A3')
   const [projection, setProjection] = useState<'first' | 'third'>('first')
   const [scale, setScale] = useState(1)
   const [sections, setSections] = useState(true)
   const [dimensions, setDimensions] = useState(true)
   const [bom, setBom] = useState(true)
+  const [separatePages, setSeparatePages] = useState(true)
   const [welding, setWelding] = useState(false)
   const [roughness, setRoughness] = useState(3.2)
   const [toleranceClass, setToleranceClass] = useState<'f' | 'm' | 'c' | 'v'>('m')
+  const [dimensionArrow, setDimensionArrow] = useState<DimensionArrow>('arrow')
+  const [dimensionTolerance, setDimensionTolerance] = useState<DimensionTolerance>('symmetric')
   const [revisions, setRevisions] = useState<RevisionRow[]>([
-    { rev: 'A', date: new Date().toISOString().slice(0, 10), description: '', author: 'SymCad' },
+    { rev: metadata?.revision || 'A', date: new Date().toISOString().slice(0, 10), description: '', author: metadata?.author || 'SymCad' },
   ])
 
   const drawingRevisions = useDebouncedValue(revisions)
+  const partInputs = useMemo(() => meshes.map((mesh) => ({
+    name: mesh.name, geometry: mmGeometry(mesh.geometry, millimetresPerUnit(mesh)), material: '—',
+  })), [meshes])
+  const labels = {
+    front: tx('adv_draw_front'), top: tx('adv_draw_top'), right: tx('adv_draw_right'),
+    section: tx('adv_draw_section'), scale: tx('adv_draw_scale'), number: tx('adv_draw_number'),
+    position: tx('adv_draw_position'), name: tx('adv_draw_name'), material: tx('adv_draw_material'),
+    quantity: tx('adv_draw_quantity'), mass: tx('adv_draw_mass'),
+    generalTolerance: tx('adv_draw_tolerance'), weld: tx('adv_draw_welding'),
+    revision: tx('adv_draw_rev'), date: tx('adv_draw_date'), description: tx('adv_draw_description'), by: tx('adv_draw_by'),
+    page: tx('adv_draw_page'),
+  }
+  const makeOptions = (sheetTitle: string, page?: { index: number; total: number }) => ({
+    title: sheetTitle, drawingNumber: number, paper, projection, scale, sections, dimensions, bom,
+    roughness, toleranceClass, welding, author: author.trim() || 'SymCad',
+    company: company.trim() || undefined, date: drawingDate || undefined, logo: logo ?? undefined, labels,
+    dimensionStyle: { arrow: dimensionArrow, tolerance: dimensionTolerance },
+    revisions: drawingRevisions.filter((row) => row.description.trim() || row.rev.trim()),
+    ...(page ? { page } : {}),
+  })
   const sheet = useMemo(() => {
-    if (!meshes.length) return null
-    const labels = {
-      front: tx('adv_draw_front'), top: tx('adv_draw_top'), right: tx('adv_draw_right'),
-      section: tx('adv_draw_section'), scale: tx('adv_draw_scale'), number: tx('adv_draw_number'),
-      position: tx('adv_draw_position'), name: tx('adv_draw_name'), material: tx('adv_draw_material'),
-      quantity: tx('adv_draw_quantity'), mass: tx('adv_draw_mass'),
-      generalTolerance: tx('adv_draw_tolerance'), weld: tx('adv_draw_welding'),
-      revision: tx('adv_draw_rev'), date: tx('adv_draw_date'), description: tx('adv_draw_description'), by: tx('adv_draw_by'),
-    }
+    if (!partInputs.length) return null
     try {
-      return buildDrawingSheet(
-        meshes.map((mesh) => ({ name: mesh.name, geometry: mmGeometry(mesh.geometry, millimetresPerUnit(mesh)), material: '—' })),
-        {
-          title, drawingNumber: number, paper, projection, scale, sections, dimensions, bom,
-          roughness, toleranceClass, welding, author: author.trim() || 'SymCad', labels,
-          revisions: drawingRevisions.filter((row) => row.description.trim() || row.rev.trim()),
-        },
-      )
+      const page = separatePages && partInputs.length > 1 ? { index: 1, total: partInputs.length + 1 } : undefined
+      return buildDrawingSheet(partInputs, makeOptions(title, page))
     } catch (error) {
       console.error('SymCad drawing failed', error)
       return null
     }
-  }, [meshes, title, number, paper, projection, scale, sections, dimensions, bom, roughness, toleranceClass, welding, author, drawingRevisions, t])
+  }, [partInputs, title, number, paper, projection, scale, sections, dimensions, bom, roughness, toleranceClass, welding, author, company, drawingDate, logo, drawingRevisions, separatePages, dimensionArrow, dimensionTolerance, t])
+
+  const buildSheets = () => {
+    if (!sheet) return []
+    if (separatePages && partInputs.length > 1) {
+      const total = partInputs.length + 1
+      return [
+        buildDrawingSheet(partInputs, makeOptions(title, { index: 1, total })),
+        ...partInputs.map((part, index) => buildDrawingSheet([part], makeOptions(`${title} — ${part.name}`, { index: index + 2, total }))),
+      ]
+    }
+    return [sheet]
+  }
+
+  useEffect(() => () => {
+    if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl)
+  }, [pdfPreviewUrl])
 
   const svg = useMemo(() => (sheet ? drawingToSvg(sheet) : ''), [sheet])
+
+  const onLogoFile = (file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const image = new Image()
+      image.onload = () => {
+        const ratio = Math.min(1, 360 / Math.max(1, image.width), 180 / Math.max(1, image.height))
+        const width = Math.max(1, Math.round(image.width * ratio))
+        const height = Math.max(1, Math.round(image.height * ratio))
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const context = canvas.getContext('2d')
+        if (!context) return
+        context.fillStyle = '#ffffff'
+        context.fillRect(0, 0, width, height)
+        context.drawImage(image, 0, 0, width, height)
+        setLogo({ dataUrl: canvas.toDataURL('image/jpeg', 0.9), pixelWidth: width, pixelHeight: height })
+      }
+      image.src = String(reader.result)
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const previewPdf = () => {
+    if (!sheet) { onToast(tx('adv_need_body')); return }
+    const sheets = buildSheets()
+    if (!sheets.length) return
+    const bytes = drawingToPdfPages(sheets)
+    const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: 'application/pdf' })
+    const url = URL.createObjectURL(blob)
+    setPdfPreviewUrl((previous) => { if (previous) URL.revokeObjectURL(previous); return url })
+  }
+
+  const printDrawing = () => {
+    if (!sheet) { onToast(tx('adv_need_body')); return }
+    const frame = document.createElement('iframe')
+    frame.setAttribute('data-print-frame', 'true')
+    frame.style.position = 'fixed'
+    frame.style.right = '0'
+    frame.style.bottom = '0'
+    frame.style.width = '0'
+    frame.style.height = '0'
+    frame.style.border = '0'
+    document.body.appendChild(frame)
+    const doc = frame.contentDocument
+    if (!doc) { frame.remove(); return }
+    doc.open()
+    doc.write(`<!doctype html><html><head><title>SymCad</title><style>@page { size: ${sheet.width}mm ${sheet.height}mm; margin: 0; } html, body { margin: 0; padding: 0; } svg { width: ${sheet.width}mm; height: ${sheet.height}mm; display: block; }</style></head><body>${drawingToSvg(sheet)}</body></html>`)
+    doc.close()
+    frame.onload = () => {
+      frame.contentWindow?.focus()
+      frame.contentWindow?.print()
+      window.setTimeout(() => frame.remove(), 1500)
+    }
+    setPrintOpen(false)
+    onToast(tx('adv_draw_print_started'))
+  }
 
   const exportAs = (kind: 'pdf' | 'dxf' | 'csv') => {
     if (!sheet) { onToast(tx('adv_need_body')); return }
     if (kind === 'pdf') {
-      onExport({ data: toBase64(drawingToPdf(sheet)), encoding: 'base64', suggestedName: `${number || 'drawing'}.pdf`, title: tx('adv_draw_export_pdf') })
+      const sheets = buildSheets()
+      if (!sheets.length) { onToast(tx('adv_need_body')); return }
+      onExport({ data: toBase64(drawingToPdfPages(sheets)), encoding: 'base64', suggestedName: `${number || 'drawing'}.pdf`, title: tx('adv_draw_export_pdf') })
     } else if (kind === 'dxf') {
       onExport({ data: drawingToDxf(sheet), encoding: 'utf8', suggestedName: `${number || 'drawing'}.dxf`, title: tx('adv_draw_export_dxf') })
     } else {
@@ -286,8 +738,8 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
         <Field text={tx('adv_draw_author')}><input style={{ ...input, width: 150 }} value={author} onChange={(event) => setAuthor(event.target.value)} /></Field>
         <Field text={tx('adv_draw_number')}><input style={{ ...input, width: 110 }} value={number} onChange={(event) => setNumber(event.target.value)} /></Field>
         <Field text={tx('adv_draw_paper')}>
-          <select style={input} value={paper} onChange={(event) => setPaper(event.target.value as 'A4' | 'A3')}>
-            <option value="A4">A4</option><option value="A3">A3</option>
+          <select style={input} value={paper} onChange={(event) => setPaper(event.target.value as 'A4' | 'A3' | 'A2')}>
+            <option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option>
           </select>
         </Field>
         <Field text={tx('adv_draw_scale')}>
@@ -303,9 +755,31 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
         </Field>
       </Row>
       <Row>
+        <Field text={tx('adv_draw_company')}><input style={{ ...input, width: 180 }} value={company} onChange={(event) => setCompany(event.target.value)} /></Field>
+        <Field text={tx('adv_draw_date')}><input style={{ ...input, width: 110 }} value={drawingDate} onChange={(event) => setDrawingDate(event.target.value)} /></Field>
+        <Field text={tx('adv_draw_logo')}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input
+              type="file"
+              accept="image/*"
+              data-draw-logo
+              style={{ fontSize: 11, maxWidth: 160 }}
+              onChange={(event) => { onLogoFile(event.target.files?.[0]); event.currentTarget.value = '' }}
+            />
+            {logo && (
+              <>
+                <img src={logo.dataUrl} alt="" data-draw-logo-preview style={{ height: 26, maxWidth: 52, objectFit: 'contain', background: 'white', border: '1px solid var(--border)', borderRadius: 3 }} />
+                <button style={button} onClick={() => setLogo(null)}>{tx('adv_delete')}</button>
+              </>
+            )}
+          </div>
+        </Field>
+      </Row>
+      <Row>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={sections} onChange={(event) => setSections(event.target.checked)} /> {tx('adv_draw_sections')}</label>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={dimensions} onChange={(event) => setDimensions(event.target.checked)} /> {tx('adv_draw_dimensions')}</label>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={bom} onChange={(event) => setBom(event.target.checked)} /> {tx('adv_draw_bom')}</label>
+        <label style={{ fontSize: 12 }}><input type="checkbox" checked={separatePages} disabled={partInputs.length < 2} onChange={(event) => setSeparatePages(event.target.checked)} /> {tx('adv_draw_multipage')}</label>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={welding} onChange={(event) => setWelding(event.target.checked)} /> {tx('adv_draw_welding')}</label>
         <Field text={tx('adv_draw_roughness')}>
           <select style={{ ...input, width: 90 }} value={roughness} onChange={(event) => setRoughness(Number(event.target.value))}>
@@ -315,6 +789,22 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
         <Field text={tx('adv_draw_projection')}>
           <select style={input} value={projection} onChange={(event) => setProjection(event.target.value as 'first' | 'third')}>
             <option value="first">ISO-E</option><option value="third">ISO-A</option>
+          </select>
+        </Field>
+      </Row>
+      <Row>
+        <Field text={tx('adv_draw_arrow_style')}>
+          <select style={input} value={dimensionArrow} onChange={(event) => setDimensionArrow(event.target.value as DimensionArrow)}>
+            <option value="arrow">{tx('adv_draw_arrow_filled')}</option>
+            <option value="open">{tx('adv_draw_arrow_open')}</option>
+            <option value="tick">{tx('adv_draw_arrow_tick')}</option>
+          </select>
+        </Field>
+        <Field text={tx('adv_draw_tolerance_style')}>
+          <select style={input} value={dimensionTolerance} onChange={(event) => setDimensionTolerance(event.target.value as DimensionTolerance)}>
+            <option value="symmetric">{tx('adv_draw_tol_symmetric')}</option>
+            <option value="limits">{tx('adv_draw_tol_limits')}</option>
+            <option value="basic">{tx('adv_draw_tol_basic')}</option>
           </select>
         </Field>
       </Row>
@@ -334,23 +824,185 @@ function DrawingsTab({ meshes, onExport, onToast }: AdvancedToolsDialogProps) {
               <Field text={tx('adv_draw_by')}>
                 <input style={{ ...input, width: 90 }} value={row.author} onChange={(event) => setRevisions(revisions.map((entry, position) => position === index ? { ...entry, author: event.target.value } : entry))} />
               </Field>
-              <button style={button} title={tx('adv_delete')} aria-label={tx('adv_delete')} onClick={() => setRevisions(revisions.filter((_, position) => position !== index))}>✕</button>
+              <button data-draw-rev-del style={button} title={tx('adv_delete')} aria-label={tx('adv_delete')} onClick={() => setRevisions(revisions.filter((_, position) => position !== index))}>✕</button>
             </div>
           ))}
           <button
+            data-draw-rev-add
             style={button}
             onClick={() => setRevisions([...revisions, { rev: String.fromCharCode(65 + revisions.length), date: new Date().toISOString().slice(0, 10), description: '', author: 'SymCad' }])}
           >+ {tx('adv_draw_rev')}</button>
         </div>
       </div>
       <Row>
-        <button style={button} onClick={() => exportAs('pdf')}>{tx('adv_draw_export_pdf')}</button>
-        <button style={button} onClick={() => exportAs('dxf')}>{tx('adv_draw_export_dxf')}</button>
-        <button style={button} onClick={() => exportAs('csv')}>{tx('adv_draw_export_csv')}</button>
+        <button data-draw-export="pdf" style={button} onClick={() => exportAs('pdf')}>{tx('adv_draw_export_pdf')}</button>
+        <button data-draw-preview style={button} onClick={previewPdf}>{tx('adv_draw_preview')}</button>
+        <button data-draw-print style={button} onClick={() => setPrintOpen(true)}>{tx('adv_draw_print')}</button>
+        <button data-draw-export="dxf" style={button} onClick={() => exportAs('dxf')}>{tx('adv_draw_export_dxf')}</button>
+        <button data-draw-export="csv" style={button} onClick={() => exportAs('csv')}>{tx('adv_draw_export_csv')}</button>
       </Row>
+      {pdfPreviewUrl && (
+        <div style={{ marginBottom: 10, border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 10px', borderBottom: '1px solid var(--border)' }}>
+            <strong style={{ fontSize: 12 }}>{tx('adv_draw_preview_title')}</strong>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button style={button} onClick={() => { exportAs('pdf'); setPdfPreviewUrl(null) }}>{tx('adv_draw_preview_save')}</button>
+              <button style={button} onClick={() => setPdfPreviewUrl(null)}>{tx('adv_draw_preview_close')}</button>
+            </div>
+          </div>
+          <iframe data-pdf-preview title={tx('adv_draw_preview_title')} src={pdfPreviewUrl} style={{ width: '100%', height: 420, border: 0, background: 'white' }} />
+        </div>
+      )}
+      {printOpen && (
+        <div role="dialog" aria-label={tx('adv_draw_print_check')} style={{ position: 'fixed', inset: 0, zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--overlay)' }} onClick={() => setPrintOpen(false)}>
+          <div style={{ background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: 10, padding: 16, width: 440, maxWidth: '92vw' }} onClick={(event) => event.stopPropagation()}>
+            <strong>{tx('adv_draw_print_check')}</strong>
+            <p style={{ fontSize: 12, margin: '8px 0' }}>
+              {sheet ? tx('adv_draw_print_check_help', { width: Math.round(sheet.width), height: Math.round(sheet.height), scale: `1:${Math.round(sheet.scale * 100) / 100}` }) : tx('adv_need_body')}
+            </p>
+            <div style={{ fontSize: 11, marginBottom: 4 }}>100 mm</div>
+            <div data-print-ruler style={{ width: '100mm', height: 8, border: '1px solid var(--text)', borderTop: 'none', marginBottom: 12 }} />
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button style={button} onClick={() => setPrintOpen(false)}>{tx('adv_draw_preview_close')}</button>
+              <button style={button} onClick={printDrawing}>{tx('adv_draw_print_go')}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {svg
         ? <div style={{ border: '1px solid var(--border)', borderRadius: 6, overflow: 'hidden', background: 'white' }} dangerouslySetInnerHTML={{ __html: svg }} />
         : <p style={{ fontSize: 12 }}>{tx('adv_need_body')}</p>}
+    </div>
+  )
+}
+
+function InspectTab({ meshes, selectedId }: AdvancedToolsDialogProps) {
+  const { t } = useTranslation()
+  const tx = (key: string) => t(`ui.${key}`, { defaultValue: key })
+  const [bodyId, setBodyId] = useState(selectedId ?? meshes[0]?.id ?? '')
+  const [compareId, setCompareId] = useState('')
+  const [axis, setAxis] = useState<InspectAxis>('y')
+  const [minDraft, setMinDraft] = useState(1)
+  useEffect(() => {
+    if (bodyId && meshes.some((mesh) => mesh.id === bodyId)) return
+    setBodyId(selectedId ?? meshes[0]?.id ?? '')
+  }, [meshes, selectedId, bodyId])
+  const body = meshes.find((mesh) => mesh.id === bodyId) ?? null
+  const other = meshes.find((mesh) => mesh.id === compareId && mesh.id !== bodyId) ?? null
+  const metrics = useMemo(() => {
+    if (!body) return null
+    const geometry = mmGeometry(body.geometry, millimetresPerUnit(body))
+    const result = bodyMetrics(geometry)
+    geometry.dispose()
+    return result
+  }, [body])
+  const draft = useMemo(() => {
+    if (!body) return null
+    const geometry = mmGeometry(body.geometry, millimetresPerUnit(body))
+    const result = draftAnalysis(geometry, axis, minDraft)
+    geometry.dispose()
+    return result
+  }, [body, axis, minDraft])
+  const surfaces = useMemo(() => {
+    if (!body) return null
+    const geometry = mmGeometry(body.geometry, millimetresPerUnit(body))
+    const result = surfaceAnalysis(geometry)
+    geometry.dispose()
+    return result
+  }, [body])
+  const comparison = useMemo(() => {
+    if (!body || !other) return null
+    const first = mmGeometry(body.geometry, millimetresPerUnit(body))
+    const second = mmGeometry(other.geometry, millimetresPerUnit(other))
+    const result = compareBodies({ geometry: first }, { geometry: second })
+    first.dispose()
+    second.dispose()
+    return result
+  }, [body, other])
+  const fmt = (value: number, digits = 2) => (Number.isFinite(value) ? value.toFixed(digits) : '—')
+  const point = (values: number[], digits = 2) => values.map((value) => fmt(value, digits)).join(', ')
+  if (!body) return <p style={{ fontSize: 12 }} data-insp-empty>{tx('adv_insp_none')}</p>
+  return (
+    <div>
+      <Note text={tx('adv_insp_help')} />
+      <Row>
+        <Field text={tx('adv_insp_body')}>
+          <select style={input} data-insp-body value={bodyId} onChange={(event) => setBodyId(event.target.value)}>
+            {meshes.map((mesh) => <option key={mesh.id} value={mesh.id}>{mesh.name}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('adv_insp_compare_with')}>
+          <select style={input} data-insp-compare value={compareId} onChange={(event) => setCompareId(event.target.value)}>
+            <option value="">—</option>
+            {meshes.filter((mesh) => mesh.id !== bodyId).map((mesh) => <option key={mesh.id} value={mesh.id}>{mesh.name}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('adv_insp_pull_axis')}>
+          <select style={input} data-insp-axis value={axis} onChange={(event) => setAxis(event.target.value as InspectAxis)}>
+            {(['x', 'y', 'z'] as InspectAxis[]).map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}
+          </select>
+        </Field>
+        <Field text={tx('adv_insp_min_draft')}>
+          <input style={{ ...input, width: 80 }} data-insp-min-draft type="number" min={0} max={89} step={0.5} value={minDraft} onChange={(event) => setMinDraft(Number(event.target.value))} />
+        </Field>
+      </Row>
+      {metrics && (
+        <section data-insp-metrics style={{ marginBottom: 12 }}>
+          <strong style={{ fontSize: 12.5 }}>{tx('adv_insp_mass')}</strong>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              <tr><td style={cell}>{tx('adv_insp_volume')}</td><td style={cell} data-insp-volume>{fmt(metrics.volumeCm3)}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_area')}</td><td style={cell} data-insp-area>{fmt(metrics.areaCm2)}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_center')}</td><td style={cell} data-insp-center>{point(metrics.centerOfMass)}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_bbox')}</td><td style={cell} data-insp-bbox>{point(metrics.bboxSize)}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_triangles')}</td><td style={cell}>{metrics.triangles}</td></tr>
+            </tbody>
+          </table>
+        </section>
+      )}
+      {draft && (
+        <section data-insp-draft style={{ marginBottom: 12 }}>
+          <strong style={{ fontSize: 12.5 }}>{tx('adv_insp_draft')}</strong>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              <tr><td style={cell}>{tx('adv_insp_positive')}</td><td style={cell} data-insp-positive>{fmt(draft.positivePct, 1)}% · {fmt(draft.positiveAreaCm2)} cm²</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_insufficient')}</td><td style={cell} data-insp-insufficient>{fmt(draft.insufficientPct, 1)}% · {fmt(draft.insufficientAreaCm2)} cm²</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_undercut')}</td><td style={cell} data-insp-undercut>{fmt(draft.undercutPct, 1)}% · {fmt(draft.undercutAreaCm2)} cm²</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_cap')}</td><td style={cell}>{draft.counts.cap} · {fmt(draft.capAreaCm2)} cm²</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_draft_range')}</td><td style={cell} data-insp-draft-range>{fmt(draft.minDraftDeg, 1)} … {fmt(draft.maxDraftDeg, 1)}</td></tr>
+            </tbody>
+          </table>
+        </section>
+      )}
+      {surfaces && (
+        <section data-insp-surfaces style={{ marginBottom: 12 }}>
+          <strong style={{ fontSize: 12.5 }}>{tx('adv_insp_surfaces')}</strong>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              <tr><td style={cell}>{tx('adv_insp_planar_faces')}</td><td style={cell} data-insp-planar>{surfaces.planarFaces}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_curved_regions')}</td><td style={cell} data-insp-curved>{surfaces.curvedRegions}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_sharp_edges')}</td><td style={cell} data-insp-sharp>{surfaces.sharpEdges}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_smooth_edges')}</td><td style={cell} data-insp-smooth>{surfaces.smoothEdges}</td></tr>
+            </tbody>
+          </table>
+        </section>
+      )}
+      {comparison && other && (
+        <section data-insp-compare-result style={{ marginBottom: 12 }}>
+          <strong style={{ fontSize: 12.5 }}>{tx('adv_insp_compare')}: {other.name}</strong>
+          <p data-insp-compare-status style={{ fontSize: 12, color: comparison.identical ? 'var(--accent)' : '#e0a05a', margin: '4px 0' }}>
+            {tx(comparison.identical ? 'adv_insp_identical' : 'adv_insp_different')}
+          </p>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              <tr><td style={cell}>{tx('adv_insp_delta_volume')}</td><td style={cell} data-insp-delta-volume>{fmt(comparison.deltaVolumeCm3)}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_delta_area')}</td><td style={cell}>{fmt(comparison.deltaAreaCm2)}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_delta_center')}</td><td style={cell}>{fmt(comparison.deltaCenterMm)}</td></tr>
+              <tr><td style={cell}>{tx('adv_insp_delta_bbox')}</td><td style={cell}>{fmt(comparison.deltaBboxMm)}</td></tr>
+            </tbody>
+          </table>
+        </section>
+      )}
     </div>
   )
 }
@@ -872,11 +1524,20 @@ function ScriptTab({ onAddGeometry, onExport, onToast }: AdvancedToolsDialogProp
   return (
     <div>
       <Note text={tx('adv_script_help')} />
+      <div data-script-library style={{ marginBottom: 8 }}>
+        <div style={{ fontSize: 12, marginBottom: 4 }}>{tx('adv_script_examples')}</div>
+        <Row>
+          {SCRIPT_EXAMPLES.map((example) => (
+            <button key={example.id} data-script-example={example.id} style={button} onClick={() => setCode(example.code)}>{tx(example.titleKey)}</button>
+          ))}
+        </Row>
+      </div>
       <textarea style={{ ...input, minHeight: 200, fontFamily: 'ui-monospace, monospace' }} value={code} onChange={(event) => setCode(event.target.value)} />
       <Row>
-        <button style={button} onClick={run}>{tx('adv_script_run')}</button>
-        <button style={button} onClick={() => setCode(EXAMPLE_SCRIPT)}>{tx('adv_script_example')}</button>
+        <button data-script-run style={button} onClick={run}>{tx('adv_script_run')}</button>
+        <button data-script-reset style={button} onClick={() => setCode(EXAMPLE_SCRIPT)}>{tx('adv_script_example')}</button>
         <button
+          data-script-insert
           style={{ ...button, opacity: result?.meshes.length ? 1 : 0.5, cursor: result?.meshes.length ? 'pointer' : 'default' }}
           disabled={!result?.meshes.length}
           onClick={() => {
@@ -891,7 +1552,7 @@ function ScriptTab({ onAddGeometry, onExport, onToast }: AdvancedToolsDialogProp
       <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12 }}>
         {(result?.files ?? []).map((file) => (
           <li key={file.name}>
-            <button style={button} onClick={() => onExport({ data: file.contents, encoding: 'utf8', suggestedName: file.name, title: file.name })}>{file.name}</button>
+            <button data-script-file={file.name} style={button} onClick={() => onExport({ data: file.contents, encoding: 'utf8', suggestedName: file.name, title: file.name })}>{file.name}</button>
           </li>
         ))}
       </ul>

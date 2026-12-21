@@ -5,30 +5,44 @@ import { useAppStore, type IconColorMode, type IconLabelMode } from '../../store
 import { CommandGlyph, type IconRole } from '../../icons/registry'
 import type { CommandIconName } from '../../../shared/ipc'
 import {
-  RIBBON_COMMANDS, RIBBON_TABS, TAB_GROUPS, humanizeCommand, moveItem, seededOrder,
+  RIBBON_COMMANDS, RIBBON_TABS, TAB_GROUPS, humanizeCommand, moveItem, seededOrder, type RibbonEntry,
 } from '../ribbon/commands'
 import { SettingsCard, SettingsRow, Segmented, Select, Slider, Switch, ColorField, ActionButton } from './controls'
 
 const roleByCommand = new Map<CommandIconName, IconRole>()
+/** First ribbon entry per icon id, so the icon list uses the same translated label as the ribbon. */
+const commandByIcon = new Map<CommandIconName, RibbonEntry>()
 for (const tab of RIBBON_TABS) {
   for (const group of TAB_GROUPS[tab]) {
     for (const entry of group.entries) {
       if (!roleByCommand.has(entry.name)) roleByCommand.set(entry.name, entry.role)
+      if (!commandByIcon.has(entry.name)) commandByIcon.set(entry.name, entry)
     }
   }
 }
 
 export default function IconSettings({ iconThemes, onReloadIconThemes }: { iconThemes: { id: string; label: string }[]; onReloadIconThemes: () => Promise<void> }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const store = useAppStore()
   const [query, setQuery] = useState('')
   const [packBusy, setPackBusy] = useState<'import' | 'reload' | ''>('')
   const [packStatus, setPackStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const order = seededOrder(store.iconOrder, RIBBON_COMMANDS) as CommandIconName[]
+  const commandLabel = (name: CommandIconName) => {
+    const entry = commandByIcon.get(name)
+    if (!entry) return humanizeCommand(name)
+    return t(`app.${entry.key}`, { defaultValue: entry.label })
+  }
+  const filterText = (name: CommandIconName) => {
+    const entry = commandByIcon.get(name)
+    return `${commandLabel(name)} ${entry?.label ?? ''} ${entry?.key ?? ''} ${name} ${humanizeCommand(name)}`.toLowerCase()
+  }
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    return needle ? order.filter((name) => name.toLowerCase().includes(needle)) : order
-  }, [order, query])
+    return needle ? order.filter((name) => filterText(name).includes(needle)) : order
+    // Labels change with the active language, so the filter follows it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order, query, t, i18n.language])
 
   const importPack = async () => {
     setPackBusy('import')
@@ -183,7 +197,7 @@ export default function IconSettings({ iconThemes, onReloadIconThemes }: { iconT
                 <span className="su-order-glyph">
                   <CommandGlyph name={name} fallback={Box} role={roleByCommand.get(name) ?? 'solid'} size={18} />
                 </span>
-                <span className="su-order-label">{humanizeCommand(name)}</span>
+                <span className="su-order-label" title={commandLabel(name)}>{commandLabel(name)}</span>
                 <span className="su-order-moves">
                   <button type="button" title={t('ui.icons_move_up')} aria-label={t('ui.icons_move_up')} disabled={position <= 0} onClick={() => move(name, -1)}><ChevronUp size={14} /></button>
                   <button type="button" title={t('ui.icons_move_down')} aria-label={t('ui.icons_move_down')} disabled={position >= order.length - 1} onClick={() => move(name, 1)}><ChevronDown size={14} /></button>

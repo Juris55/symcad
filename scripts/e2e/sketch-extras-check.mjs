@@ -225,10 +225,37 @@ try {
   const traceIds = info.entityIds || []
   check(traceIds.length === info.entities && new Set(traceIds).size === traceIds.length, 'AutoTrace line ids are unique', { entities: info.entities, ids: new Set(traceIds).size })
   await waitFor(async () => await client.evaluate("!document.querySelector('[data-sketch-autotrace]')?.disabled"), 'AutoTrace ready again')
+  const toggleOn = await client.evaluate("document.querySelector('[data-sketch-autotrace]')?.getAttribute('aria-pressed')")
+  check(toggleOn === 'true', 'AutoTrace button shows the on state', { toggleOn })
   await client.evaluate("(() => { document.querySelector('[data-sketch-autotrace]')?.click(); return true })()")
-  await sleep(600)
+  await waitFor(async () => ((await sketchInfo())?.traceLines ?? 0) === 0, 'AutoTrace off removes lines')
+  await sleep(250)
+  const offInfo = await sketchInfo()
+  const toggleOff = await client.evaluate("document.querySelector('[data-sketch-autotrace]')?.getAttribute('aria-pressed')")
+  check(offInfo.entities === beforeTrace && toggleOff === 'false', 'AutoTrace button turns off and removes traced lines', { beforeTrace, entities: offInfo.entities, toggleOff })
+  await client.evaluate("(() => { document.querySelector('[data-sketch-autotrace]')?.click(); return true })()")
+  await waitFor(async () => ((await sketchInfo())?.traceLines ?? 0) > 0, 'AutoTrace on again')
+  await sleep(300)
   const repeated = await sketchInfo()
-  check(repeated.entities === info.entities && repeated.traceLines === info.traceLines, 'Repeated AutoTrace on the same picture adds no duplicate lines', { before: info.entities, after: repeated.entities })
+  check(repeated.entities === beforeTrace + repeated.traceLines && repeated.traceLines === info.traceLines, 'Turning AutoTrace on again adds no duplicate lines', { before: info.entities, after: repeated.entities })
+
+  // Turning AutoTrace off while a width re-trace is pending must stay off.
+  await client.evaluate(`(() => {
+    const input = document.querySelector('[data-sketch-picture-width]')
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    set.call(input, '90')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    document.querySelector('[data-sketch-autotrace]')?.click()
+    return true
+  })()`)
+  await sleep(500)
+  const cancelled = await sketchInfo()
+  const cancelledPressed = await client.evaluate("document.querySelector('[data-sketch-autotrace]')?.getAttribute('aria-pressed')")
+  check(cancelled.traceLines === 0 && cancelledPressed === 'false', 'Turning AutoTrace off cancels a pending width re-trace', { traceLines: cancelled.traceLines, cancelledPressed })
+  await client.evaluate("(() => { document.querySelector('[data-sketch-autotrace]')?.click(); return true })()")
+  await waitFor(async () => ((await sketchInfo())?.traceLines ?? 0) > 0, 'AutoTrace on after cancel')
+  await sleep(300)
 
   const png2 = await client.evaluate(`(() => {
     const canvas = document.createElement('canvas')
@@ -262,13 +289,14 @@ try {
     return 'ok'
   })()`)
   await waitFor(async () => await client.evaluate("Boolean(window.__secondPic) && document.querySelector('[data-sketch-picture-image]')?.getAttribute('href') === window.__secondPic"), 'second picture preview')
-  const beforeSecond = await sketchInfo()
-  await client.evaluate("(() => { document.querySelector('[data-sketch-autotrace]')?.click(); return true })()")
-  await waitFor(async () => ((await sketchInfo())?.traceLines ?? 0) > beforeSecond.traceLines, 'second AutoTrace lines')
+  await waitFor(async () => {
+    const current = await sketchInfo()
+    return (current?.traceLines ?? 0) > 0 && current.entities > beforeTrace
+  }, 'second AutoTrace lines')
   await sleep(300)
   info = await sketchInfo()
   const allIds = info.entityIds || []
-  check(inputSet2 === 'ok' && info.entities > beforeSecond.entities && allIds.length === info.entities && new Set(allIds).size === allIds.length, 'A second traced picture adds lines with unique ids', { before: beforeSecond.entities, after: info.entities, ids: new Set(allIds).size })
+  check(inputSet2 === 'ok' && info.entities > beforeTrace && allIds.length === info.entities && new Set(allIds).size === allIds.length, 'A second picture with AutoTrace on adds lines with unique ids', { before: beforeTrace, after: info.entities, ids: new Set(allIds).size })
 
   // ── 4. The picture is saved with the sketch and survives close/reopen ───
   const savedHref = await client.evaluate("document.querySelector('[data-sketch-picture-image]')?.getAttribute('href') || ''")
@@ -281,7 +309,7 @@ try {
     input.dispatchEvent(new Event('change', { bubbles: true }))
     return true
   })()`)
-  await sleep(250)
+  await sleep(700)
   await client.evaluate("(() => { document.querySelector('.sketch-head-actions button:last-child')?.click(); return true })()")
   await waitFor(async () => await client.evaluate("!document.querySelector('.sketch-canvas svg')"), 'sketch closed after picture')
   const savedWithPicture = await client.evaluate("(() => { const s = window.symcadDebugState().sketches || []; return s.find((entry) => entry.hasPicture) || null })()")

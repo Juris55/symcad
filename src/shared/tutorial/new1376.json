@@ -1,0 +1,90 @@
+{
+  "lv": {
+    "t_new_1376": "Jaunie rīki 0.13.76",
+    "s_new_1376": "Seši jauni rīki 0.13.76 versijā: Riba un Caurule detaļu veidotājā, Pārbaude ar masu, slīpumu, virsmām un salīdzinājumu, URDF eksports montāžām, palīgģeometrijas rādīšana un daudzu malu noapaļošanas priekšskatījums.",
+    "detail_new_01376": "Detaļu veidotājā pievienota Riba un Caurule. Caurulei iestata ārējo diametru, sienas biezumu un garumu, un tā paliek rediģējama. Cietvielu cilnē atvērtā Pārbaude rāda ķermeņa tilpumu, laukumu, masas centru, ietverošo kasti, slīpuma analīzi pa asi un virsmu tipus, kā arī divu ķermeņu salīdzinājumu. Papildu rīkos STEP / IGES cilnē ir URDF eksports montāžām: katra redzamā ķermeņa saite, fiksēti savienojumi, kastes kolīzijas un inerce metros. Iestatījumos → Ģeometrija var izslēgt palīgģeometrijas rādīšanu skicē. Noapaļojot vai šķautņojot daudzas malas (vairāk par sešām), priekšskatījums ir apturēts, līdz nospiežat “Priekšskatīt”, lai programma paliktu atsaucīga.",
+    "st_new_1": "Cietvielu cilnē atveriet “Detaļu veidotāju” un kreisajā sarakstā izvēlieties “Riba”. Iestatiet ribas garumu, augstumu un biezumu, tad spiediet “Izveidot detaļu”.",
+    "st_new_2": "Tajā pašā sarakstā izvēlieties “Caurule”. Ievadiet ārējo diametru, sienas biezumu un garumu — caurule tiek pievienota scenai kā rediģējama detaļa.",
+    "st_new_3": "Lentē spiediet “Papildu rīki” un atveriet cilni “Pārbaude”. Izvēlieties ķermeni un salīdzināšanai otru ķermeni: redzēsiet tilpumu, masas centru, slīpuma analīzi pa X, Y vai Z asi un virsmu tipus.",
+    "st_new_4": "Tajā pašā logā atveriet cilni “STEP / IGES” un spiediet “Eksportēt URDF”. Tiks sagatavots montāžas robota apraksts ar saitēm, fiksētiem savienojumiem, kastes kolīzijām un inerci.",
+    "st_new_5": "Atveriet Iestatījumus un sadaļu “Ģeometrija”. Ar slēdzi “Rādīt palīgģeometriju” var paslēpt vai parādīt palīglīnijas un punktus skicē.",
+    "st_new_6": "Atveriet “Noapaļot” vai “Šķautņot” un atzīmējiet daudzas malas (vairāk par sešām). Priekšskatījums tiks apturēts — nospiediet “Priekšskatīt”, lai to aprēķinātu, un pēc tam “Piemērot”."
+  },
+  "en": {
+    "t_new_1376": "New tools in 0.13.76",
+    "s_new_1376": "Six new tools in 0.13.76: Rib and Pipe in the part builder, Inspect with mass, draft, surfaces and comparison, URDF export for assemblies, construction geometry visibility and the many-edge fillet preview.",
+    "detail_new_01376": "The part builder adds Rib and Pipe. A pipe takes an outer diameter, wall thickness and length and stays editable. The new Inspect tab in Advanced tools shows body volume, area, centre of mass, bounding box, draft analysis along an axis and surface types, plus a comparison of two bodies. The STEP / IGES tab adds URDF export for assemblies: one link per visible body, fixed joints, box colliders and inertia in metres. Settings → Geometry can hide construction lines and points in sketches. When filleting or chamfering many edges (more than six), the preview pauses until you click Preview so the app stays responsive.",
+    "st_new_1": "On the Solid tab open Part builder and choose Rib in the left list. Set rib length, height and thickness, then click Create part.",
+    "st_new_2": "In the same list choose Pipe. Enter the outer diameter, wall thickness and length — the pipe is added to the scene as an editable part.",
+    "st_new_3": "On the ribbon click Advanced tools and open the Inspect tab. Pick a body and a second body to compare: you see volume, centre of mass, draft analysis along the X, Y or Z axis and surface types.",
+    "st_new_4": "In the same dialog open the STEP / IGES tab and click Export URDF. It prepares a robot description of the assembly with links, fixed joints, box colliders and inertia.",
+    "st_new_5": "Open Settings and the Geometry section. The switch Show construction geometry hides or shows construction lines and points in a sketch.",
+    "st_new_6": "Open Fillet or Chamfer and select many edges (more than six). The preview pauses — click Preview to calculate it, then Apply."
+  },
+  "ru": {
+    "t_new_1376": "Новые инструменты 0.13.76",
+    "s_new_1376": "Шесть новых инструментов в версии 0.13.76: Ребро и Труба в конструкторе деталей, Проверка с массой, уклоном, поверхностями и сравнением, экспорт URDF для сборок, показ вспомогательной геометрии и предпросмотр скругления многих кромок.",
+    "detail_new_01376": "В конструкторе деталей добавлены Ребро и Труба. Для трубы задаются наружный диаметр, толщина стенки и длина, деталь остаётся редактируемой. Новая вкладка Проверка в дополнительных инструментах показывает объём, площадь, центр масс, габаритную рамку, анализ уклона по оси и типы поверхностей, а также сравнение двух тел. На вкладке STEP / IGES появился экспорт URDF для сборок: одна связь на каждое видимое тело, неподвижные соединения, коробки столкновений и инерция в метрах. В Настройках → Геометрия можно скрыть вспомогательные линии и точки в эскизе. При скруглении или фаске многих кромок (больше шести) предпросмотр приостанавливается до нажатия «Предпросмотр», чтобы программа не тормозила.",
+    "st_new_1": "На вкладке Твёрдое тело откройте Конструктор деталей и выберите в левом списке «Ребро». Задайте длину, высоту и толщину ребра, затем нажмите «Создать деталь».",
+    "st_new_2": "В том же списке выберите «Труба». Введите наружный диаметр, толщину стенки и длину — труба добавится на сцену как редактируемая деталь.",
+    "st_new_3": "На ленте нажмите «Дополнительные инструменты» и откройте вкладку «Проверка». Выберите тело и второе тело для сравнения: видны объём, центр масс, анализ уклона по оси X, Y или Z и типы поверхностей.",
+    "st_new_4": "В том же окне откройте вкладку «STEP / IGES» и нажмите «Экспорт URDF». Будет подготовлено описание робота для сборки со связями, неподвижными соединениями, коробками столкновений и инерцией.",
+    "st_new_5": "Откройте Настройки и раздел «Геометрия». Переключатель «Показывать вспомогательную геометрию» скрывает или показывает вспомогательные линии и точки в эскизе.",
+    "st_new_6": "Откройте «Скругление» или «Фаска» и выберите много кромок (больше шести). Предпросмотр приостановится — нажмите «Предпросмотр», чтобы его рассчитать, затем «Применить»."
+  },
+  "de": {
+    "t_new_1376": "Neue Werkzeuge in 0.13.76",
+    "s_new_1376": "Sechs neue Werkzeuge in 0.13.76: Rippe und Rohr im Teile-Baukasten, Prüfen mit Masse, Entformung, Flächen und Vergleich, URDF-Export für Baugruppen, Sichtbarkeit der Hilfsgeometrie und die Vorschau beim Runden vieler Kanten.",
+    "detail_new_01376": "Der Teile-Baukasten enthält jetzt Rippe und Rohr. Beim Rohr werden Außendurchmesser, Wandstärke und Länge eingestellt; das Teil bleibt bearbeitbar. Die neue Registerkarte Prüfen in den Zusatzwerkzeugen zeigt Volumen, Fläche, Schwerpunkt, Begrenzungsrahmen, Entformungsanalyse entlang einer Achse und Flächentypen sowie den Vergleich zweier Körper. Die Registerkarte STEP / IGES bietet nun den URDF-Export für Baugruppen: ein Link pro sichtbarem Körper, feste Gelenke, Quader-Kollisionen und Trägheit in Metern. Unter Einstellungen → Geometrie lässt sich die Anzeige der Hilfsgeometrie in Skizzen ausblenden. Beim Runden oder Fasen vieler Kanten (mehr als sechs) pausiert die Vorschau, bis Sie auf Vorschau klicken, damit die App bedienbar bleibt.",
+    "st_new_1": "Öffnen Sie auf der Registerkarte Volumenkörper den Teile-Baukasten und wählen Sie links Rippe. Stellen Sie Länge, Höhe und Dicke der Rippe ein und klicken Sie auf Teil erstellen.",
+    "st_new_2": "Wählen Sie in derselben Liste Rohr. Geben Sie Außendurchmesser, Wandstärke und Länge ein — das Rohr wird als bearbeitbares Teil zur Szene hinzugefügt.",
+    "st_new_3": "Klicken Sie im Menüband auf Zusatzwerkzeuge und öffnen Sie die Registerkarte Prüfen. Wählen Sie einen Körper und einen zweiten zum Vergleich: Sie sehen Volumen, Schwerpunkt, Entformungsanalyse entlang X, Y oder Z und Flächentypen.",
+    "st_new_4": "Öffnen Sie im selben Fenster die Registerkarte STEP / IGES und klicken Sie auf URDF exportieren. Es entsteht eine Roboterbeschreibung der Baugruppe mit Links, festen Gelenken, Quader-Kollisionen und Trägheit.",
+    "st_new_5": "Öffnen Sie Einstellungen und den Abschnitt Geometrie. Der Schalter Hilfsgeometrie anzeigen blendet Hilfslinien und Punkte in der Skizze ein oder aus.",
+    "st_new_6": "Öffnen Sie Runden oder Fasen und wählen Sie viele Kanten (mehr als sechs). Die Vorschau pausiert — klicken Sie auf Vorschau, um sie zu berechnen, und dann auf Anwenden."
+  },
+  "uk": {
+    "t_new_1376": "Нові інструменти 0.13.76",
+    "s_new_1376": "Шість нових інструментів у версії 0.13.76: Ребро й Труба в конструкторі деталей, Перевірка з масою, ухилом, поверхнями та порівнянням, експорт URDF для складань, показ допоміжної геометрії та передперегляд заокруглення багатьох ребер.",
+    "detail_new_01376": "У конструкторі деталей додано Ребро й Трубу. Для труби задають зовнішній діаметр, товщину стінки та довжину, деталь залишається редагованою. Нова вкладка Перевірка в додаткових інструментах показує об’єм, площу, центр мас, габаритну рамку, аналіз ухилу по осі та типи поверхонь, а також порівняння двох тіл. На вкладці STEP / IGES з’явився експорт URDF для складань: одне з’єднання на кожне видиме тіло, нерухомі суглоби, коробки зіткнень та інерція в метрах. У Налаштуваннях → Геометрія можна приховати допоміжні лінії та точки в ескізі. Під час заокруглення чи фаски багатьох ребер (більше шести) передперегляд призупиняється до натискання «Передперегляд», щоб програма не гальмувала.",
+    "st_new_1": "На вкладці Тверде тіло відкрийте Конструктор деталей і виберіть у лівому списку «Ребро». Задайте довжину, висоту й товщину ребра, потім натисніть «Створити деталь».",
+    "st_new_2": "У тому самому списку виберіть «Труба». Введіть зовнішній діаметр, товщину стінки та довжину — труба додається на сцену як редагована деталь.",
+    "st_new_3": "На стрічці натисніть «Додаткові інструменти» й відкрийте вкладку «Перевірка». Виберіть тіло й друге тіло для порівняння: видно об’єм, центр мас, аналіз ухилу по осі X, Y чи Z та типи поверхонь.",
+    "st_new_4": "У тому самому вікні відкрийте вкладку «STEP / IGES» і натисніть «Експортувати URDF». Буде підготовлено опис робота для складання з ланками, нерухомими суглобами, коробками зіткнень та інерцією.",
+    "st_new_5": "Відкрийте Налаштування та розділ «Геометрія». Перемикач «Показувати допоміжну геометрію» приховує або показує допоміжні лінії та точки в ескізі.",
+    "st_new_6": "Відкрийте «Заокруглити» або «Фаска» й виберіть багато ребер (більше шести). Передперегляд призупиниться — натисніть «Передперегляд», щоб його розрахувати, а потім «Застосувати»."
+  },
+  "lt": {
+    "t_new_1376": "Nauji įrankiai 0.13.76",
+    "s_new_1376": "Šeši nauji įrankiai 0.13.76 versijoje: Briauna ir Vamzdis dalių kūrėjuje, Patikra su mase, nuolydžiu, paviršiais ir palyginimu, URDF eksportas rinkiniams, pagalbinės geometrijos rodymas ir daugelio briaunų apvalinimo peržiūra.",
+    "detail_new_01376": "Dalių kūrėjuje pridėta Briauna ir Vamzdis. Vamzdžiui nustatomas išorinis skersmuo, sienelės storis ir ilgis, o dalis lieka redaguojama. Naujame dėkle Patikra rodomas kūno tūris, plotas, masės centras, ribojamasis rėmas, nuolydžio analizė pagal ašį ir paviršių tipai, taip pat dviejų kūnų palyginimas. STEP / IGES dėkle atsirado URDF eksportas rinkiniams: viena grandis kiekvienam matomam kūnui, fiksuoti jungiai, dėžės kolizijos ir inercija metrais. Nustatymuose → Geometrija galima paslėpti pagalbines linijas ir taškus eskize. Apvalinant arba nuožulniuojant daug briaunų (daugiau nei šešias), peržiūra sustabdoma, kol paspausite Peržiūrėti, kad programa nelėtėtų.",
+    "st_new_1": "Dėkle Tvirtas kūnas atidarykite Dalių kūrėją ir kairiajame sąraše pasirinkite Briauną. Nustatykite briaunos ilgį, aukštį ir storį, tada spauskite Kurti dalį.",
+    "st_new_2": "Tame pačiame sąraše pasirinkite Vamzdį. Įveskite išorinį skersmenį, sienelės storį ir ilgį — vamzdis pridedamas į sceną kaip redaguojama dalis.",
+    "st_new_3": "Juostoje spauskite Papildomi įrankiai ir atidarykite dėklą Patikra. Pasirinkite kūną ir antrą kūną palyginimui: matysite tūrį, masės centrą, nuolydžio analizę pagal X, Y arba Z ašį ir paviršių tipus.",
+    "st_new_4": "Tame pačiame lange atidarykite dėklą STEP / IGES ir spauskite Eksportuoti URDF. Bus parengtas rinkinio roboto aprašas su grandimis, fiksuotais jungiais, dėžės kolizijomis ir inercija.",
+    "st_new_5": "Atidarykite Nustatymus ir skyrių Geometrija. Jungiklis Rodyti pagalbinę geometriją paslepia arba parodo pagalbines linijas ir taškus eskize.",
+    "st_new_6": "Atidarykite Apvalinti arba Nuožulninti ir pažymėkite daug briaunų (daugiau nei šešias). Peržiūra sustos — spauskite Peržiūrėti, kad ją apskaičiuotų, o tada Taikyti."
+  },
+  "et": {
+    "t_new_1376": "Uued tööriistad versioonis 0.13.76",
+    "s_new_1376": "Kuus uut tööriista versioonis 0.13.76: Ribbi ja Toru detaili koostajas, Kontroll massi, tõmbenurga, pindade ja võrdlusega, URDF eksport koostudele, abigeomeetria kuvamine ja paljude servade ümardamise eelvaade.",
+    "detail_new_01376": "Detaili koostajasse lisandusid Ribbi ja Toru. Torule määratakse välisläbimõõt, seina paksus ja pikkus ning detail jääb muudetavaks. Uus vahekaart Kontroll lisatööriistades näitab keha ruumala, pindala, massikeset, piirikasti, tõmbenurga analüüsi piki telge ja pinnatüüpe ning kahe keha võrdlust. Vahekaardil STEP / IGES on nüüd URDF eksport koostudele: üks lüli iga nähtava keha kohta, fikseeritud liited, kastikollisaatorid ja inerts meetrites. Seadetes → Geomeetria saab peita abijooned ja -punktid visandis. Paljude servade (rohkem kui kuus) ümardamisel või faasimisel peatub eelvaade, kuni vajutad Eelvaade, et rakendus püsiks reageeriv.",
+    "st_new_1": "Ava vahekaardil Tahkis detaili koostaja ja vali vasakus loendis Ribbi. Määra ribbi pikkus, kõrgus ja paksus, seejärel vajuta Loo detail.",
+    "st_new_2": "Samas loendis vali Toru. Sisesta välisläbimõõt, seina paksus ja pikkus — toru lisatakse stseenile muudetava detailina.",
+    "st_new_3": "Vajuta lindil Lisatööriistad ja ava vahekaart Kontroll. Vali keha ja teine keha võrdlemiseks: näed ruumala, massikeset, tõmbenurga analüüsi piki X-, Y- või Z-telge ja pinnatüüpe.",
+    "st_new_4": "Samas aknas ava vahekaart STEP / IGES ja vajuta Ekspordi URDF. Koostatakse koostu robotikirjeldus lülide, fikseeritud liidete, kastikollisaatorite ja inertsiga.",
+    "st_new_5": "Ava Seaded ja jaotis Geomeetria. Lüliti Näita abigeomeetriat peidab või näitab abijooned ja -punktid visandis.",
+    "st_new_6": "Ava Ümarda või Faasi ja vali palju servi (rohkem kui kuus). Eelvaade peatub — vajuta Eelvaade arvutamiseks ja seejärel Rakenda."
+  },
+  "kk": {
+    "t_new_1376": "0.13.76 жаңа құралдары",
+    "s_new_1376": "0.13.76 нұсқасындағы алты жаңа құрал: бөлшек құрастырғышта Қабырға мен Құбыр, масса, еңіс, беттер және салыстырумен Тексеру, жинақтарға URDF экспорты, көмекші геометрияны көрсету және көп қырларды дөңгелектеу алдын ала қарауы.",
+    "detail_new_01376": "Бөлшек құрастырғышқа Қабырға мен Құбыр қосылды. Құбырға сыртқы диаметр, қабырға қалыңдығы және ұзындық беріледі, бөлшек өңделетін күйде қалады. Қосымша құралдардағы жаңа Тексеру қойындысы дене көлемін, ауданын, масса центрін, қоршау қорабын, ось бойынша еңіс талдауын және бет түрлерін, сондай-ақ екі денені салыстыруды көрсетеді. STEP / IGES қойындысында жинақтарға URDF экспорты бар: әр көрінетін денеге бір буын, бекітілген қосылыстар, қорап соқтығыстары және метрмен инерция. Параметрлер → Геометрия бөлімінде эскиздегі көмекші сызықтар мен нүктелерді жасыруға болады. Көп қырларды (алтаудан көп) дөңгелектегенде немесе фаска жасағанда, қолданба тежелмес үшін алдын ала қарау Алдын ала қарау түймесін басқанша кідіртіледі.",
+    "st_new_1": "Көлемдік дене қойындысында Бөлшек құрастырғышты ашып, сол жақ тізімнен Қабырғаны таңдаңыз. Қабырғаның ұзындығын, биіктігін және қалыңдығын орнатып, Бөлшек құру түймесін басыңыз.",
+    "st_new_2": "Сол тізімнен Құбырды таңдаңыз. Сыртқы диаметрді, қабырға қалыңдығын және ұзындықты енгізіңіз — құбыр өңделетін бөлшек ретінде сахнаға қосылады.",
+    "st_new_3": "Таспада Қосымша құралдар түймесін басып, Тексеру қойындысын ашыңыз. Дене мен салыстыруға екінші денені таңдаңыз: көлем, масса центрі, X, Y немесе Z осі бойынша еңіс талдауы және бет түрлері көрінеді.",
+    "st_new_4": "Сол терезеде STEP / IGES қойындысын ашып, URDF экспорттау түймесін басыңыз. Жинақтың буындары, бекітілген қосылыстары, қорап соқтығыстары және инерциясы бар робот сипаттамасы дайындалады.",
+    "st_new_5": "Параметрлер мен Геометрия бөлімін ашыңыз. Көмекші геометрияны көрсету қосқышы эскиздегі көмекші сызықтар мен нүктелерді жасырады немесе көрсетеді.",
+    "st_new_6": "Дөңгелектеу немесе Фаска ашып, көп қырды (алтаудан көп) таңдаңыз. Алдын ала қарау кідіртіледі — есептеу үшін Алдын ала қарау түймесін, содан кейін Қолдану түймесін басыңыз."
+  }
+}

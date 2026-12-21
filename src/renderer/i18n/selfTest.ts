@@ -21,7 +21,7 @@ export interface SelfTestDictionary {
 }
 
 const lv: SelfTestDictionary = {
-  intro: 'Pārbauda visas programmas daļas: katru ribbon pogu, skices elementus un izmērus, standarta detaļas, noapaļošanu, sķautņošanu, slīpumu, lokšņu metālu, izklājumu un DXF, montāžas pozīcijas, krāsu un malu izmēru saglabāšanos, failu formātus, dokumenta ciklu, iestatījumus un tulkojumus.',
+  intro: 'Pārbauda visas programmas daļas: katru ribbon pogu, skices elementus un izmērus, standarta detaļas, noapaļošanu, šķautņošanu, slīpumu, lokšņu metālu, izklājumu un DXF, montāžas pozīcijas, krāsu un malu izmēru saglabāšanos, failu formātus, dokumenta ciklu, iestatījumus un tulkojumus.',
   run: 'Palaist testus',
   running: 'Notiek pārbaude…',
   again: 'Palaist vēlreiz',

@@ -1,4 +1,4 @@
-export type Theme = 'dark' | 'light' | 'custom'
+export type Theme = 'dark' | 'light' | 'high-contrast' | 'custom'
 
 export interface CustomTheme {
   name: string

@@ -57,14 +57,15 @@ SymCad on nüüd beetaversioonis. See sobib päris tööks, kuid on veel beeta:
   OpenAI-ühilduva endpointi kaudu, mille ise seadistad.
 - **Keeled** — läti, vene, inglise, ukraina, saksa, leedu, eesti ja kasahhi.
 
-## Mis on uus versioonis 0.13.75
+## Mis on uus versioonis 0.13.76
 
-- **Beeta staatus.** Liides, juhend ja dokumentatsioon nimetavad SymCadi nüüd beetaversiooniks.
-- **Kõik kaheksa keelt kontrollitud.** Parandati eesti ja kasahhi sõnastus, AI nimetused ja tehnilised terminid; igal tekstil on tõlge kõigis keeltes.
-- **Nimed on tõlgitud kõikjal.** Detailiredaktor, joonise detailid ja mudelipuu näitavad tõlgitud nimesid, mitte algseid identifikaatoreid; keele vahetamisel uueneb ka lehe keeleatribuut.
-- **Kõik testid rohelised.** 718 testi (714 läbivad, 4 vahele jäetud), sealhulgas lõiketasandi lohistamise kontroll X-, Y- ja Z-teljel.
+- **16 professionaalset funktsiooni.** Nimetatud parameetrid, parameetrite läbivaatus ja variantide võrdlus, nimetatud vaated, seadete profiilid, vaate seaded, lõiketasand ja läbipaistvus, kohalik materjalikogu, mõõtmised ja mass, võrrandikõverad, visandite DXF/SVG import ja eksport, AutoTrace juhtimine, ümber määratavad kiirklahvid, kujunduse atribuudid, ekspordi failinime mall ja tõlgitud ikooninimed.
+- **Simulatsioon.** Detaili tugevus (lineaarne elastne FEA), koostu liikumine liigendite ja kokkupõrke kontrolliga, töö kontroll ja HTML-aruanne.
+- **Kuus uut tööriista.** Rib ja toru detailiredaktoris, vahekaart „Inspect“ (kontroll), URDF eksport, konstruktsioongeomeetria nähtavus ja paljude servade ümardamise eelvaade.
+- **Beetakanal ja lokaliseerimine.** Beeta uuenduskanal, põhiprotsessi dialoogid ja menüüd 8 keeles, Unicode’i ja mitmelehelised PDF-joonised, 3MF eksport ja STL-i ühikute skaleerimine.
+- **Kontrollid.** 825 testi läbitud (4 vahele jäetud), 8 keele auditid ja 200 käsu audit ilma vigadeta.
 
-Täielik nimekiri on failis `docs/release-0.13.75.md`.
+Täielik nimekiri on failis `docs/release-0.13.76.md`.
 
 ## Allalaadimine
 
@@ -120,4 +121,4 @@ komponente. Nende litsentsid on loetletud
 
 ---
 
-**SymCad 0.13.75** · kohalik CAD-keskkond
+**SymCad 0.13.76** · kohalik CAD-keskkond

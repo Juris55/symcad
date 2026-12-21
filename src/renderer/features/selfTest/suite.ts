@@ -154,7 +154,7 @@ const solidCases: SelfTestCase[] = [
       const base = box()
       const edge = detectEdges(base)[0]
       const result = applyEdgeFeature(base.clone(), edge, 'fillet', 5)
-      check(!!result.geometry, `navapaļota mala ${edge.id}`)
+      check(!!result.geometry, `noapaļota mala ${edge.id}`)
       return check(vertexCount(result.geometry!) > vertexCount(base), `rezultātā ${vertexCount(result.geometry!)} virsotnes`)
     },
   },
@@ -234,13 +234,13 @@ const solidCases: SelfTestCase[] = [
       const roundedDelta = volumeOf(rounded.geometry!) - before
       const expectedFillet = (1 - Math.PI / 4) * r * r * edge!.length
       const chamfered = applyEdgeFeature(base.clone(), edge!, 'chamfer', r, 'inner')
-      check(!!chamfered.geometry, 'iekšējā sķautne izveidojās')
+      check(!!chamfered.geometry, 'iekšējā šķautne izveidojās')
       const chamferDelta = volumeOf(chamfered.geometry!) - before
       const expectedChamfer = (r * r) / 2 * edge!.length
       const closeEnough = (actual: number, expected: number) => Math.abs(actual - expected) / expected < 0.02
       return check(
         closeEnough(roundedDelta, expectedFillet) && closeEnough(chamferDelta, expectedChamfer),
-        `R${r}: noapaļojums +${roundedDelta.toFixed(1)} mm³ (gaidīts ${expectedFillet.toFixed(1)}), sķautne +${chamferDelta.toFixed(1)} mm³ (gaidīts ${expectedChamfer.toFixed(1)})`,
+        `R${r}: noapaļojums +${roundedDelta.toFixed(1)} mm³ (gaidīts ${expectedFillet.toFixed(1)}), šķautne +${chamferDelta.toFixed(1)} mm³ (gaidīts ${expectedChamfer.toFixed(1)})`,
         `nepareizs rādiuss: +${roundedDelta.toFixed(1)}/${expectedFillet.toFixed(1)} un +${chamferDelta.toFixed(1)}/${expectedChamfer.toFixed(1)}`,
       )
     },
@@ -257,14 +257,14 @@ const solidCases: SelfTestCase[] = [
     },
   },
   {
-    group: 'Cietvielas', name: 'Sķautņošana divām malām',
+    group: 'Cietvielas', name: 'Šķautņošana divām malām',
     run: () => {
       const base = box()
       const edges = detectEdges(base)
       const chamfered = applyEdgeFeatures(base.clone(), edges.slice(0, 2), 'chamfer', 4)
       const rounded = applyEdgeFeatures(base.clone(), edges.slice(0, 2), 'fillet', 4)
-      check(!!chamfered.geometry, 'sķautne izveidojās')
-      return check(!sameGeometry(chamfered.geometry!, rounded.geometry!), `sķautne → ${vertexCount(chamfered.geometry!)} virsotnes`)
+      check(!!chamfered.geometry, 'šķautne izveidojās')
+      return check(!sameGeometry(chamfered.geometry!, rounded.geometry!), `šķautne → ${vertexCount(chamfered.geometry!)} virsotnes`)
     },
   },
   {

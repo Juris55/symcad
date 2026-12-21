@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 export function SettingsRow({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
   return (
@@ -64,18 +64,61 @@ export function Select({ value, options, onChange, label }: { value: string; opt
 }
 
 export function NumberField({ value, min, max, step = 1, suffix, onChange, label }: { value: number; min: number; max: number; step?: number; suffix?: string; onChange: (value: number) => void; label: string }) {
+  const [draft, setDraft] = useState(String(value))
+  const [focused, setFocused] = useState(false)
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value))
+  }, [value, focused])
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim()
+    if (trimmed === '' || trimmed === '-' || trimmed === '.') {
+      setDraft(String(value))
+      return
+    }
+    const next = Number(trimmed)
+    if (Number.isFinite(next)) {
+      const clamped = Math.min(max, Math.max(min, next))
+      onChange(clamped)
+      setDraft(String(clamped))
+    } else {
+      setDraft(String(value))
+    }
+  }
+
   return (
     <span className="su-number">
       <input
         aria-label={label}
         type="number"
-        value={value}
+        value={focused ? draft : String(value)}
         min={min}
         max={max}
         step={step}
+        onFocus={() => {
+          setFocused(true)
+          setDraft(String(value))
+        }}
         onChange={(event) => {
-          const next = Number(event.currentTarget.value)
-          if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
+          const raw = event.currentTarget.value
+          setDraft(raw)
+          if (raw.trim() === '' || raw.trim() === '-' || raw.trim() === '.') return
+          const next = Number(raw)
+          if (Number.isFinite(next) && next >= min && next <= max) onChange(next)
+        }}
+        onBlur={(event) => {
+          setFocused(false)
+          commit(event.currentTarget.value)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            commit(event.currentTarget.value)
+            event.currentTarget.blur()
+          } else if (event.key === 'Escape') {
+            setDraft(String(value))
+            event.currentTarget.blur()
+          }
         }}
       />
       {suffix ? <small>{suffix}</small> : null}

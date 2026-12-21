@@ -60,14 +60,15 @@ SymCad dabar yra beta versijoje. Jis tinka realiam darbui, bet vis dar yra beta:
 - **Kalbos** — latvių, rusų, anglų, ukrainiečių, vokiečių, lietuvių, estų ir
   kazachų.
 
-## Kas nauja 0.13.75
+## Kas nauja 0.13.76
 
-- **Beta statusas.** Sąsaja, vadovas ir dokumentacija dabar vadina SymCad beta versija.
-- **Patikrintos visos aštuonios kalbos.** Ištaisytos estų ir kazachų frazės, DI pavadinimai ir techniniai terminai; kiekvienas tekstas išverstas visomis kalbomis.
-- **Pavadinimai išversti visur.** Detalių kūrėjas, brėžinių detalės ir modelio medis rodo išverstus pavadinimus, o ne pirminius identifikatorius; keičiant kalbą atnaujinamas ir puslapio kalbos atributas.
-- **Visi testai sėkmingi.** 718 testų (714 sėkmingi, 4 praleisti), įskaitant pjovimo plokštumos vilkimo pagal X, Y ir Z patikras.
+- **16 profesionalių funkcijų.** Vardiniai parametrai, parametrų perrinkimas ir variantų palyginimas, vardiniai vaizdai, nustatymų profiliai, vaizdo nustatymai, pjūvio plokštuma ir permatomumas, vietinė medžiagų biblioteka, matavimai ir masė, lygčių kreivės, eskizų DXF/SVG importas ir eksportas, „AutoTrace“ valdymas, perskiriami sparčiojo klavišai, dizaino savybės, eksporto failo vardo šablonas ir išversti piktogramų pavadinimai.
+- **Simuliacija.** Detalės stiprumas (tiesinis tamprusis FEA), mazgo judėjimas su jungtimis ir susikirtimų tikrinimu, veikimo patikra ir HTML ataskaita.
+- **Šeši nauji įrankiai.** Briauna ir vamzdis dalių redaktoriuje, skirtukas „Inspect“ (patikra), URDF eksportas, konstrukcinės geometrijos matomumas ir daugiasluoksnių briaunų apvalinimo peržiūra.
+- **Beta kanalas ir lokalizacija.** Beta atnaujinimų kanalas, pagrindinio proceso dialogai ir meniu 8 kalbomis, Unicode ir kelių puslapių PDF brėžiniai, 3MF eksportas ir STL matavimo vienetų mastelis.
+- **Patikros.** Išlaikyta 825 testų (4 praleisti), 8 kalbų auditai ir 200 komandų auditas be klaidų.
 
-Visas sąrašas yra `docs/release-0.13.75.md`.
+Visas sąrašas: `docs/release-0.13.76.md`.
 
 ## Atsisiuntimas
 
@@ -122,4 +123,4 @@ licencijos išvardytos [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.75** · vietinė CAD aplinka
+**SymCad 0.13.76** · vietinė CAD aplinka

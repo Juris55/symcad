@@ -9,7 +9,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const languages = process.argv.slice(2).filter((value) => /^(lv|ru|en|de|uk|lt|et|kk)$/.test(value))
 const list = languages.length ? languages : ['lv', 'ru', 'en', 'de', 'uk', 'lt', 'et', 'kk']
 const topics = [
-  { id: 'first-steps', steps: 25, image: true },
+  { id: 'first-steps', steps: 37, image: true },
+  { id: 'whats-new-01376', steps: 16, image: true },
   { id: 'reference-drawing', steps: 7, image: true },
   { id: 'hinges', steps: 5, image: true },
   { id: 'hole-thread-mark', steps: 5, image: true },

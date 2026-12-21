@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { GizmoHelper, GizmoViewport, Html, Line, OrbitControls } from '@react-three/drei'
 import { useTranslation } from 'react-i18next'
@@ -18,6 +18,7 @@ import { useThreadStore } from '../../store/useThreadStore'
 import { buildMountingPlate } from '../../features/geometry/operations'
 import { materialPreset } from '../../features/geometry/materials'
 import { solidColorOf } from '../../features/geometry/solidColors'
+import { setCurrentCameraPose } from '../../features/view/views'
 
 const cameraAngles: Record<Exclude<ViewKind, 'fit' | 'home' | 'zoomIn' | 'zoomOut'>, [number, number]> = {
   front: [0, Math.PI / 2], back: [Math.PI, Math.PI / 2], left: [-Math.PI / 2, Math.PI / 2],
@@ -388,8 +389,13 @@ function ImportedMesh({ mesh, register, onSelect }: { mesh: ImportedMesh; regist
           // colour control seemed broken. The chosen colour is what the user
           // actually sees for both selected and unselected bodies.
           color={color}
-          metalness={preset?.metalness ?? 0.35}
-          roughness={preset?.roughness ?? 0.45}
+          metalness={mesh.metalness ?? preset?.metalness ?? 0.35}
+          roughness={mesh.roughness ?? preset?.roughness ?? 0.45}
+          // Per-body opacity turns a part into glass so a pin or cut inside it
+          // shows through, like SolidCraft's glass appearance.
+          transparent={(mesh.opacity ?? 1) < 1}
+          opacity={mesh.opacity ?? 1}
+          depthWrite={(mesh.opacity ?? 1) >= 1}
           // A live preview keeps the part colour, so the appearance stays editable
           // while a fillet/chamfer/draft is being set up. Selection is a cool tint
           // and glow instead of an edge overlay, which drew every T-junction seam
@@ -795,6 +801,8 @@ function MeasureBoxLines({ box }: { box: THREE.Box3 }) {
 function MeasureOverlay({ unit, selectedMeshId }: { unit: string; selectedMeshId: string | null }) {
   const { t } = useTranslation()
   const points = useToolStore((state) => state.measurePoints)
+  const normals = useToolStore((state) => state.measureNormals)
+  const anchor = useToolStore((state) => state.measureAnchor)
   const distance = useToolStore((state) => state.measureDistance)
   const angle = useToolStore((state) => state.measureAngle)
   const radius = useToolStore((state) => state.measureRadius)
@@ -830,6 +838,18 @@ function MeasureOverlay({ unit, selectedMeshId }: { unit: string; selectedMeshId
         </div>
       </Html>
     </>
+  }
+
+  if (mode === 'planeAngle') {
+    if (!active || !normals.length) return null
+    const label = normals.length < 2 ? t('ui.measure_plane_angle_pick') : `${(angle ?? 0).toFixed(angleDecimals)}°`
+    const normal = normals[normals.length - 1]
+    const position: [number, number, number] = anchor
+      ? [anchor[0] + normal[0] * 0.4, anchor[1] + normal[1] * 0.4 + 0.1, anchor[2] + normal[2] * 0.4]
+      : [0, 1, 0]
+    return <Html position={position} center zIndexRange={[60, 0]} style={{ pointerEvents: 'none' }}>
+      <div className="measure-badge">{label}</div>
+    </Html>
   }
 
   if (!points.length) return null
@@ -922,15 +942,122 @@ function ReferenceOverlay() {
   )
 }
 
-function SectionPlane() {  const enabled = useAppStore((state) => state.sectionEnabled)
+function SectionPlane() {
+  const enabled = useAppStore((state) => state.sectionEnabled)
   const offset = useAppStore((state) => state.sectionOffset)
+  const axis = useAppStore((state) => state.sectionAxis)
+  const flip = useAppStore((state) => state.sectionFlip)
   const { gl } = useThree()
   useEffect(() => {
     gl.localClippingEnabled = true
-    gl.clippingPlanes = enabled
-      ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), offset / sceneMillimetres)]
-      : []
-  }, [gl, enabled, offset])
+    if (!enabled) { gl.clippingPlanes = []; return }
+    const normal = new THREE.Vector3(
+      axis === 'x' ? -1 : 0,
+      axis === 'y' ? -1 : 0,
+      axis === 'z' ? -1 : 0,
+    )
+    let constant = offset / sceneMillimetres
+    if (flip) { normal.negate(); constant = -constant }
+    gl.clippingPlanes = [new THREE.Plane(normal, constant)]
+  }, [gl, enabled, offset, axis, flip])
+  return null
+}
+
+/**
+ * Keeps the camera in sync with preferences and publishes the current camera
+ * pose, angle readout and scale bar for the overlays and named views.
+ */
+function CameraRig({ controlsRef }: { controlsRef: RefObject<OrbitControlsImpl | null> }) {
+  const camera = useThree((state) => state.camera)
+  const size = useThree((state) => state.size)
+  const fov = useAppStore((state) => state.fov)
+  const scaleBarVisible = useAppStore((state) => state.scaleBarVisible)
+  const angleReadoutVisible = useAppStore((state) => state.angleReadoutVisible)
+  const measurementUnit = useAppStore((state) => state.measurementUnit)
+  const last = useRef(0)
+  const lastScale = useRef('')
+  const lastAngles = useRef('')
+
+  useEffect(() => {
+    const perspective = camera as THREE.PerspectiveCamera
+    if (perspective.isPerspectiveCamera && Math.abs(perspective.fov - fov) > 0.01) {
+      perspective.fov = fov
+      perspective.updateProjectionMatrix()
+    }
+  }, [camera, fov])
+
+  useFrame(() => {
+    const now = performance.now()
+    if (now - last.current < 120) return
+    last.current = now
+    const target = controlsRef.current?.target ?? new THREE.Vector3(0, 0.4, 0)
+    setCurrentCameraPose({
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: [target.x, target.y, target.z],
+    })
+
+    const tool = useToolStore.getState()
+    if (angleReadoutVisible) {
+      const perspective = camera as THREE.PerspectiveCamera
+      const direction = camera.position.clone().sub(target).normalize()
+      const pitch = (Math.asin(Math.max(-1, Math.min(1, direction.y))) * 180) / Math.PI
+      const yaw = (Math.atan2(direction.x, direction.z) * 180) / Math.PI
+      const elements = camera.matrixWorld.elements
+      const right = new Vector3(elements[0], elements[1], elements[2])
+      const worldUp = new Vector3(0, 1, 0)
+      const horizontal = new Vector3().crossVectors(worldUp, direction)
+      if (horizontal.lengthSq() < 1e-6) horizontal.set(1, 0, 0)
+      else horizontal.normalize()
+      const vertical = new Vector3().crossVectors(direction, horizontal).normalize()
+      const roll = (-Math.atan2(right.dot(vertical), right.dot(horizontal)) * 180) / Math.PI
+      const angles = {
+        yaw: Math.round(yaw * 10) / 10,
+        pitch: Math.round(pitch * 10) / 10,
+        roll: Math.round(roll * 10) / 10,
+        projection: perspective.isPerspectiveCamera ? 'persp' : 'ortho',
+      }
+      const key = `${angles.yaw}/${angles.pitch}/${angles.roll}/${angles.projection}`
+      if (key !== lastAngles.current) {
+        lastAngles.current = key
+        tool.setViewAngles({ yaw: angles.yaw, pitch: angles.pitch, roll: angles.roll })
+      }
+    } else if (lastAngles.current) {
+      lastAngles.current = ''
+      tool.setViewAngles(null)
+    }
+
+    if (scaleBarVisible && size.height > 0) {
+      const unitMm: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 }
+      const factor = unitMm[measurementUnit] ?? 1
+      const perspective = camera as THREE.PerspectiveCamera
+      const distance = camera.position.distanceTo(target)
+      const ortho = camera as unknown as THREE.OrthographicCamera
+      const worldPerPixel = perspective.isPerspectiveCamera
+        ? (2 * distance * Math.tan((perspective.fov * Math.PI) / 360)) / size.height
+        : ((ortho.top - ortho.bottom) / ortho.zoom) / size.height
+      const mmPerPixel = (worldPerPixel * sceneMillimetres) / factor
+      if (Number.isFinite(mmPerPixel) && mmPerPixel > 0) {
+        const raw = mmPerPixel * 120
+        const exponent = Math.floor(Math.log10(Math.max(1e-9, raw)))
+        const choices = [1, 2, 5, 10]
+        let nice = choices[0] * 10 ** exponent
+        for (const choice of choices) {
+          const candidate = choice * 10 ** exponent
+          if (candidate / mmPerPixel <= 170) nice = candidate
+        }
+        const px = Math.max(12, Math.min(220, nice / mmPerPixel))
+        const label = `${Number(nice.toPrecision(6))} ${measurementUnit}`
+        const key = `${label}/${Math.round(px)}`
+        if (key !== lastScale.current) {
+          lastScale.current = key
+          tool.setScaleBar({ label, pixels: px })
+        }
+      }
+    } else if (lastScale.current) {
+      lastScale.current = ''
+      tool.setScaleBar(null)
+    }
+  })
   return null
 }
 
@@ -1115,13 +1242,17 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
         const ghost = viewportMode === 'ghost'
         const xray = viewportMode === 'xray'
         const skeleton = viewportMode === 'skeleton'
+        const meshId = child.userData.symcadMeshId
+        const meshOpacity = typeof meshId === 'string'
+          ? useMeshStore.getState().meshes.find((entry) => entry.id === meshId)?.opacity ?? 1
+          : 1
         material.wireframe = viewportMode === 'wireframe'
-        material.transparent = ghost || xray || skeleton
+        material.transparent = ghost || xray || skeleton || meshOpacity < 1
         // Ghost is meant for reading shapes through the part. At 0.45 the
         // overlapping front and back skins made it look almost opaque; 0.28
         // keeps the silhouette while letting the inner walls show through.
-        material.opacity = ghost ? 0.28 : xray ? 0.18 : skeleton ? 0.06 : 1
-        material.depthWrite = !(xray || skeleton || ghost)
+        material.opacity = ghost ? 0.28 : xray ? 0.18 : skeleton ? 0.06 : meshOpacity
+        material.depthWrite = !(xray || skeleton || ghost || meshOpacity < 1)
         material.needsUpdate = true
         if (!showEdges) return
         const edges = structuralEdges(child.geometry, skeleton ? 10 : 30)
@@ -1233,6 +1364,14 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
       impl.update()
       return
     }
+    if (viewRequest.kind === 'pose') {
+      if (viewRequest.pose) {
+        camera.position.fromArray(viewRequest.pose.position)
+        impl.target.fromArray(viewRequest.pose.target)
+        impl.update()
+      }
+      return
+    }
     if (viewRequest.kind === 'home') {
       camera.position.set(7, 5.4, 8)
       impl.target.set(0, 0.4, 0)
@@ -1266,6 +1405,14 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
   const pick = (event: ThreeEvent<PointerEvent>) => {
     if (tool !== 'measure') return
     event.stopPropagation()
+    if (useToolStore.getState().measureMode === 'planeAngle') {
+      const face = event.face
+      if (face) {
+        const normal = face.normal.clone().transformDirection(event.object.matrixWorld).normalize()
+        useToolStore.getState().addMeasureNormal([normal.x, normal.y, normal.z], [event.point.x, event.point.y, event.point.z])
+        return
+      }
+    }
     const pointer = event.nativeEvent
     const rect = gl.domElement.getBoundingClientRect()
     const snapped = snapMeasurePoint(
@@ -1306,6 +1453,7 @@ function Scene({ selectedMeshId, onSelectMesh }: { selectedMeshId: string | null
     <MeasureOverlay unit={unit} selectedMeshId={selectedMeshId} />
     <SectionPlane />
     <FpsReporter />
+    <CameraRig controlsRef={controlsRef} />
     <OrbitControls
       ref={controlsRef}
       makeDefault
@@ -1340,9 +1488,15 @@ export default function Viewport({ selectedMeshId = null, onSelectMesh = () => u
   const gridSpacing = useAppStore((state) => state.gridSpacing)
   const viewportBackground = useAppStore((state) => state.viewportBackground)
   const measurementUnit = useAppStore((state) => state.measurementUnit)
+  const fov = useAppStore((state) => state.fov)
+  const scaleBarVisible = useAppStore((state) => state.scaleBarVisible)
+  const angleReadoutVisible = useAppStore((state) => state.angleReadoutVisible)
+  const scaleBar = useToolStore((state) => state.scaleBar)
+  const viewAngles = useToolStore((state) => state.viewAngles)
   const setViewportCanvas = useToolStore((state) => state.setViewportCanvas)
   const tool = useToolStore((state) => state.tool)
   const measureMode = useToolStore((state) => state.measureMode)
+  const measureNormals = useToolStore((state) => state.measureNormals)
   const viewportMode = useToolStore((state) => state.viewportMode)
   const background = viewportBackground !== 'theme' && backgroundOverrides[viewportBackground]
     ? backgroundOverrides[viewportBackground]
@@ -1360,7 +1514,9 @@ export default function Viewport({ selectedMeshId = null, onSelectMesh = () => u
       ? t('ui.measure_size_hint')
       : measureMode === 'angle'
         ? t('ui.measure_angle_hint')
-        : measureMode === 'radius' ? t('ui.measure_radius_hint') : t('app.measureHint')
+        : measureMode === 'planeAngle'
+          ? (measureNormals.length === 1 ? t('ui.measure_plane_angle_pick') : t('ui.measure_plane_angle_hint'))
+          : measureMode === 'radius' ? t('ui.measure_radius_hint') : t('app.measureHint')
   // A lost WebGL context (for example after many instances shared the GPU) can
   // be recovered without restarting the app.
   const [viewportKey, setViewportKey] = useState(0)
@@ -1390,14 +1546,14 @@ export default function Viewport({ selectedMeshId = null, onSelectMesh = () => u
         <span className="viewport-mode">
           <i />
           {tool === 'measure'
-            ? `${t('app.measureTool')} · ${measureMode === 'angle' ? t('ui.measure_angle_mode') : t('ui.measure_distance_mode')}`
+            ? `${t('app.measureTool')} · ${measureMode === 'angle' ? t('ui.measure_angle_mode') : measureMode === 'planeAngle' ? t('ui.measure_plane_angle_mode') : t('ui.measure_distance_mode')}`
             : t('app.solidMode')} · {t(viewportModeKey(viewportMode))}
         </span>
         <span>{measurementUnit} · 1:1</span>
       </div>
       <Canvas
         key={`viewport-${viewportKey}`}
-        camera={{ position: [7, 5.4, 8], fov: 38, near: 0.1, far: 100000 }}
+        camera={{ position: [7, 5.4, 8], fov, near: 0.1, far: 100000 }}
         shadows={groundShadow}
         dpr={dpr}
         gl={{ preserveDrawingBuffer: true, antialias: antialias && graphicsQuality !== 'fastest' }}
@@ -1444,6 +1600,20 @@ export default function Viewport({ selectedMeshId = null, onSelectMesh = () => u
       )}
       {viewCubeVisible && <div className="viewport-cube"><span>{t('app.viewCube')}</span><strong>{t('app.front').slice(0, 1)}</strong><small>{t('app.home')}</small></div>}
       <div className="viewport-compass"><span className="compass-n">Z</span><div /><span className="compass-x">X</span></div>
+      {angleReadoutVisible && viewAngles && (
+        <div className="view-angle-readout" data-view-angles>
+          <span>{t('ui.pro_yaw')} {viewAngles.yaw.toFixed(1)}°</span>
+          <span>{t('ui.pro_pitch')} {viewAngles.pitch.toFixed(1)}°</span>
+          <span>{t('ui.pro_roll')} {viewAngles.roll.toFixed(1)}°</span>
+          <span>{t('ui.pro_persp')}</span>
+        </div>
+      )}
+      {scaleBarVisible && scaleBar && (
+        <div className="scale-bar" data-scale-bar>
+          <span>{scaleBar.label}</span>
+          <div className="scale-bar-line" style={{ width: `${scaleBar.pixels}px` }}><i /><i /></div>
+        </div>
+      )}
       <div className="viewport-bottomline"><span className="viewport-hint">{hint}</span></div>
     </section>
   )

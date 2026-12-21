@@ -1,6 +1,6 @@
 import {
-  BoxGeometry, BufferGeometry, CylinderGeometry, ExtrudeGeometry,
-  Float32BufferAttribute, LatheGeometry, Path, Shape, ShapeUtils, SphereGeometry, TorusGeometry, Vector2,
+  BoxGeometry, BufferGeometry, CatmullRomCurve3, CylinderGeometry, ExtrudeGeometry,
+  Float32BufferAttribute, LatheGeometry, Path, Shape, ShapeUtils, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three'
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg'
 import {
@@ -17,7 +17,7 @@ import { buildPrintedCap, PRINTED_CAP_DEFAULTS, type PrintedCapPart } from './pr
 import { buildUniversalHandle, UNIVERSAL_HANDLE_DEFAULTS } from './universalHandle'
 
 export type GeneratedPartKind =
-  | 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus' | 'prism' | 'hinge'
+  | 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus' | 'prism' | 'coil' | 'splineShaft' | 'rib' | 'pipe' | 'hinge'
   | 'bolt' | 'nut' | 'threadedRod' | 'threadedCylinder' | 'gear' | 'pulley' | 'sketch'
   | 'bevelGear' | 'wormGear' | 'planetaryGear' | 'hypoidGear' | 'sheetMetalBracket' | 'printedBox' | 'printedMicrophone' | 'printedTripod' | 'printedCap' | 'universalHandle'
   | DrawingPartKind
@@ -43,6 +43,10 @@ export const GENERATED_DEFAULTS: Record<GeneratedPartKind, GeneratedParams> = {
   cone: { diameter: 44, topDiameter: 0, height: 45 },
   torus: { diameter: 56, tube: 8 },
   prism: { diameter: 48, height: 40, sides: 6 },
+  coil: { coilDiameter: 20, wire: 2, length: 40, turns: 8 },
+  splineShaft: { splineTeeth: 8, splineMajor: 28, splineMinor: 23, length: 40 },
+  rib: { ribLength: 30, ribHeight: 25, thickness: 6 },
+  pipe: { outerDiameter: 30, wall: 3, length: 60 },
   hinge: { length: 40, plateWidth: 20, thickness: 3, knuckleDiameter: 8, knuckles: 3, pinDiameter: 3.6, screwDiameter: 3.4, screws: 2, gap: 0.4 },
   bolt: { diameter: 8, length: 34, pitch: 1.25, acrossFlats: 13, headHeight: 5.3 },
   nut: { diameter: 8, height: 6.5, pitch: 1.25, acrossFlats: 13 },
@@ -122,6 +126,9 @@ export const PARAM_LABEL_KEYS: Record<string, string> = {
   keyway: 'ui.p_keyway', keywayDepth: 'ui.p_keyway_depth', grooveFillet: 'ui.p_groove_fillet',
   bearingBore: 'ui.p_bearing_bore', bearingDepth: 'ui.p_bearing_depth',
   cbPcd: 'ui.p_cb_pcd', bossRadius: 'ui.p_boss_radius', ribThickness: 'ui.p_rib_thickness',
+  ribLength: 'ui.p_rib_length', ribHeight: 'ui.p_rib_height',
+  coilDiameter: 'ui.p_coil_diameter', wire: 'ui.p_wire_diameter',
+  splineTeeth: 'ui.p_spline_teeth', splineMajor: 'ui.p_spline_major', splineMinor: 'ui.p_spline_minor',
   tapPitch: 'ui.p_tap_pitch',
   flangeHeight: 'ui.p_flange_height', bendRadius: 'ui.p_bend_radius',
   plateWidth: 'ui.p_plate_width', knuckleDiameter: 'ui.p_knuckle_diameter', knuckles: 'ui.p_knuckles',
@@ -216,6 +223,10 @@ export const GENERATED_PARAM_KEYS: Record<GeneratedPartKind, string[]> = {
   planetaryGear: ['ringTeeth', 'sunTeeth', 'module', 'thickness', 'rim', 'planets'],
   hypoidGear: ['teeth', 'pinionTeeth', 'module', 'thickness', 'bore', 'offset'],
   hinge: ['length', 'plateWidth', 'thickness', 'knuckleDiameter', 'knuckles', 'pinDiameter', 'screwDiameter', 'screws', 'gap'],
+  coil: ['coilDiameter', 'wire', 'length', 'turns'],
+  splineShaft: ['splineTeeth', 'splineMajor', 'splineMinor', 'length'],
+  rib: ['ribLength', 'ribHeight', 'thickness'],
+  pipe: ['outerDiameter', 'wall', 'length'],
   sketch: ['width', 'depth', 'height', 'sides'],
   sheetMetalBracket: ['width', 'depth', 'flangeHeight', 'thickness', 'bendRadius', 'holeDiameter', 'holeCount'],
   printedBox: [
@@ -278,6 +289,89 @@ export function defaultSpec(kind: GeneratedPartKind): GeneratedSpec {
   }
 }
 
+
+/** Helical compression spring along +Y: round wire swept along a helix. */
+function coilSpring(coilDiameter: number, wire: number, length: number, turns: number): BufferGeometry {
+  const wireRadius = Math.max(0.05, wire / 2)
+  // Coil diameter is the outside diameter, so the wire centreline sits one radius inside.
+  const helixRadius = Math.max(wireRadius + 0.05, coilDiameter / 2 - wireRadius)
+  const count = Math.max(1, Math.round(turns))
+  const height = Math.max(wire, length)
+  const steps = Math.max(24, count * 24)
+  const points: Vector3[] = []
+  for (let index = 0; index <= steps; index += 1) {
+    const t = index / steps
+    const angle = t * count * Math.PI * 2
+    points.push(new Vector3(Math.cos(angle) * helixRadius, wireRadius + t * (height - wire), Math.sin(angle) * helixRadius))
+  }
+  const curve = new CatmullRomCurve3(points)
+  return new TubeGeometry(curve, Math.max(32, steps * 2), wireRadius, 12, false)
+}
+
+
+/** Straight-sided spline shaft: alternating tip and root lands extruded along +Y. */
+function splineShaft(teeth: number, major: number, minor: number, length: number): BufferGeometry {
+  const count = Math.max(3, Math.round(teeth))
+  const outer = Math.max(1, major / 2)
+  const inner = Math.max(0.5, Math.min(minor / 2, outer - 0.5))
+  const shape = new Shape()
+  const step = (Math.PI * 2) / count
+  const rootHalf = step * 0.27
+  const tipHalf = step * 0.16
+  let started = false
+  for (let index = 0; index < count; index += 1) {
+    const center = index * step
+    const outline: [number, number][] = [
+      [center - tipHalf, outer],
+      [center + tipHalf, outer],
+      [center + rootHalf, inner],
+      [center + step - rootHalf, inner],
+    ]
+    for (const [angle, radius] of outline) {
+      const x = Math.cos(angle) * radius
+      const y = -Math.sin(angle) * radius
+      if (!started) { shape.moveTo(x, y); started = true } else shape.lineTo(x, y)
+    }
+  }
+  shape.closePath()
+  const geometry = new ExtrudeGeometry(shape, { depth: Math.max(1, length), bevelEnabled: false, curveSegments: 8 })
+  return geometry.rotateX(-Math.PI / 2)
+}
+
+
+/** Triangular stiffening rib: a vertical gusset plate standing on Y=0, thickness along Z. */
+function buildRib(length: number, height: number, thickness: number): BufferGeometry {
+  const base = Math.max(1, length)
+  const rise = Math.max(1, height)
+  const wall = Math.max(0.2, thickness)
+  const shape = new Shape()
+  shape.moveTo(0, 0)
+  shape.lineTo(base, 0)
+  shape.lineTo(0, rise)
+  shape.closePath()
+  const geometry = new ExtrudeGeometry(shape, { depth: wall, bevelEnabled: false, curveSegments: 4 })
+  geometry.translate(0, 0, -wall / 2)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** Hollow pipe: outer diameter, wall thickness and length, standing on Y=0. */
+function buildPipe(outerDiameter: number, wall: number, length: number): BufferGeometry {
+  const outer = Math.max(0.5, outerDiameter / 2)
+  const thickness = Math.max(0.1, Math.min(wall, outer - 0.05))
+  const inner = Math.max(0.05, outer - thickness)
+  const height = Math.max(0.5, length)
+  // Closed profile: bottom ring, outer wall, top ring, inner wall back down.
+  const profile = [
+    new Vector2(inner, 0), new Vector2(outer, 0),
+    new Vector2(outer, height), new Vector2(inner, height),
+    new Vector2(inner, 0),
+  ]
+  const geometry = new LatheGeometry(profile, 48)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 export function buildGeneratedPart(kind: GeneratedPartKind, params: GeneratedParams = {}, meta: GeneratedMeta = {}): BufferGeometry {
   const p = { ...GENERATED_DEFAULTS[kind], ...params }
   // Fillet / chamfer are stored in the meta so they survive parameter edits.
@@ -298,6 +392,10 @@ export function buildGeneratedPart(kind: GeneratedPartKind, params: GeneratedPar
       ? roundedCone(Math.max(0, p.topDiameter) / 2, Math.max(0.1, p.diameter) / 2, p.height, p.edge, p.edgeRound === 1, scope, side)
       : new CylinderGeometry(Math.max(0, p.topDiameter) / 2, p.diameter / 2, p.height, 48).translate(0, p.height / 2, 0)
     case 'torus': return new TorusGeometry(p.diameter / 2, p.tube, 24, 64).rotateX(Math.PI / 2).translate(0, p.tube, 0)
+    case 'coil': return coilSpring(p.coilDiameter, p.wire, p.length, p.turns)
+    case 'splineShaft': return splineShaft(p.splineTeeth, p.splineMajor, p.splineMinor, p.length)
+    case 'rib': return buildRib(p.ribLength, p.ribHeight, p.thickness)
+    case 'pipe': return buildPipe(p.outerDiameter, p.wall, p.length)
     case 'prism': return p.edge
       ? roundedBody(polygonPlan(Math.max(0.5, p.diameter / 2), Math.max(3, Math.round(p.sides))), p.height, p.edge, p.edgeRound === 1, scope, side)
       : new CylinderGeometry(p.diameter / 2, p.diameter / 2, p.height, Math.max(3, Math.round(p.sides))).translate(0, p.height / 2, 0)

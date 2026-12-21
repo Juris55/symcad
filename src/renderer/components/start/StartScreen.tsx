@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  BookOpen, Box, ChevronRight, FilePlus2, FolderOpen, Globe, HelpCircle, History, Keyboard, Layers,
+  BookOpen, Box, ChevronRight, FilePlus2, FolderOpen, Globe, HandHeart, HelpCircle, History, Keyboard, Layers,
   Layers3, Package, Pin, RotateCcw, Save, Settings2, Sparkles, X,
 } from 'lucide-react'
 import symcadLogo from '../../../../assets/icons/symcad.svg'
@@ -19,6 +19,7 @@ export interface StartScreenActions {
   onLibrary: () => void
   onTutorial: () => void
   onWhatsNew: () => void
+  onDonate: () => void
   onReference: () => void
   onShortcuts: () => void
   onSettings: () => void
@@ -153,7 +154,10 @@ export default function StartScreen(props: StartScreenActions) {
             <BookOpen size={15} />{t('start.tutorial', { defaultValue: 'Pirmā pamācība' })}
           </button>
           <button type="button" className="start-nav-item" data-action="nav-whats-new" onClick={props.onWhatsNew}>
-            <Sparkles size={15} />{t('tutorial.t_whats_new', { defaultValue: 'Kas jauns 0.13.75' })}
+            <Sparkles size={15} />{t('tutorial.t_whats_new_01376', { defaultValue: 'Kas jauns 0.13.76' })}
+          </button>
+          <button type="button" className="start-nav-item" data-action="nav-donate" onClick={props.onDonate}>
+            <HandHeart size={15} />{t('ui.donate_title', { defaultValue: 'Atbalstīt SymCad' })}
           </button>
           <button type="button" className="start-nav-item" data-action="nav-reference" onClick={navigate(props.onReference)}>
             <BookOpen size={15} />{t('start.nav_reference', { defaultValue: 'Atsauce (rasējums)' })}
@@ -183,8 +187,8 @@ export default function StartScreen(props: StartScreenActions) {
         <button type="button" className="start-whats-new" data-action="card-whats-new" onClick={props.onWhatsNew}>
           <span className="start-whats-new-icon"><Sparkles size={22} /></span>
           <span className="start-whats-new-copy">
-            <strong>{t('tutorial.t_whats_new', { defaultValue: 'Kas jauns 0.13.75' })}</strong>
-            <small>{t('start.whats_new_note', { defaultValue: '24 jaunās 0.13.75 funkcijas un iestatījumi' })}</small>
+            <strong>{t('tutorial.t_whats_new_01376', { defaultValue: 'Kas jauns 0.13.76' })}</strong>
+            <small>{t('start.whats_new_note', { defaultValue: '16 jaunās 0.13.76 funkcijas un iestatījumi' })}</small>
           </span>
           <ChevronRight size={18} />
         </button>

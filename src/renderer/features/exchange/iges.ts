@@ -50,7 +50,7 @@ export function exportIges(meshes: ExchangeMesh[], options: IgesExportOptions = 
   const product = hollerith((options.name ?? 'SymCad part').slice(0, 40).replace(/[,;]/g, ' '))
   const fileName = hollerith(`${(options.name ?? 'symcad').replace(/[,;]/g, ' ').slice(0, 40)}.igs`)
   const globalFields = [
-    '1H,,1H;', product, fileName, '6HSymCad', '14HSymCad 0.13.75', '32', '38', '6', '308', '15',
+    '1H,,1H;', product, fileName, '6HSymCad', '14HSymCad 0.13.76', '32', '38', '6', '308', '15',
     date, '1.0E-06', '1.0', '2HMM', '1', '1.0', hollerith((options.author ?? 'SymCad').slice(0, 30)),
     hollerith((options.organization ?? 'SymCad').slice(0, 30)), '11', '0', date, '6HSymCad', '1.0',
     '15H20260101.000000', '1',

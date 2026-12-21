@@ -226,6 +226,7 @@ export function entityBounds(entity: SketchEntity): { minX: number; minY: number
 /* -------------------------------------------------------------------------- */
 
 export function translateEntity(entity: SketchEntity, delta: Pt): SketchEntity {
+  if (entity.fixed) return entity
   switch (entity.kind) {
     case 'line': return { ...entity, a: add(entity.a, delta), b: add(entity.b, delta) }
     case 'polyline':

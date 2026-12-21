@@ -7,10 +7,12 @@ import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, unlink, wr
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { logger, setLogLevel } from './utils/logger'
+import { getTelemetryEnabled, setTelemetryEnabled, startTelemetry, stopTelemetry, trackTelemetryFeature } from './telemetry'
 import { importIconThemePack, scanIconThemes } from './iconThemes'
 import { DEFAULT_UPDATE_FEED, type AppFolder, type AutosaveEntry, type LibraryData, type LogLevelName, type SaveAutosaveRequest, type SaveFileRequest, type UpdateCheckResult } from '../shared/ipc'
-import { pickUpdateAsset, updateFileName, versionNewer, type UpdateEvent } from '../shared/update'
+import { asUpdateChannel, pickUpdateAsset, updateFileName, versionNewer, type UpdateChannel, type UpdateEvent } from '../shared/update'
 import { readUpdateFeed } from './updateFeed'
+import { detectMainLanguage, isMainLanguage, mainExportFilterName, mainText as mt, type MainLanguage } from './i18n'
 import { buildMachineInfo, buildReportText, classifyDeliveryError, classifyDeliveryResponse, reportGroupUrl, reportStamp, safeReportFileName, SUPPORT_WHATSAPP_URL, type MachineInfoInput, type ProblemReportDelivery, type ProblemReportRequest, type ProblemReportResult } from '../shared/problemReport'
 
 let mainWindow: BrowserWindow | null = null
@@ -244,6 +246,66 @@ const rendererBundle = join(__dirname, '../renderer/index.js')
 const startedAt = Date.now()
 let updateNoticeShown = false
 
+/**
+ * The renderer tells the main process which of the eight interface languages
+ * is active, so native dialogs, menu labels and recovery prompts match it.
+ * The choice is remembered in the profile for prompts that can appear before
+ * the renderer has loaded (splash, freeze, stale-build restart).
+ */
+let uiLanguage: MainLanguage = 'en'
+function languageFile(): string {
+  return join(dataFolder(), 'ui-language.json')
+}
+function loadUiLanguage(): void {
+  try {
+    const parsed = JSON.parse(readFileSync(languageFile(), 'utf8')) as { language?: unknown }
+    if (isMainLanguage(parsed.language)) {
+      uiLanguage = parsed.language
+      return
+    }
+  } catch { /* first run or unreadable file */ }
+  // Before the renderer has picked a language, follow the OS locale.
+  uiLanguage = detectMainLanguage(app.getLocale())
+}
+function setUiLanguage(language: unknown): void {
+  if (!isMainLanguage(language)) return
+  const changed = uiLanguage !== language
+  uiLanguage = language
+  try {
+    mkdirSync(dataFolder(), { recursive: true })
+    writeFileSync(languageFile(), JSON.stringify({ language }), 'utf8')
+  } catch (error) {
+    logger.warn('Could not persist the main process interface language', error)
+  }
+  if (changed) applyApplicationMenu()
+}
+
+/** Application menu labels follow the active interface language. */
+function applyApplicationMenu(): void {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: mt(uiLanguage, 'menu.file'), submenu: [
+      { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'quit' },
+    ] },
+    { label: mt(uiLanguage, 'menu.view'), submenu: [
+      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
+    ] },
+    { label: mt(uiLanguage, 'menu.help'), submenu: [{
+      label: mt(uiLanguage, 'menu.about'),
+      click: () => {
+        const window = BrowserWindow.getFocusedWindow() ?? mainWindow
+        const options = {
+          type: 'info' as const,
+          title: 'SymCad',
+          message: `SymCad ${app.getVersion()}`,
+          detail: mt(uiLanguage, 'about.detail'),
+        }
+        if (window) void dialog.showMessageBox(window, options)
+        else void dialog.showMessageBox(options)
+      },
+    }] },
+  ]))
+}
+
 function offerRestartForNewBuild(): void {
   // E2E runs rebuild the bundle while the harness keeps the window open; a
   // modal prompt there would block the automation.
@@ -257,9 +319,9 @@ function offerRestartForNewBuild(): void {
   const options = {
     type: 'info' as const,
     title: 'SymCad',
-    message: 'SymCad has been updated',
-    detail: 'A newer build was created after this window was opened. Restart now to load it; otherwise the previous build keeps running until you restart.',
-    buttons: ['Restart now', 'Later'],
+    message: mt(uiLanguage, 'updated.message'),
+    detail: mt(uiLanguage, 'updated.detail'),
+    buttons: [mt(uiLanguage, 'updated.restart'), mt(uiLanguage, 'updated.later')],
     defaultId: 0,
     cancelId: 1,
   }
@@ -426,7 +488,7 @@ function splashHtml(): string {
     .bar{width:148px;height:3px;border-radius:99px;background:#1d2932;overflow:hidden;margin-top:8px}
     .bar i{display:block;width:42%;height:100%;border-radius:99px;background:linear-gradient(90deg,#8de8d1,#36a98f);animation:slide 1.15s ease-in-out infinite}
     @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
-  </style></head><body><div class="card">${mark}<div class="name">SymCad</div><div class="tag">Local CAD workspace</div><div class="bar"><i></i></div></div></body></html>`
+  </style></head><body><div class="card">${mark}<div class="name">SymCad</div><div class="tag">${mt(uiLanguage, 'splash.tag')}</div><div class="bar"><i></i></div></div></body></html>`
 }
 
 /**
@@ -481,7 +543,7 @@ function busyHtml(): string {
     .bar{width:120px;height:3px;border-radius:99px;background:#1d2932;overflow:hidden;margin-top:6px}
     .bar i{display:block;width:42%;height:100%;background:linear-gradient(90deg,#8de8d1,#36a98f);animation:slide 1.15s ease-in-out infinite}
     @keyframes slide{0%{transform:translateX(-110%)}100%{transform:translateX(360%)}}
-  </style></head><body><div class="card"><div class="name">SymCad str\u0101d\u0101</div><div class="text">Notiek liela \u0121eometrijas b\u016bve \u2014 skice, deta\u013ca, mont\u0101\u017ea vai CNC. Logs atbild\u0113s, tikl\u012bdz darbs b\u016bs pabeigts. Dizains tiek autom\u0101tiski saglab\u0101ts.</div><div class="bar"><i></i></div></div></body></html>`
+  </style></head><body><div class="card"><div class="name">${mt(uiLanguage, 'busy.title')}</div><div class="text">${mt(uiLanguage, 'busy.text')}</div><div class="bar"><i></i></div></div></body></html>`
 }
 
 function showBusyWindow(): void {
@@ -528,10 +590,10 @@ async function askAfterFreeze(window: BrowserWindow): Promise<void> {
   try {
     const answer = await dialog.showMessageBox(window, {
       type: 'warning',
-      title: 'SymCad ir aiz\u0146emts',
-      message: 'Logs ilg\u0101k par min\u016bti neatbild',
-      detail: 'Liela deta\u013ca, mont\u0101\u017ea vai CNC ligzdo\u0161ana var pras\u012bt laiku. Ja gribi turpin\u0101t gaid\u012bt, izv\u0113lies "Gaid\u012bt v\u0113l". Ja logs paliek balts, p\u0101rl\u0101d\u0113 to: dizains jau ir autom\u0101tiskaj\u0101 kopij\u0101.',
-      buttons: ['Gaid\u012bt v\u0113l', 'P\u0101rl\u0101d\u0113t logu (dizains paliek)'],
+      title: mt(uiLanguage, 'freeze.title'),
+      message: mt(uiLanguage, 'freeze.message'),
+      detail: mt(uiLanguage, 'freeze.detail'),
+      buttons: [mt(uiLanguage, 'freeze.wait'), mt(uiLanguage, 'freeze.reload')],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
@@ -796,14 +858,14 @@ let securityModalShown = false
 async function explainBlockedSave(fallback: string, requestedFolder?: string, reason?: string): Promise<void> {
   if (securityModalShown || process.env.SYMCAD_NO_RESTART_PROMPT) return
   securityModalShown = true
-  const where = requestedFolder ? `Mapē "${requestedFolder}" rakstīt neļāva drošības programma vai Windows.` : 'Rakstīt neļāva drošības programma vai Windows.'
+  const where = requestedFolder ? mt(uiLanguage, 'blocked.whereFolder', { folder: requestedFolder }) : mt(uiLanguage, 'blocked.where')
   try {
     const answer = await dialog.showMessageBox(currentWindow(), {
       type: 'warning',
-      title: 'Saglabāšanu bloķē drošības politika',
-      message: 'Fails saglabāts drošā vietā',
-      detail: `${where}${reason ? `\nKļūdas kods: ${reason}` : ''}\n\nFails jau ir šeit:\n${fallback}\n\nAtvēru arī tavu izvēlēto mapi — pārvelc failu tur ar peli (Explorer drīkst rakstīt).\n\nLai turpmāk saglabātu automātiski: atļauj SymCad antivīrusā (Avast → Aizsardzība → Ransomware Shield → Atļautās lietotnes) un Windows drošībā (Virus & threat protection → Ransomware protection → Allow an app through Controlled folder access).`,
-      buttons: ['Atvērt Avast iestatījumus', 'Rādīt failu', 'Aizvērt'],
+      title: mt(uiLanguage, 'blocked.title'),
+      message: mt(uiLanguage, 'blocked.message'),
+      detail: `${where}${reason ? `\n${mt(uiLanguage, 'blocked.errorCode', { reason })}` : ''}\n\n${mt(uiLanguage, 'blocked.fileHere', { fallback })}\n\n${mt(uiLanguage, 'blocked.openedFolder')}\n\n${mt(uiLanguage, 'blocked.howToAllow')}`,
+      buttons: [mt(uiLanguage, 'blocked.openAvast'), mt(uiLanguage, 'blocked.showFile'), mt(uiLanguage, 'blocked.close')],
       defaultId: 0,
       cancelId: 2,
       noLink: true,
@@ -833,12 +895,12 @@ async function saveIntoProjectData(
     requestedFolder: extras?.requestedFolder,
     reason: extras?.reason,
   })
-  const where = extras?.requestedFolder ? ` mapē "${extras.requestedFolder}"` : ''
+  const where = extras?.requestedFolder ? mt(uiLanguage, 'blocked.toastWhere', { folder: extras.requestedFolder }) : ''
   void explainBlockedSave(fallback, extras?.requestedFolder, extras?.reason)
   return {
     canceled: false,
     filePath: fallback,
-    message: `Drošības politika neļāva SymCad ierakstīt${where}. Fails ir saglabāts: ${fallback} — atvēru arī tavu mapi, pārvelc failu tur ar peli (Explorer drīkst rakstīt). Lai turpmāk saglabātu automātiski, atļauj SymCad antivīrusā un Windows sadaļā Controlled folder access.`,
+    message: mt(uiLanguage, 'blocked.toast', { where, fallback }),
   }
 }
 
@@ -911,12 +973,12 @@ function windowsAssetPreference(): 'zip' | 'portable' {
 }
 
 /** Read the feed once and report the file that fits this machine. */
-async function checkUpdates(feed: string): Promise<UpdateCheckResult> {
+async function checkUpdates(feed: string, channel: UpdateChannel = 'stable'): Promise<UpdateCheckResult> {
   const current = app.getVersion()
   const checkedAt = Date.now()
   if (typeof feed !== 'string' || !feed.trim()) return { ok: false, current, error: 'no-feed', checkedAt }
   try {
-    const release = await readUpdateFeed(feed, { cacheFile: updateCachePath() })
+    const release = await readUpdateFeed(feed, { cacheFile: updateCachePath(), channel })
     const asset = pickUpdateAsset(release.assets, process.platform, process.arch, windowsAssetPreference())
     return { ok: true, current, checkedAt, ...release, asset }
   } catch (error) {
@@ -925,8 +987,8 @@ async function checkUpdates(feed: string): Promise<UpdateCheckResult> {
   }
 }
 
-ipcMain.handle('app:check-updates', async (_event, feed: unknown) =>
-  checkUpdates(typeof feed === 'string' ? feed : ''))
+ipcMain.handle('app:check-updates', async (_event, feed: unknown, channel: unknown) =>
+  checkUpdates(typeof feed === 'string' ? feed : '', asUpdateChannel(channel)))
 
 // ---------------------------------------------------------------------------
 // Automatic updates
@@ -944,6 +1006,7 @@ ipcMain.handle('app:check-updates', async (_event, feed: unknown) =>
 // ---------------------------------------------------------------------------
 let autoUpdateEnabled = true
 let autoUpdateFeed = process.env.SYMCAD_UPDATE_FEED?.trim() || DEFAULT_UPDATE_FEED
+let autoUpdateChannel: UpdateChannel = 'stable'
 let autoUpdateTimer: NodeJS.Timeout | null = null
 let autoUpdateLastCheckedAt = 0
 let updateState: UpdateEvent | null = null
@@ -1057,13 +1120,14 @@ function updatePrefsPath(): string {
   return join(dataFolder(), 'update-prefs.json')
 }
 
-function readUpdatePrefs(): { autoUpdate?: boolean; skipped?: string[]; feed?: string } {
+function readUpdatePrefs(): { autoUpdate?: boolean; skipped?: string[]; feed?: string; channel?: UpdateChannel } {
   try {
-    const parsed = JSON.parse(readFileSync(updatePrefsPath(), 'utf8')) as { autoUpdate?: unknown; skipped?: unknown; feed?: unknown }
+    const parsed = JSON.parse(readFileSync(updatePrefsPath(), 'utf8')) as { autoUpdate?: unknown; skipped?: unknown; feed?: unknown; channel?: unknown }
     return {
       autoUpdate: typeof parsed.autoUpdate === 'boolean' ? parsed.autoUpdate : undefined,
       skipped: Array.isArray(parsed.skipped) ? parsed.skipped.filter((value): value is string => typeof value === 'string') : [],
       feed: typeof parsed.feed === 'string' && parsed.feed.trim() ? parsed.feed.trim() : undefined,
+      channel: parsed.channel === 'stable' || parsed.channel === 'beta' ? parsed.channel : undefined,
     }
   } catch {
     return {}
@@ -1077,6 +1141,7 @@ function writeUpdatePrefs(): void {
       autoUpdate: autoUpdateEnabled,
       skipped: [...skippedUpdateVersions],
       feed: autoUpdateFeed,
+      channel: autoUpdateChannel,
     }, null, 2), 'utf8')
   } catch (error) {
     logger.warn('Could not store update preferences', error)
@@ -1091,7 +1156,7 @@ function emitUpdate(event: UpdateEvent): void {
 /** Download the chosen asset into <userData>/updates, streaming progress. */
 async function downloadUpdate(feed = autoUpdateFeed): Promise<{ ok: boolean; error?: string }> {
   if (updateDownloading) return { ok: false, error: 'busy' }
-  const result = await checkUpdates(feed)
+  const result = await checkUpdates(feed, autoUpdateChannel)
   if (!result.ok || !result.latest) return { ok: false, error: result.error ?? 'no-version' }
   const asset = result.asset ?? pickUpdateAsset(result.assets, process.platform, process.arch, windowsAssetPreference())
   if (!asset) {
@@ -1237,6 +1302,19 @@ app.on('before-quit', (event) => {
   void applyUpdateOnQuit().finally(() => app.exit(0))
 })
 
+let telemetryQuitStarted = false
+app.on('before-quit', (event) => {
+  if (telemetryQuitStarted) return
+  telemetryQuitStarted = true
+  event.preventDefault()
+  // Give the last anonymous counters a brief chance to leave; never hold up
+  // quitting for long on a slow or offline connection.
+  void Promise.race([
+    stopTelemetry(),
+    new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+  ]).finally(() => app.quit())
+})
+
 /** One background pass: check, then download when the release has a file. */
 async function autoUpdatePass(): Promise<void> {
   if (!autoUpdateEnabled || updateDownloading || updateChecking) return
@@ -1247,7 +1325,7 @@ async function autoUpdatePass(): Promise<void> {
   // must survive later background checks so quitting can still apply it.
   if (!readyUpdate) emitUpdate({ kind: 'checking' })
   try {
-    const result = await checkUpdates(autoUpdateFeed)
+    const result = await checkUpdates(autoUpdateFeed, autoUpdateChannel)
     if (!result.ok || !result.latest) {
       emitUpdate({ kind: 'error', error: result.error ?? 'no-version' })
       return
@@ -1283,6 +1361,7 @@ function startAutoUpdate(): void {
   const prefs = readUpdatePrefs()
   autoUpdateEnabled = prefs.autoUpdate !== false
   autoUpdateFeed = process.env.SYMCAD_UPDATE_FEED?.trim() || prefs.feed?.trim() || DEFAULT_UPDATE_FEED
+  autoUpdateChannel = asUpdateChannel(prefs.channel)
   for (const version of prefs.skipped ?? []) skippedUpdateVersions.add(version)
   if (autoUpdateTimer) clearInterval(autoUpdateTimer)
   if (!autoUpdateEnabled) return
@@ -1308,6 +1387,12 @@ ipcMain.handle('app:set-update-feed', async (_event, feed: unknown) => {
   // the renderer then must not overwrite it with its stored default.
   if (process.env.SYMCAD_UPDATE_FEED?.trim()) return true
   autoUpdateFeed = feed.trim() || DEFAULT_UPDATE_FEED
+  writeUpdatePrefs()
+  return true
+})
+
+ipcMain.handle('app:set-update-channel', async (_event, channel: unknown) => {
+  autoUpdateChannel = asUpdateChannel(channel)
   writeUpdatePrefs()
   return true
 })
@@ -1341,10 +1426,10 @@ ipcMain.handle('app:open-external', async (_event, url: unknown) => {
 // same serialised document as Save, but without a native dialog.
 ipcMain.handle('document:write-path', async (_event, filePath: unknown, contents: unknown) => {
   if (typeof filePath !== 'string' || !filePath.toLowerCase().endsWith('.symcad')) {
-    return { ok: false, message: 'A .symcad path is required.' }
+    return { ok: false, message: mt(uiLanguage, 'document.pathRequired') }
   }
   if (typeof contents !== 'string' || contents.length > 250_000_000) {
-    return { ok: false, message: 'Invalid document contents.' }
+    return { ok: false, message: mt(uiLanguage, 'document.invalidContents') }
   }
   try {
     await writeFile(filePath, contents, 'utf8')
@@ -1357,9 +1442,9 @@ ipcMain.handle('document:write-path', async (_event, filePath: unknown, contents
 ipcMain.handle('app:get-default-folder', () => defaultFolder())
 ipcMain.handle('app:choose-default-folder', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {
-    title: 'Noklusējuma mape visiem failiem',
+    title: mt(uiLanguage, 'folder.chooseDefaultTitle'),
     defaultPath: defaultFolder(),
-    buttonLabel: 'Izvēlēties šo mapi',
+    buttonLabel: mt(uiLanguage, 'folder.chooseThis'),
     properties: ['openDirectory', 'createDirectory'],
   })
   if (result.canceled || !result.filePaths[0]) return { canceled: true }
@@ -1368,12 +1453,12 @@ ipcMain.handle('app:choose-default-folder', async () => {
 })
 ipcMain.handle('document:open', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {
-    title: 'Open SymCad document',
+    title: mt(uiLanguage, 'dialog.openDocumentTitle'),
     defaultPath: defaultFolder(),
     properties: ['openFile'],
     filters: [
-      { name: 'SymCad project', extensions: ['symcad', 'json'] },
-      { name: 'All files', extensions: ['*'] },
+      { name: mt(uiLanguage, 'filter.symcadProject'), extensions: ['symcad', 'json'] },
+      { name: mt(uiLanguage, 'filter.allFiles'), extensions: ['*'] },
     ],
   })
   if (result.canceled || !result.filePaths[0]) return { canceled: true }
@@ -1424,7 +1509,7 @@ ipcMain.handle('document:save', async (_event, request: SaveFileRequest) => {
         return { canceled: false as const, filePath: saved.filePath, message: saved.message }
       } catch (second) {
         logger.error('Delivering the project into project data failed', second)
-        return { canceled: false as const, message: `Saglabāt neizdevās: ${reason}` }
+        return { canceled: false as const, message: mt(uiLanguage, 'save.failed', { reason }) }
       }
     }
   }
@@ -1433,10 +1518,10 @@ ipcMain.handle('document:save', async (_event, request: SaveFileRequest) => {
   // could not be used to pick Downloads/Desktop on every Windows setup.
   try {
     const saved = await dialog.showSaveDialog(currentWindow(), {
-      title: 'Saglabāt SymCad dokumentu (Save SymCad document)',
+      title: mt(uiLanguage, 'dialog.saveDocumentTitle'),
       defaultPath: join(suggested, safeName),
-      buttonLabel: 'Saglabāt',
-      filters: [{ name: 'SymCad document', extensions: ['symcad'] }],
+      buttonLabel: mt(uiLanguage, 'action.save'),
+      filters: [{ name: mt(uiLanguage, 'filter.symcadDocument'), extensions: ['symcad'] }],
       properties: ['createDirectory', 'showOverwriteConfirmation'],
     })
     if (saved.canceled || !saved.filePath) {
@@ -1453,9 +1538,9 @@ ipcMain.handle('document:save', async (_event, request: SaveFileRequest) => {
   let picked
   try {
     picked = await dialog.showOpenDialog(currentWindow(), {
-      title: 'Save SymCad document: izvēlies mapi',
+      title: mt(uiLanguage, 'dialog.saveDocumentFolderTitle'),
       defaultPath: suggested,
-      buttonLabel: 'Saglabāt šajā mapē',
+      buttonLabel: mt(uiLanguage, 'action.saveInThisFolder'),
       properties: ['openDirectory', 'createDirectory'],
     })
   } catch (error) {
@@ -1493,10 +1578,10 @@ async function rotateBackups(filePath: string, count: number) {
 }
 ipcMain.handle('theme:open', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {
-    title: 'Import SymCad theme',
+    title: mt(uiLanguage, 'dialog.importThemeTitle'),
     defaultPath: defaultFolder(),
     properties: ['openFile'],
-    filters: [{ name: 'SymCad theme', extensions: ['json'] }],
+    filters: [{ name: mt(uiLanguage, 'filter.symcadTheme'), extensions: ['json'] }],
   })
   if (result.canceled || !result.filePaths[0]) return { canceled: true }
   const filePath = result.filePaths[0]
@@ -1516,9 +1601,9 @@ ipcMain.handle('icons:import-theme', async (_event, requested?: unknown) => {
     source = requested.trim()
   } else {
     const picked = await dialog.showOpenDialog(currentWindow(), {
-      title: 'Add an icon pack: choose its folder',
+      title: mt(uiLanguage, 'dialog.addIconPackTitle'),
       properties: ['openDirectory'],
-      buttonLabel: 'Add icon pack',
+      buttonLabel: mt(uiLanguage, 'action.addIconPack'),
     })
     if (picked.canceled || !picked.filePaths[0]) return { canceled: true }
     source = picked.filePaths[0]
@@ -1542,14 +1627,14 @@ ipcMain.handle('icons:open-folder', async () => {
 })
 ipcMain.handle('theme:save', async (_event, request: { contents: string; suggestedName: string }) => {
   const result = await dialog.showSaveDialog(currentWindow(), {
-    title: 'Export SymCad theme',
+    title: mt(uiLanguage, 'dialog.exportThemeTitle'),
     defaultPath: join(defaultFolder(), request.suggestedName),
-    filters: [{ name: 'SymCad theme', extensions: ['json'] }],
+    filters: [{ name: mt(uiLanguage, 'filter.symcadTheme'), extensions: ['json'] }],
   })
   if (result.canceled || !result.filePath) return { canceled: true }
   rememberFolder(dirname(result.filePath))
   const saved = await writeFileWithFallback(result.filePath, request.contents)
-  return { canceled: false, filePath: saved.path, message: saved.fallback ? `Nevarēju rakstīt atlasītajā mapē; saglabāts: ${saved.path}` : undefined }
+  return { canceled: false, filePath: saved.path, message: saved.fallback ? mt(uiLanguage, 'theme.writeFallback', { path: saved.path }) : undefined }
 })
 
 /** Shortcut details for both installed and development runs. */
@@ -1580,7 +1665,7 @@ function userIconThemeRoot(): string {
 }
 
 function writeShortcut(shortcutPath: string): { success: boolean; message: string } {
-  if (process.platform !== 'win32') return { success: false, message: 'Shortcuts are created on Windows only.' }
+  if (process.platform !== 'win32') return { success: false, message: mt(uiLanguage, 'shortcut.windowsOnly') }
   try {
     const details = shortcutDetails()
     const success = shell.writeShortcutLink(shortcutPath, 'create', {
@@ -1589,15 +1674,15 @@ function writeShortcut(shortcutPath: string): { success: boolean; message: strin
       // Without a working directory a launcher started from a shortcut cannot
       // find its own files, which made the shortcut open nothing.
       cwd: details.cwd,
-      description: 'Launch SymCad CAD workspace',
+      description: mt(uiLanguage, 'shortcut.description'),
       icon: details.icon,
       iconIndex: 0,
     })
     logger.info('Shortcut written', { shortcutPath, success, packaged: app.isPackaged })
-    return { success, message: success ? shortcutPath : 'Windows could not create the shortcut.' }
+    return { success, message: success ? shortcutPath : mt(uiLanguage, 'shortcut.createFailed') }
   } catch (error) {
     logger.error('Shortcut creation failed', error)
-    return { success: false, message: error instanceof Error ? error.message : 'Unknown shortcut error.' }
+    return { success: false, message: error instanceof Error ? error.message : mt(uiLanguage, 'shortcut.unknownError') }
   }
 }
 
@@ -1610,7 +1695,7 @@ function createShortcutWithFallback(folder: 'desktop' | 'startmenu'): { success:
   // shell.writeShortcutLink is Windows-only; macOS/Linux launch the app bundle
   // or AppImage directly, so report it instead of throwing.
   if (process.platform !== 'win32') {
-    return { success: false, message: 'Desktop shortcuts are available on Windows; on macOS/Linux use the app bundle or AppImage.' }
+    return { success: false, message: mt(uiLanguage, 'shortcut.desktopUnsupported') }
   }
   const candidates: string[] = []
   try {
@@ -1622,11 +1707,11 @@ function createShortcutWithFallback(folder: 'desktop' | 'startmenu'): { success:
   try { candidates.push(join(dataFolder(), 'SymCad.lnk')) } catch { /* ignore */ }
   try { candidates.push(join(app.getAppPath(), 'SymCad.lnk')) } catch { /* ignore */ }
 
-  let last: { success: boolean; message: string } = { success: false, message: 'No writable folder for the shortcut.' }
+  let last: { success: boolean; message: string } = { success: false, message: mt(uiLanguage, 'shortcut.noFolder') }
   for (const candidate of [...new Set(candidates)]) {
     last = writeShortcut(candidate)
     if (last.success) {
-      const where = folder === 'desktop' ? 'Desktop' : 'Start menu'
+      const where = folder === 'desktop' ? mt(uiLanguage, 'shortcut.desktop') : mt(uiLanguage, 'shortcut.startMenu')
       return { success: true, message: `${where}: ${candidate}` }
     }
   }
@@ -1653,10 +1738,10 @@ async function writeImageWithFallback(target: string, png: Buffer): Promise<{ pa
         const fallback = join(folder, `SymCad-${Date.now()}.png`)
         await writeFile(fallback, png)
         shell.showItemInFolder(fallback)
-        return { path: fallback, message: `Nav rakstīšanas tiesību izvēlētajā mapē; saglabāts: ${fallback}` }
+        return { path: fallback, message: mt(uiLanguage, 'image.writeFallback', { path: fallback }) }
       } catch { /* try the next folder */ }
     }
-    return { message: error instanceof Error ? error.message : 'Saving the image failed.' }
+    return { message: error instanceof Error ? error.message : mt(uiLanguage, 'image.saveFailed') }
   }
 }
 
@@ -1672,9 +1757,9 @@ ipcMain.handle('screenshot:save', async (_event, request: { data: string; sugges
     return { canceled: false, filePath: saved.path, message: saved.message }
   }
   const result = await dialog.showSaveDialog(currentWindow(), {
-    title: 'Save viewport screenshot',
+    title: mt(uiLanguage, 'dialog.saveViewportShotTitle'),
     defaultPath: join(defaultFolder(), request.suggestedName || 'SymCad-view.png'),
-    filters: [{ name: 'PNG image', extensions: ['png'] }],
+    filters: [{ name: mt(uiLanguage, 'filter.pngImage'), extensions: ['png'] }],
   })
   if (result.canceled || !result.filePath) return { canceled: true }
   rememberFolder(dirname(result.filePath))
@@ -1696,9 +1781,9 @@ ipcMain.handle('screenshot:window', async () => {
   let result
   try {
     result = await dialog.showSaveDialog(win, {
-      title: 'Save window screenshot',
+      title: mt(uiLanguage, 'dialog.saveWindowShotTitle'),
       defaultPath: join(defaultFolder(), `SymCad-${new Date().toISOString().slice(0, 10)}.png`),
-      filters: [{ name: 'PNG image', extensions: ['png'] }],
+      filters: [{ name: mt(uiLanguage, 'filter.pngImage'), extensions: ['png'] }],
     })
   } catch (error) {
     logger.warn('Screenshot save dialog failed; saving to the app folder instead', error)
@@ -1708,9 +1793,9 @@ ipcMain.handle('screenshot:window', async () => {
       const fallback = join(folder, `SymCad-${Date.now()}.png`)
       await writeFile(fallback, image.toPNG())
       try { clipboard.writeImage(image) } catch { /* ignore */ }
-      return { canceled: false, filePath: fallback, message: `Saglabāts: ${fallback} · Nokopēts starpliktuvē` }
+      return { canceled: false, filePath: fallback, message: mt(uiLanguage, 'image.savedInClipboard', { path: fallback }) }
     } catch (fallbackError) {
-      return { canceled: false, message: fallbackError instanceof Error ? fallbackError.message : 'Saving the image failed.' }
+      return { canceled: false, message: fallbackError instanceof Error ? fallbackError.message : mt(uiLanguage, 'image.saveFailed') }
     }
   }
   if (result.canceled || !result.filePath) return { canceled: true }
@@ -1719,15 +1804,15 @@ ipcMain.handle('screenshot:window', async () => {
   if (!saved.path) return { canceled: false, message: saved.message }
   rememberFolder(dirname(saved.path))
   logger.info('Window screenshot saved', { filePath: saved.path })
-  const message = saved.message ?? 'Nokopēts arī starpliktuvē (Ctrl+V, lai ielīmētu jebkurā programmā)'
+  const message = saved.message ?? mt(uiLanguage, 'image.copiedToClipboard')
   return { canceled: false, filePath: saved.path, message }
 })
 ipcMain.handle('image:open', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {
-    title: 'Reference drawing',
+    title: mt(uiLanguage, 'dialog.referenceDrawingTitle'),
     defaultPath: defaultFolder(),
     properties: ['openFile'],
-    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+    filters: [{ name: mt(uiLanguage, 'filter.images'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
   })
   if (result.canceled || !result.filePaths[0]) return { canceled: true }
   const filePath = result.filePaths[0]
@@ -2265,15 +2350,8 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
   const suggested = defaultFolder()
   const extension = safeName.includes('.') ? safeName.slice(safeName.lastIndexOf('.')) : ''
   const ext = extension.replace('.', '').toLowerCase()
-  const filterNames: Record<string, string> = {
-    stl: 'STL 3D model', obj: 'OBJ 3D model', ply: 'PLY mesh', glb: 'glTF binary', gltf: 'glTF',
-    '3mf': '3MF model', step: 'STEP model', stp: 'STEP model', iges: 'IGES model', igs: 'IGES model',
-    dxf: 'DXF drawing', svg: 'SVG image', png: 'PNG image', jpg: 'JPEG image', jpeg: 'JPEG image',
-    nc: 'G-code', gcode: 'G-code', tap: 'G-code', csv: 'CSV table', json: 'JSON', md: 'Markdown',
-    html: 'HTML page', txt: 'Text file', zip: 'ZIP archive', pdf: 'PDF document',
-  }
   const filters = ext
-    ? [{ name: filterNames[ext] ?? `${ext.toUpperCase()} file`, extensions: [ext] }, { name: 'All files', extensions: ['*'] }]
+    ? [{ name: mainExportFilterName(uiLanguage, ext), extensions: [ext] }, { name: mt(uiLanguage, 'filter.allFiles'), extensions: ['*'] }]
     : undefined
   logger.info('Export requested', { title: request.title, suggestedName: safeName, bytes: payload.length, suggested })
   const writeExport = async (target: string): Promise<{ canceled: false; filePath?: string; message?: string }> => {
@@ -2289,7 +2367,7 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
         return await saveIntoProjectData(safeName, payload, { requestedFolder: dirname(target), reason })
       } catch (second) {
         logger.error('Delivering the export into project data failed', second)
-        return { canceled: false, message: `Saglabāt neizdevās: ${reason}` }
+        return { canceled: false, message: mt(uiLanguage, 'save.failed', { reason }) }
       }
     }
   }
@@ -2297,9 +2375,9 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
   // folder and the file name in one step.
   try {
     const saved = await dialog.showSaveDialog(currentWindow(), {
-      title: request.title ? `${request.title} — Saglabāt kā` : 'Saglabāt kā',
+      title: request.title ? `${request.title} — ${mt(uiLanguage, 'export.saveAs')}` : mt(uiLanguage, 'export.saveAs'),
       defaultPath: join(suggested, safeName),
-      buttonLabel: 'Saglabāt',
+      buttonLabel: mt(uiLanguage, 'action.save'),
       filters,
       properties: ['createDirectory', 'showOverwriteConfirmation'],
     })
@@ -2319,9 +2397,11 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
   let picked
   try {
     picked = await dialog.showOpenDialog(currentWindow(), {
-      title: request.title ? `${request.title}: izvēlies mapi` : 'Izvēlies mapi',
+      title: request.title
+        ? mt(uiLanguage, 'export.chooseFolderTitle', { title: request.title })
+        : mt(uiLanguage, 'export.chooseFolder'),
       defaultPath: suggested,
-      buttonLabel: 'Saglabāt šajā mapē',
+      buttonLabel: mt(uiLanguage, 'action.saveInThisFolder'),
       properties: ['openDirectory', 'createDirectory'],
     })
   } catch (error) {
@@ -2342,12 +2422,12 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
 })
 ipcMain.handle('mesh:open', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {
-    title: 'Import mesh',
+    title: mt(uiLanguage, 'dialog.importMeshTitle'),
     defaultPath: defaultFolder(),
     properties: ['openFile'],
     filters: [
-      { name: '3D model (STL, OBJ, PLY, GLB, glTF, 3MF, STEP, IGES)', extensions: ['stl', 'obj', 'ply', 'glb', 'gltf', '3mf', 'step', 'stp', 'iges', 'igs'] },
-      { name: 'All files', extensions: ['*'] },
+      { name: mt(uiLanguage, 'filter.meshModels'), extensions: ['stl', 'obj', 'ply', 'glb', 'gltf', '3mf', 'step', 'stp', 'iges', 'igs'] },
+      { name: mt(uiLanguage, 'filter.allFiles'), extensions: ['*'] },
     ],
   })
   if (result.canceled || !result.filePaths[0]) return { canceled: true }
@@ -2444,10 +2524,10 @@ ipcMain.handle('autosave:list', async (): Promise<AutosaveEntry[]> => {
 
 ipcMain.handle('settings:open-json', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {
-    title: 'Open SymCad JSON',
+    title: mt(uiLanguage, 'dialog.openJsonTitle'),
     defaultPath: defaultFolder(),
     properties: ['openFile'],
-    filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
+    filters: [{ name: 'JSON', extensions: ['json'] }, { name: mt(uiLanguage, 'filter.allFiles'), extensions: ['*'] }],
   })
   if (result.canceled || !result.filePaths[0]) return { canceled: true }
   const filePath = result.filePaths[0]
@@ -2456,14 +2536,14 @@ ipcMain.handle('settings:open-json', async () => {
 })
 ipcMain.handle('settings:save-json', async (_event, request: { contents: string; suggestedName?: string }) => {
   const result = await dialog.showSaveDialog(currentWindow(), {
-    title: 'Save SymCad JSON',
+    title: mt(uiLanguage, 'dialog.saveJsonTitle'),
     defaultPath: join(defaultFolder(), request.suggestedName || 'symcad-settings.json'),
     filters: [{ name: 'JSON', extensions: ['json'] }],
   })
   if (result.canceled || !result.filePath) return { canceled: true }
   rememberFolder(dirname(result.filePath))
   const saved = await writeFileWithFallback(result.filePath, request.contents)
-  return { canceled: false, filePath: saved.path, message: saved.fallback ? `Nevarēju rakstīt atlasītajā mapē; saglabāts: ${saved.path}` : undefined }
+  return { canceled: false, filePath: saved.path, message: saved.fallback ? mt(uiLanguage, 'theme.writeFallback', { path: saved.path }) : undefined }
 })
 ipcMain.handle('app:open-folder', async (_event, kind: AppFolder) => {
   // "Documents" means the folder designs are actually saved in (the remembered
@@ -2499,6 +2579,10 @@ ipcMain.handle('app:log', (_event, entry: { message?: string; data?: Record<stri
   logger.info(entry.message.slice(0, 220), entry.data)
 })
 ipcMain.handle('app:set-devtools', (_event, enabled: boolean) => { devToolsEnabled = Boolean(enabled) })
+ipcMain.handle('app:set-language', (_event, language: unknown) => { setUiLanguage(language) })
+ipcMain.handle('telemetry:get-enabled', () => getTelemetryEnabled())
+ipcMain.handle('telemetry:set-enabled', (_event, enabled: unknown) => { setTelemetryEnabled(Boolean(enabled)) })
+ipcMain.on('telemetry:feature', (_event, key: unknown) => { trackTelemetryFeature(key) })
 
 app.whenReady().then(() => {
   if (quitForExistingInstance || applyUpdateMode) return
@@ -2509,28 +2593,11 @@ app.whenReady().then(() => {
     gpuMode,
   })
   captureDocumentArgument()
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'File', submenu: [
-      { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'quit' },
-    ] },
-    { label: 'View', submenu: [
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
-    ] },
-    { label: 'Help', submenu: [{
-      label: 'About SymCad',
-      click: () => {
-        const window = BrowserWindow.getFocusedWindow() ?? mainWindow
-        const options = {
-          type: 'info' as const,
-          title: 'SymCad',
-          message: `SymCad ${app.getVersion()}`,
-          detail: 'Local CAD workspace with AI-assisted design. Settings, icons, themes and tools are documented in docs/architecture.md.',
-        }
-        if (window) void dialog.showMessageBox(window, options)
-        else void dialog.showMessageBox(options)
-      },
-    }] },
-  ]))
+  loadUiLanguage()
+  // Anonymous usage statistics: counted in the main process and reported to
+  // symcad.id.lv; Settings → Privacy can switch them off at any time.
+  startTelemetry({ folder: dataFolder(), getLanguage: () => uiLanguage })
+  applyApplicationMenu()
   createWindow()
   // Background update check: reads the public download release, downloads the
   // file for this machine and offers a restart. Settings → Updates can turn it

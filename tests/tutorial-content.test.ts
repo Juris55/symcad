@@ -8,13 +8,15 @@ import { tutorialResources } from '../src/renderer/i18n/tutorial'
 import { STEP_KEYS } from '../src/renderer/features/tutorial/tutorialSteps'
 import firstTutorial from '../src/shared/tutorial/firstTutorial.json'
 import whatsNew1375 from '../src/shared/tutorial/whatsNew1375.json'
+import whatsNew1376 from '../src/shared/tutorial/whatsNew1376.json'
+import new1376 from '../src/shared/tutorial/new1376.json'
 import { partResources } from '../src/renderer/i18n/parts'
 
 const languages = ['en', 'lv', 'ru', 'de', 'uk', 'lt', 'et', 'kk'] as const
 
 describe('illustrated manual', () => {
-  it('has 117 topics in eleven groups, each with a gallery', () => {
-    expect(TUTORIAL_TOPICS).toHaveLength(117)
+  it('has 119 topics in eleven groups, each with a gallery', () => {
+    expect(TUTORIAL_TOPICS).toHaveLength(119)
     expect(TUTORIAL_GROUPS).toHaveLength(11)
     for (const topic of TUTORIAL_TOPICS) {
       expect(TUTORIAL_GALLERY[topic.id]?.length, topic.id).toBeGreaterThan(0)
@@ -43,7 +45,7 @@ describe('illustrated manual', () => {
     const keys = [
       's_first', 's_reference', 'detail_reference', 'detail_whats_new',
       ...Array.from({ length: 7 }, (_, index) => `st_ref_${index + 1}`),
-      ...Array.from({ length: 25 }, (_, index) => `st_first_${index + 1}`),
+      ...Array.from({ length: 43 }, (_, index) => `st_first_${index + 1}`),
     ].sort()
     for (const language of languages) {
       const shared = (firstTutorial as Record<string, Record<string, string>>)[language]
@@ -53,7 +55,7 @@ describe('illustrated manual', () => {
         expect(tutorialResources[language][key], `${language}.${key}`).toBe(shared[key])
       }
     }
-    expect(STEP_KEYS.first, 'first steps').toHaveLength(25)
+    expect(STEP_KEYS.first, 'first steps').toHaveLength(43)
   })
 
   it('has the shared 24-step 0.13.75 chapter in all eight languages', () => {
@@ -67,6 +69,51 @@ describe('illustrated manual', () => {
       }
     }
     expect(STEP_KEYS.whatsNew, 'whats-new steps').toHaveLength(24)
+  })
+
+  it('has the shared 16-step 0.13.76 chapter in all eight languages with localized pictures', () => {
+    const expected = ['t_whats_new_01376', 's_whatsNew_01376', 'detail_whats_new_01376', ...Array.from({ length: 16 }, (_, i) => `st_pro_${i + 1}`)].sort()
+    for (const language of languages) {
+      const shared = (whatsNew1376 as Record<string, Record<string, string>>)[language]
+      expect(Object.keys(shared).sort(), language).toEqual(expected)
+      for (const key of expected) {
+        expect(shared[key].trim().length, `${language}.${key}`).toBeGreaterThan(3)
+        expect(tutorialResources[language][key], `${language}.${key}`).toBe(shared[key])
+      }
+    }
+    expect(STEP_KEYS.whatsNew1376, 'whats-new-01376 steps').toHaveLength(16)
+    const topic = TUTORIAL_TOPICS.find((entry) => entry.id === 'whats-new-01376')
+    expect(topic?.kind).toBe('whatsNew1376')
+    expect(topic?.detailKey).toBe('detail_whats_new_01376')
+    expect(TUTORIAL_GALLERY['whats-new-01376']).toHaveLength(10)
+    expect(TUTORIAL_GALLERY['first-steps']).toHaveLength(30)
+    for (const key of ['pro-measure.png', 'pro-parameters.png', 'pro-views.png', 'pro-shortcuts.png', 'pro-settings-view.png', 'pro-profiles.png', 'pro-materials.png', 'pro-docprops.png', 'pro-equation.png', 'pro-autotrace.png']) {
+      expect(TUTORIAL_IMAGE_KEYS[key], key).toBe(key.replace(/\.png$/, ''))
+      expect(TUTORIAL_GALLERY['whats-new-01376'], key).toContain(key)
+      expect(TUTORIAL_GALLERY['first-steps'], key).toContain(key)
+    }
+  })
+
+  it('has the shared 6-step new-tools 0.13.76 chapter in all eight languages with localized pictures', () => {
+    const expected = ['t_new_1376', 's_new_1376', 'detail_new_01376', ...Array.from({ length: 6 }, (_, i) => `st_new_${i + 1}`)].sort()
+    for (const language of languages) {
+      const shared = (new1376 as Record<string, Record<string, string>>)[language]
+      expect(Object.keys(shared).sort(), language).toEqual(expected)
+      for (const key of expected) {
+        expect(shared[key].trim().length, `${language}.${key}`).toBeGreaterThan(3)
+        expect(tutorialResources[language][key], `${language}.${key}`).toBe(shared[key])
+      }
+    }
+    expect(STEP_KEYS.new1376, 'new-01376 steps').toHaveLength(6)
+    const topic = TUTORIAL_TOPICS.find((entry) => entry.id === 'new-01376')
+    expect(topic?.kind).toBe('new1376')
+    expect(topic?.detailKey).toBe('detail_new_01376')
+    expect(TUTORIAL_GALLERY['new-01376']).toHaveLength(6)
+    for (const key of ['new-rib.png', 'new-pipe.png', 'new-inspect.png', 'new-urdf.png', 'new-construction.png', 'new-edge-preview.png']) {
+      expect(TUTORIAL_IMAGE_KEYS[key], key).toBe(key.replace(/\.png$/, ''))
+      expect(TUTORIAL_GALLERY['new-01376'], key).toContain(key)
+      expect(TUTORIAL_GALLERY['first-steps'], key).toContain(key)
+    }
   })
 
   it('has a non-empty translated step list for every topic in all eight languages', () => {
@@ -97,7 +144,7 @@ describe('illustrated manual', () => {
       expect(dictionary.zoom_hint.length, language).toBeGreaterThan(3)
       expect(dictionary.zoom_hint, language).not.toContain('?')
       const details = Object.keys(dictionary).filter((key) => key.startsWith('detail_'))
-      expect(details.length, language).toBe(89)
+      expect(details.length, language).toBe(91)
       for (const key of details) expect(dictionary[key].length, `${language}.${key}`).toBeGreaterThan(60)
     }
   })

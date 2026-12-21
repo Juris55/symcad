@@ -877,6 +877,20 @@
   line-height: 1.05;
 }
 
+/* Long translations must never be cut off on the ribbon. Let the label wrap
+   to a second line and keep the button height flexible. */
+.ribbon.su-commandbar.with-labels .su-commandbar-button span {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.ribbon.su-commandbar.with-labels .su-commandbar-button {
+  height: auto;
+}
+
 .su-commandbar-button:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
   border-color: var(--border);
@@ -1226,6 +1240,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  align-content: flex-start;
   gap: 6px 14px;
   padding: 7px 0;
   min-width: 0;
@@ -1350,11 +1366,12 @@
 
 .su-order-label {
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   font-size: 11px;
   color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .su-order-moves {
@@ -1491,6 +1508,70 @@
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Local material library controls: two roomy cells per row so labels never collide. */
+
+.su-matlib-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin-top: 10px;
+}
+
+.su-matlib-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.su-matlib-cell > span {
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.su-matlib-cell .su-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.su-matlib-cell .su-slider input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.su-matlib-cell .su-slider small {
+  flex: none;
+  min-width: 38px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.su-matlib-cell .su-number {
+  width: 100%;
+  max-width: none;
+  justify-content: flex-start;
+}
+
+.su-matlib-cell .su-number input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .su-matlib-grid { grid-template-columns: 1fr; }
 }
 
 /* Floating (undocked) panels inside the work area. */
@@ -1727,10 +1808,11 @@
 }
 
 .library-card-text strong {
-  overflow: hidden;
+  overflow: visible;
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .library-card-text span {
@@ -1892,11 +1974,11 @@ html.tutorial-open, html.tutorial-open body { overflow: hidden; }
 
 .library-status {
   max-width: 340px;
-  overflow: hidden;
   font-size: 9.5px;
   color: var(--text-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .library-status.error {
@@ -2280,9 +2362,10 @@ select.material-select:focus {
 }
 
 .pb-nav-item span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .pb-content {
@@ -3172,6 +3255,79 @@ select.material-select:focus {
   font-size: 9px;
 }
 .sketch-side-toggle button.on { border-color: var(--accent); color: var(--accent); }
+
+.sketch-picture-panel {
+  position: absolute;
+  left: 10px;
+  bottom: 34px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 11px;
+}
+.sketch-picture-panel strong { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.sketch-picture-panel label { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
+.sketch-picture-panel input[type='number'] {
+  width: 56px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.sketch-picture-panel input[type='number']:focus { border-color: var(--accent); }
+.sketch-picture-panel button,
+.sketch-picture-choose {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.sketch-picture-panel button:hover:not(:disabled),
+.sketch-picture-choose:hover { border-color: var(--accent); color: var(--accent); }
+.sketch-picture-panel button:disabled { opacity: 0.45; cursor: default; }
+.sketch-picture-toggle::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.sketch-picture-toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.sketch-picture-toggle.on::before {
+  background: currentColor;
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 25%, transparent);
+}
+[data-theme='light'] .sketch-picture-toggle.on {
+  border-color: color-mix(in srgb, var(--accent) 75%, #000);
+  color: color-mix(in srgb, var(--accent) 65%, #000);
+  background: color-mix(in srgb, var(--accent) 15%, #fff);
+}
 
 .sketch-text-panel {
   position: absolute;
@@ -5226,3 +5382,210 @@ select.material-select:focus {
   line-height: 1.4;
   color: var(--text-muted);
 }
+
+/* Native fields that have no component skin of their own. Without this base
+   the browser paints a white box and the theme text can vanish on it. */
+input:where(:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='image'])),
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+input:where(:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):not([type='image'])):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Part-tree search and colour filter. */
+.tree-filter input,
+.tree-filter select {
+  min-height: 24px;
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.tree-filter input:focus,
+.tree-filter select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* SolidCraft-level viewport readouts and appearance controls */
+.view-angle-readout{position:absolute;z-index:3;right:18px;bottom:31px;display:flex;gap:10px;align-items:center;padding:3px 8px;border:1px solid var(--border);border-radius:5px;background:var(--panel-raised);color:var(--text-muted);font:9px var(--font-mono);pointer-events:none}
+.scale-bar{position:absolute;z-index:3;left:14px;bottom:44px;display:flex;flex-direction:column;gap:3px;align-items:flex-start;color:var(--text-muted);font:9px var(--font-mono);pointer-events:none}
+.scale-bar-line{height:6px;border:1.5px solid currentColor;border-top:0;box-sizing:border-box;position:relative}
+.scale-bar-line i{position:absolute;top:0;bottom:0;width:1px;background:currentColor}
+.scale-bar-line i:first-child{left:0}.scale-bar-line i:last-child{right:0}
+.property-row input[type=range]{flex:1;min-width:60px;max-width:110px;accent-color:var(--accent);margin:0 6px}
+
+/* Sketch equation curve panel */
+.sketch-equation-panel{position:absolute;left:14px;top:52px;width:270px;z-index:8;display:flex;flex-direction:column;gap:7px;padding:10px 12px;background:var(--panel-raised);border:1px solid var(--border);border-radius:8px;box-shadow:0 12px 32px #0006;color:var(--text);font-size:10px}
+.sketch-equation-panel header{display:flex;align-items:center;justify-content:space-between}
+.sketch-equation-panel header strong{display:flex;align-items:center;gap:6px;font-size:11px}
+.sketch-equation-panel header strong svg{color:var(--accent)}
+.sketch-equation-panel header button{border:0;background:transparent;color:var(--text-muted);display:grid;place-items:center;padding:2px}
+.sketch-equation-mode{display:flex;gap:4px}
+.sketch-equation-mode button{flex:1;height:24px;border:1px solid var(--border);border-radius:4px;background:transparent;color:var(--text-muted);font-size:9px}
+.sketch-equation-mode button.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.sketch-equation-panel label{display:flex;flex-direction:column;gap:3px;color:var(--text-muted);font-size:9px}
+.sketch-equation-panel label input[type=text],.sketch-equation-panel label input:not([type]),.sketch-equation-panel label input[type=number]{height:25px;padding:0 7px;border:1px solid var(--border);border-radius:4px;background:var(--field-bg,var(--panel-bg));color:var(--text);font:10px var(--font-mono)}
+.sketch-equation-row{display:grid;grid-template-columns:1fr 1fr 68px;gap:6px}
+.sketch-equation-check{flex-direction:row!important;align-items:center;gap:6px!important;color:var(--text)!important}
+.sketch-equation-check input{accent-color:var(--accent)}
+.sketch-equation-hint{color:var(--text-muted);font-size:9px;line-height:1.45}
+.sketch-equation-panel .invalid{color:#ff8a8a}
+.sketch-equation-insert{height:28px;display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:4px;background:var(--accent);color:#10201d;font-weight:600;font-size:10px}
+
+/* Rebindable shortcut buttons */
+.shortcut-key-button{min-width:110px;height:24px;padding:0 9px;border:1px solid var(--border);border-radius:4px;background:var(--panel-raised);color:var(--text);font:9px var(--font-mono);cursor:pointer}
+.shortcut-key-button:hover{border-color:var(--accent);color:var(--accent)}
+.shortcut-key-button.recording{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.shortcuts-modal footer .shortcut-reset{display:flex;align-items:center;gap:6px;background:transparent;color:var(--text-muted);border:1px solid var(--border);font-weight:500}
+.shortcuts-modal footer .shortcut-reset:hover{color:var(--text);border-color:var(--accent)}
+
+/* Sketch AutoTrace / picture visibility */
+.sketch-action.sketch-picture-visibility { gap: 5px; }
+.sketch-action.sketch-picture-visibility.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.sketch-picture-opacity input[type='range'] { width: 84px; height: 14px; accent-color: var(--accent); }
+.sketch-picture-opacity small { color: var(--text-muted); font: 10px var(--font-mono); min-width: 30px; }
+
+/* Compact top bars while a sketch is open, so the drawing gets more height. */
+.app-shell.sketch-mode .titlebar {
+  height: 30px;
+  padding-left: 10px;
+}
+.app-shell.sketch-mode .titlebar-brand { width: 132px; gap: 6px; }
+.app-shell.sketch-mode .brand-mark { width: 17px; height: 17px; }
+.app-shell.sketch-mode .brand-name { font-size: 11.5px; }
+.app-shell.sketch-mode .brand-version { font-size: 8px; margin-bottom: 2px; }
+.app-shell.sketch-mode .quick-access button,
+.app-shell.sketch-mode .titlebar-right button { width: 23px; height: 22px; }
+.app-shell.sketch-mode .titlebar-right .window-control { width: 34px; height: 100%; }
+.app-shell.sketch-mode .quick-access svg,
+.app-shell.sketch-mode .titlebar-right svg { width: 13px; height: 13px; }
+
+.app-shell.sketch-mode .workspace-tabs {
+  height: 26px;
+  padding: 0 10px;
+}
+.app-shell.sketch-mode .workspace-label { padding-right: 10px; font-size: 9px; }
+.app-shell.sketch-mode .workspace-tab { padding: 0 9px; font-size: 10px; }
+.app-shell.sketch-mode .workspace-tabs-end button { width: 23px; height: 21px; }
+.app-shell.sketch-mode .workspace-tabs-end svg { width: 14px; height: 14px; }
+
+.app-shell.sketch-mode .ribbon.su-ribbon,
+.app-shell.sketch-mode .ribbon.su-ribbon.labels-right {
+  height: 62px;
+  min-height: 0;
+  padding: 2px 6px;
+  overflow-y: hidden;
+}
+.app-shell.sketch-mode .ribbon.su-ribbon .ribbon-group {
+  justify-content: center;
+  padding: 0 5px;
+}
+.app-shell.sketch-mode .ribbon.su-ribbon .ribbon-tools {
+  max-height: 56px;
+  gap: 1px 2px;
+  align-content: center;
+}
+.app-shell.sketch-mode .ribbon.su-ribbon .ribbon-caption { display: none; }
+.app-shell.sketch-mode .ribbon.su-ribbon .tool-button,
+.app-shell.sketch-mode .ribbon.su-ribbon.with-labels .tool-button,
+.app-shell.sketch-mode .ribbon.su-ribbon.labels-right .tool-button,
+.app-shell.sketch-mode .ribbon.su-ribbon:not(.with-labels) .tool-button,
+.app-shell.sketch-mode .ribbon.su-ribbon .tool-button.icon-only {
+  flex-direction: row;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  min-height: 25px;
+  height: 25px;
+  padding: 2px 5px;
+  gap: 4px;
+  font-size: 8.5px;
+  line-height: 1.1;
+  text-align: left;
+}
+.app-shell.sketch-mode .ribbon.su-ribbon .tool-button svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.app-shell.sketch-mode .ribbon.su-ribbon .tool-button span,
+.app-shell.sketch-mode .ribbon.su-ribbon.with-labels .tool-button span,
+.app-shell.sketch-mode .ribbon.su-ribbon.labels-right .tool-button span,
+.app-shell.sketch-mode .ribbon.su-ribbon:not(.with-labels) .tool-button span {
+  display: block;
+  width: auto;
+  max-width: 74px;
+  -webkit-line-clamp: unset;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  text-align: left;
+}
+.app-shell.sketch-mode .ribbon.su-ribbon .ai-command { height: 24px; padding: 2px 6px; margin: 0; gap: 5px; }
+.app-shell.sketch-mode .ribbon.su-ribbon .ai-command b { font-size: 9px; }
+.app-shell.sketch-mode .ribbon.su-ribbon > .panel-toggle svg,
+.app-shell.sketch-mode .ribbon.su-ribbon > .ribbon-menu svg { width: 14px; height: 14px; }
+
+.app-shell.sketch-mode .document-strip { height: 23px; gap: 6px; padding: 0 8px; font-size: 9.5px; }
+.app-shell.sketch-mode .document-strip button { padding: 1px; }
+.app-shell.sketch-mode .document-status { font-size: 8px; padding: 1px 4px; }
+
+.app-shell.sketch-mode .sketch-head {
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-height: 0;
+  padding: 1px 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.app-shell.sketch-mode .sketch-head::-webkit-scrollbar { height: 4px; }
+.app-shell.sketch-mode .sketch-title { gap: 4px; font-size: 10px; white-space: nowrap; }
+.app-shell.sketch-mode .sketch-title svg { width: 13px; height: 13px; }
+.app-shell.sketch-mode .sketch-plane-group,
+.app-shell.sketch-mode .sketch-head-actions { gap: 2px; flex: none; }
+.app-shell.sketch-mode .sketch-plane-group > span { display: none; }
+.app-shell.sketch-mode .sketch-plane-group button { height: 20px; padding: 0 5px; font-size: 8.5px; }
+.app-shell.sketch-mode .sketch-inline-field { gap: 2px; font-size: 8px; }
+.app-shell.sketch-mode .sketch-inline-field input { height: 20px; width: 42px; padding: 0 3px; font-size: 9px; }
+.app-shell.sketch-mode .sketch-inline-field small { font-size: 7.5px; }
+.app-shell.sketch-mode .sketch-icon { width: 22px; height: 22px; }
+.app-shell.sketch-mode .sketch-icon svg { width: 13px; height: 13px; }
+.app-shell.sketch-mode .sketch-action { height: 22px; padding: 0 5px; gap: 4px; font-size: 8.5px; }
+.app-shell.sketch-mode .sketch-action svg { width: 12px; height: 12px; }
+.app-shell.sketch-mode .sketch-foot { height: 24px; gap: 8px; padding: 0 6px; font-size: 8.5px; }
+.app-shell.sketch-mode .sketch-foot button { font-size: 8.5px; gap: 3px; }
+
+/* Voluntary donation dialog with PayPal and Revolut QR codes. */
+.donate-modal { width: min(600px, 94vw); height: auto; max-height: calc(100vh - 32px); }
+.donate-body { padding: 14px 22px 8px; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center; }
+.donate-body p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-muted); }
+.donate-body .donate-lead { color: var(--text); }
+.donate-body .donate-voluntary { font-weight: 600; color: var(--text); }
+.donate-qr-grid { display: flex; justify-content: center; gap: 12px; width: 100%; flex-wrap: wrap; }
+.donate-qr-card { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.donate-qr-card strong { font-size: 11px; font-weight: 600; color: var(--text); }
+.donate-qr { background: #fff; padding: 10px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--border); }
+.donate-qr img { display: block; width: 170px; max-width: 40vw; aspect-ratio: 1; object-fit: contain; }
+.donate-email { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 420px; margin-top: 2px; }
+.donate-email input { flex: 1; min-width: 0; height: 31px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-raised); color: var(--text); font: inherit; font-size: 11px; text-align: center; }
+.donate-copy { display: inline-flex; align-items: center; gap: 6px; height: 31px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-raised); color: var(--text); font: inherit; font-size: 10.5px; white-space: nowrap; cursor: pointer; }
+.donate-copy:hover { border-color: var(--accent); color: var(--accent); }
+.donate-body .donate-small { font-size: 9.5px; }
+.donate-body .donate-thanks { font-weight: 600; color: var(--accent); }
+.donate-settings-actions { display: flex; gap: 8px; margin-top: 10px; }

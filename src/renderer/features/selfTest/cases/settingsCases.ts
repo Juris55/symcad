@@ -35,6 +35,8 @@ const settingsCases: SelfTestCase[] = [
       const before = snapshotSettings()
       try {
         for (const [key, value] of entries) {
+          // Skip `language` during the persistence probe so it never writes an invalid code to symcad-language.
+          if (key === 'language') continue
           const next = typeof value === 'boolean' ? !value : typeof value === 'number' ? value + 1 : `${value} `
           store.set(key as never, next as never)
           const persisted = storedState()?.[key]
@@ -42,7 +44,7 @@ const settingsCases: SelfTestCase[] = [
           if (JSON.stringify(persisted) !== JSON.stringify(current)) failed.push(key)
           store.set(key as never, value as never)
         }
-        return check(entries.length > 10, `${entries.length} iestatījumi saglabājas`, `netiek saglabāti: ${failed.slice(0, 8).join(', ')}`)
+        return check(failed.length === 0 && entries.length > 10, `${entries.length} iestatījumi saglabājas`, `netiek saglabāti: ${failed.slice(0, 8).join(', ')}`)
       } finally {
         restoreSettings(before)
       }

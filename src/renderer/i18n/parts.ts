@@ -1316,3 +1316,19 @@ const feedback4: Record<SupportedLanguage, PartDict> = {
 for (const language of Object.keys(partResources) as SupportedLanguage[]) {
   Object.assign(partResources[language], feedback4[language])
 }
+
+/** Sketch constraint feedback for the SolidCraft-style constraints. */
+const feedback5: Record<SupportedLanguage, PartDict> = {
+  en: { sk_constraint_need_circles: 'Concentric needs two circles or arcs' },
+  lv: { sk_constraint_need_circles: 'Koncentriskumam vajag divus apļus vai lokus' },
+  ru: { sk_constraint_need_circles: 'Для соосности нужны две окружности или дуги' },
+  de: { sk_constraint_need_circles: 'Konzentrisch braucht zwei Kreise oder Bögen' },
+  uk: { sk_constraint_need_circles: 'Для концентричності потрібні два кола або дуги' },
+  lt: { sk_constraint_need_circles: 'Koncentriniam reikia dviejų apskritimų arba lankų' },
+  et: { sk_constraint_need_circles: 'Kontsentriliseks on vaja kahte ringi või kaart' },
+  kk: { sk_constraint_need_circles: 'Концентрлік үшін екі шеңбер немесе доға керек' },
+}
+
+for (const language of Object.keys(partResources) as SupportedLanguage[]) {
+  Object.assign(partResources[language], feedback5[language])
+}

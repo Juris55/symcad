@@ -19,7 +19,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { UpdateCheckSource } from '../shared/ipc'
-import type { UpdateAsset } from '../shared/update'
+import { RELEASE_PAGE_NOTES_FALLBACK, versionNewer, type UpdateAsset, type UpdateChannel } from '../shared/update'
 
 /** Release facts shared by every feed source. */
 export interface UpdateReleaseFields {
@@ -69,6 +69,8 @@ export interface UpdateFeedOptions {
   cacheFile?: string | null
   /** Per-request timeout in milliseconds. */
   timeoutMs?: number
+  /** Update channel: stable (newest release) or beta (newest release including pre-releases). */
+  channel?: UpdateChannel
   /** Injected file reader (cache and local manifests). */
   readTextFile?: UpdateReadFile
   /** Injected file writer (cache). */
@@ -161,12 +163,12 @@ export async function readGithubAtom(
   const link = links.find((href) => /releases\/tag\//.test(href)) ?? links[0]
   const title = /<title>([^<]+)<\/title>/.exec(entry)?.[1]?.trim() ?? ''
   const tag = /releases\/tag\/([^"/?#]+)/.exec(link ?? '')?.[1] ?? title
-  const latest = (tag.match(/\d+(?:\.\d+)+/)?.[0] ?? '').replace(/^v/i, '')
+  const latest = versionFromTag(tag)
   if (!latest) throw new Error('no-version')
   return {
     latest,
     url: link ?? `https://github.com/${repo}/releases`,
-    notes: 'Release notes are on the release page.',
+    notes: RELEASE_PAGE_NOTES_FALLBACK,
     assets: buildGithubAssets(repo, latest),
     source: 'github-atom',
   }
@@ -189,12 +191,12 @@ export async function readGithubHtml(
   if (!response.ok) throw new Error(`http-${response.status}`)
   const html = await response.text()
   const tag = tagFromUrl(response.url) ?? tagFromHtml(html)
-  const latest = (tag?.match(/\d+(?:\.\d+)+/)?.[0] ?? '').replace(/^v/i, '')
+  const latest = versionFromTag(tag)
   if (!latest) throw new Error('no-version')
   return {
     latest,
     url: tag ? `https://github.com/${repo}/releases/tag/${tag}` : `https://github.com/${repo}/releases`,
-    notes: 'Release notes are on the release page.',
+    notes: RELEASE_PAGE_NOTES_FALLBACK,
     assets: buildGithubAssets(repo, latest),
     source: 'github-html',
   }
@@ -203,6 +205,11 @@ export async function readGithubHtml(
 /** `/owner/repo/releases/tag/v1.2.3` → `v1.2.3`. */
 function tagFromUrl(url: string | undefined): string | undefined {
   return /releases\/tag\/([^/?#]+)/.exec(url ?? '')?.[1]
+}
+
+/** Version number from a release tag, keeping a pre-release suffix such as `-beta.3`. */
+function versionFromTag(tag: string | undefined): string {
+  return tag?.match(/\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?/)?.[0] ?? ''
 }
 
 /** Find the newest tag in a release page without a redirect URL. */
@@ -298,6 +305,7 @@ function releaseFromManifest(body: unknown): UpdateReleaseFields {
 async function readGithubFeed(feed: string, repo: string, options: UpdateFeedOptions): Promise<UpdateRelease> {
   const fetchImpl = options.fetch ?? defaultFetch
   const failures: string[] = []
+  const cacheKey = options.channel === 'beta' ? `${feed}#beta` : feed
   const attempt = async (reader: () => Promise<UpdateRelease>): Promise<UpdateRelease | null> => {
     try {
       return await reader()
@@ -307,26 +315,50 @@ async function readGithubFeed(feed: string, repo: string, options: UpdateFeedOpt
     }
   }
 
-  const api = await attempt(async () => {
-    const response = await request(fetchImpl, `https://api.github.com/repos/${repo}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json, application/json', 'User-Agent': USER_AGENT },
-    }, options)
-    if (!response.ok) throw new Error(`http-${response.status}`)
-    let body: unknown
-    try { body = await response.json() } catch { throw new Error('invalid-json') }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid-json')
-    const release = releaseFromBody(body as Record<string, unknown>, true)
-    return { ...release, source: 'github-api' as const }
-  })
-  if (api) return rememberRelease(feed, api, options)
+  if (options.channel === 'beta') {
+    const beta = await attempt(async () => {
+      const response = await request(fetchImpl, `https://api.github.com/repos/${repo}/releases?per_page=10`, {
+        headers: { Accept: 'application/vnd.github+json, application/json', 'User-Agent': USER_AGENT },
+      }, options)
+      if (!response.ok) throw new Error(`http-${response.status}`)
+      let list: unknown
+      try { list = await response.json() } catch { throw new Error('invalid-json') }
+      if (!Array.isArray(list)) throw new Error('invalid-json')
+      // GitHub orders releases by creation date, so choose the highest version.
+      let best: UpdateReleaseFields | null = null
+      for (const item of list) {
+        if (!item || typeof item !== 'object' || (item as Record<string, unknown>).draft) continue
+        try {
+          const candidate = releaseFromBody(item as Record<string, unknown>, true)
+          if (!best || versionNewer(candidate.latest, best.latest)) best = candidate
+        } catch { /* skip rows without a version tag */ }
+      }
+      if (!best) throw new Error('no-version')
+      return { ...best, source: 'github-api' as const }
+    })
+    if (beta) return rememberRelease(cacheKey, beta, options)
+  } else {
+    const api = await attempt(async () => {
+      const response = await request(fetchImpl, `https://api.github.com/repos/${repo}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json, application/json', 'User-Agent': USER_AGENT },
+      }, options)
+      if (!response.ok) throw new Error(`http-${response.status}`)
+      let body: unknown
+      try { body = await response.json() } catch { throw new Error('invalid-json') }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('invalid-json')
+      const release = releaseFromBody(body as Record<string, unknown>, true)
+      return { ...release, source: 'github-api' as const }
+    })
+    if (api) return rememberRelease(cacheKey, api, options)
+  }
 
   const atom = await attempt(() => readGithubAtom(repo, fetchImpl, options))
-  if (atom) return rememberRelease(feed, atom, options)
+  if (atom) return rememberRelease(cacheKey, atom, options)
 
   const html = await attempt(() => readGithubHtml(repo, fetchImpl, options))
-  if (html) return rememberRelease(feed, html, options)
+  if (html) return rememberRelease(cacheKey, html, options)
 
-  const cached = await readCachedRelease(options.cacheFile, feed, options.readTextFile)
+  const cached = await readCachedRelease(options.cacheFile, cacheKey, options.readTextFile)
   if (cached) return cached
 
   // Every online path failed and there is nothing to fall back on. Rate limits

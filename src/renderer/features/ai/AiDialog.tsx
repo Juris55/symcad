@@ -8,6 +8,7 @@ import { useMeshStore, useToolStore } from '../../store/useToolStore'
 import { rebuildFromFeatures } from '../geometry/featureTree'
 import { createMeshFromGeometry } from '../mesh/meshIo'
 import type { AiResult } from './aiClient'
+import { explainAiError } from './errorHelp'
 
 export type AiDialogMode = 'text' | 'vision'
 
@@ -59,7 +60,7 @@ async function prepareImage(dataUrl: string, mime: string): Promise<{ dataUrl: s
 }
 
 export default function AiDialog({ mode, onClose, onOpenAiSettings }: AiDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const unit = useAppStore((state) => state.measurementUnit)
   const aiEndpoint = useAppStore((state) => state.aiEndpoint)
   const aiModel = useAppStore((state) => state.aiModel)
@@ -227,7 +228,19 @@ export default function AiDialog({ mode, onClose, onOpenAiSettings }: AiDialogPr
               </button>
               {busy && <button className="ai-stop" onClick={stop}><Square size={13} />{t('ai.cancel', { defaultValue: 'Pārtraukt' })}</button>}
             </div>
-            {error && <div className="ai-error">{error.startsWith('ai.') && !error.includes(':') ? t(error) : `${t('ai.failed')} ${error.replace('ai.httpError:', 'HTTP ')}`}</div>}
+            {error && (() => {
+              const help = explainAiError(error, i18n.language)
+              return (
+                <div className="ai-error" data-ai-error-help>
+                  <div>{error.startsWith('ai.') && !error.includes(':') ? t(error) : `${t('ai.failed')} ${error.replace('ai.httpError:', 'HTTP ')}`}</div>
+                  <div style={{ marginTop: 6, fontWeight: 600 }}>{help.title}</div>
+                  <div style={{ marginTop: 2 }}>{help.explanation}</div>
+                  <ol style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                    {help.steps.map((step) => <li key={step}>{step}</li>)}
+                  </ol>
+                </div>
+              )
+            })()}
             {jobKind === 'aborted' && !busy && <div className="ai-error">{t('ai.cancelled', { defaultValue: 'Pieprasījums pārtraukts.' })}</div>}
             {result && <AiResultView result={result} onApply={apply} />}
           </>}

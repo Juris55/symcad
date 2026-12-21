@@ -14,6 +14,8 @@ interface BaseEntity {
   id: string
   /** Construction geometry is dash-drawn and never becomes a solid. */
   construction?: boolean
+  /** Locked by the Fix constraint: dragging and moving keep it in place. */
+  fixed?: boolean
 }
 
 export interface LineEntity extends BaseEntity {
@@ -22,12 +24,24 @@ export interface LineEntity extends BaseEntity {
   b: Pt
 }
 
+export interface EquationCurveSpec {
+  mode: 'parametric' | 'function'
+  xExpr: string
+  yExpr: string
+  from: number
+  to: number
+  samples: number
+  closed?: boolean
+}
+
 export interface PolylineEntity extends BaseEntity {
   kind: 'polyline'
   points: Pt[]
   closed: boolean
   /** Created with "rectangle from centre": driving a size keeps it centred. */
   centered?: boolean
+  /** Created from formulas, kept so the curve can be recognised later. */
+  equation?: EquationCurveSpec
 }
 
 export interface CircleEntity extends BaseEntity {
@@ -122,6 +136,10 @@ export interface SketchPicture {
   height: number
   /** Displayed width in millimetres. */
   mmWidth: number
+  /** False when the picture / AutoTrace overlay is hidden in the sketch. */
+  visible?: boolean
+  /** Overlay opacity (0.05–1), saved with the picture. */
+  opacity?: number
 }
 
 /** A sketch kept in the document tree so it can be reopened and edited. */
@@ -184,6 +202,12 @@ export type SketchTool =
   | 'equal'
   | 'tangent'
   | 'coincident'
+  | 'concentric'
+  | 'collinear'
+  | 'midpoint'
+  | 'fix'
+  | 'symmetry'
+  | 'pointOnLine'
 
 export type SketchSolidOperation = 'extrude' | 'extrudeCut' | 'revolve' | 'revolveCut' | 'sweep' | 'sweepCut' | 'loft'
 
@@ -246,6 +270,12 @@ export const SKETCH_TOOL_COMMANDS: Record<string, SketchTool> = {
   constrainEqual: 'equal',
   constrainTangent: 'tangent',
   constrainCoincident: 'coincident',
+  constrainConcentric: 'concentric',
+  constrainCollinear: 'collinear',
+  constrainMidpoint: 'midpoint',
+  constrainFix: 'fix',
+  constrainSymmetry: 'symmetry',
+  constrainPointOnLine: 'pointOnLine',
 }
 
 /** Ribbon command id → solid built from the sketch. */

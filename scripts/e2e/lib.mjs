@@ -1,6 +1,6 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { appendFileSync, mkdirSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connect } from './cdp.mjs'
@@ -24,8 +24,45 @@ export function ps(args) {
   return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'windows.ps1'), ...args], { encoding: 'utf8', windowsHide: true })
 }
 
+/** Native dialog titles are localized, while test callers use the English key. */
+const DIALOG_TITLE_ALIASES = {
+  'Save SymCad document': ['Save SymCad document', 'Saglabāt SymCad dokumentu', 'Сохранить документ SymCad', 'SymCad-Dokument speichern', 'Зберегти документ SymCad', 'Išsaugoti „SymCad“ dokumentą', 'Salvesta SymCad dokument', 'SymCad құжатын сақтау'],
+  'Open SymCad document': ['Open SymCad document', 'Atvērt SymCad dokumentu', 'Открыть документ SymCad', 'SymCad-Dokument öffnen', 'Відкрити документ SymCad', 'Atidaryti „SymCad“ dokumentą', 'Ava SymCad dokument', 'SymCad құжатын ашу'],
+  'Import mesh': ['Import mesh', 'Importēt tīklu', 'Импорт сетки', 'Netz importieren', 'Імпорт сітки', 'Importuoti tinklelį', 'Impordi võrk', 'Торды импорттау'],
+  'Reference drawing': ['Reference drawing', 'Uzziņas rasējums', 'Справочный чертёж', 'Referenzzeichnung', 'Довідкове креслення', 'Etaloninis brėžinys', 'Etalonjoonis', 'Анықтамалық сызба'],
+  'Export STL': ['Export STL', 'Eksportēt STL', 'Экспорт STL', 'STL exportieren', 'Експорт STL', 'Eksportuoti STL', 'Ekspordi STL', 'STL экспорттау'],
+}
+
+function dialogTitlePattern(title) {
+  return (DIALOG_TITLE_ALIASES[title] ?? [title]).join('|')
+}
+
+function dialogIsOpen(list, title) {
+  const aliases = DIALOG_TITLE_ALIASES[title] ?? [title]
+  return String(list).split(/\r?\n/).some((line) => line.includes('|#32770|') && aliases.some((alias) => line.includes(alias)))
+}
+
+/** True when a native #32770 dialog with one of the localized titles is open. */
+export function hasDialog(title) {
+  try {
+    return dialogIsOpen(ps(['-List']), title)
+  } catch {
+    return false
+  }
+}
+
+/** Close a native dialog by its English key, whichever interface language is active. */
+export function cancelDialog(title) {
+  return ps(['-Title', dialogTitlePattern(title), '-Cancel'])
+}
+
 export function fillDialog(title, path, extra = []) {
-  const result = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'filedialog.ps1'), '-Title', title, ...(path ? ['-Path', path] : []), ...extra], { encoding: 'utf8', windowsHide: true })
+  const isFolder = Boolean(path) && (() => { try { return statSync(path).isDirectory() } catch { return false } })()
+  const save = title === 'Save SymCad document' || isFolder ? ['-Save'] : []
+  const saveExtension = title === 'Export STL' ? '.stl' : title === 'G-kods' ? '.nc' : '.symcad'
+  // Windows dialog fields need one backslash per separator.
+  const dialogPath = path ? path.replace(/[\\/]+/g, '\\') : path
+  const result = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'filedialog.ps1'), '-Title', dialogTitlePattern(title), ...save, ...(save.length && isFolder ? ['-Extension', saveExtension] : []), ...(dialogPath ? ['-Path', dialogPath] : []), ...extra], { encoding: 'utf8', windowsHide: true })
   const out = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim()
   log('dialog>', `status=${result.status}`, out.replace(/\s+/g, ' ').slice(0, 700))
   try { appendFileSync(join(outDir, 'dialogs.log'), `=== ${title} ${path} (status=${result.status})\n${out}\n`) } catch { /* ignore */ }
@@ -96,8 +133,10 @@ export async function waitDialog(titlePart, timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs
   let last = ''
   while (Date.now() < deadline) {
-    try { last = ps(['-List']) } catch (error) { last = String(error?.message ?? error) }
-    if (last.includes(titlePart)) return true
+    try {
+      last = ps(['-List'])
+      if (dialogIsOpen(last, titlePart)) return true
+    } catch (error) { last = String(error?.message ?? error) }
     await sleep(300)
   }
   throw new Error(`dialog "${titlePart}" not found. Windows:\n${last}`)

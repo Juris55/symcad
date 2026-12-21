@@ -50,6 +50,11 @@ import { surfaceToolResources } from './surfaceTools'
 import { sheetBomResources } from './sheetBom'
 import { sketchExtrasResources } from './sketchExtras'
 import { advancedCommandResources } from './advancedCommands'
+import { simulationResources } from './simulation'
+import { proToolResources } from './proTools'
+import { proTool2Resources } from './proTools2'
+import { proTool3Resources } from './proTools3'
+import { proTool4Resources } from './proTools4'
 
 const supported = Object.keys(resources) as SupportedLanguage[]
 
@@ -115,6 +120,11 @@ for (const language of supported) {
         ...(surfaceToolResources[language] ?? surfaceToolResources.en),
         ...(sheetBomResources[language] ?? sheetBomResources.en),
         ...(sketchExtrasResources[language] ?? sketchExtrasResources.en),
+        ...(simulationResources[language] ?? simulationResources.en),
+        ...(proToolResources[language] ?? proToolResources.en),
+        ...(proTool2Resources[language] ?? proTool2Resources.en),
+        ...(proTool3Resources[language] ?? proTool3Resources.en),
+        ...(proTool4Resources[language] ?? proTool4Resources.en),
       },
       start: startResources[language] ?? startResources.en,
       ai: aiResources[language] ?? aiResources.en,
@@ -163,6 +173,8 @@ loadSavedLanguagePacks(i18n)
 export const changeLanguage = (language: SupportedLanguage) => {
   localStorage.setItem('symcad-language', language)
   applyDocumentLanguage(language)
+  // Native dialogs, prompts and the application menu live in the main process.
+  if (typeof window !== 'undefined') void window.symcad?.setLanguage?.(language)
   return i18n.changeLanguage(language)
 }
 

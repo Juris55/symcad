@@ -3,9 +3,10 @@ import type * as THREE from 'three'
 import type { FeatureOp } from '../features/geometry/featureTree'
 import type { MeshRecognition } from '../features/mesh/recognize'
 import type { AssemblyInfo } from '../features/assembly/tools'
+import type { CameraPose } from '../features/view/views'
 
 export type ActiveTool = 'orbit' | 'measure'
-export type MeasureMode = 'distance' | 'angle' | 'radius' | 'size'
+export type MeasureMode = 'distance' | 'angle' | 'planeAngle' | 'radius' | 'size'
 export type ViewKind = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom' | 'isometric' | 'fit' | 'home' | 'zoomIn' | 'zoomOut'
 export type ViewportMode = 'shaded' | 'wireframe' | 'ghost' | 'xray' | 'skeleton'
 export type Coord3 = [number, number, number]
@@ -77,6 +78,13 @@ export interface ImportedMesh {
   /** Appearance: `color` is the rendered colour, `material` a preset id. */
   color?: string
   material?: string
+  /** Rendering opacity (0.05–1); below 1 draws the body glass-like. */
+  opacity?: number
+  /** PBR overrides used by local-library materials. */
+  metalness?: number
+  roughness?: number
+  /** Id of the local-library material last applied to this body. */
+  customMaterialId?: string
   /** Assembly tools: subassembly, flexible component and magnetic mate. */
   assemblyInfo?: AssemblyInfo
   /** Editable hole list; `base` is the solid before any hole was cut. */
@@ -133,12 +141,24 @@ interface ToolState {
   measurePoints: Coord3[]
   measureDistance: number | null
   measureAngle: number | null
+  /** Face normals picked in planeAngle mode. */
+  measureNormals: Coord3[]
+  /** Point on the last picked face, so the plane-angle badge sits on the part. */
+  measureAnchor: Coord3 | null
+  addMeasureNormal: (normal: Coord3, point: Coord3) => void
   measureRadius: number | null
   addMeasurePoint: (point: Coord3) => void
   clearMeasure: () => void
   /** Viewport action requests, consumed by the Viewport component. */
-  viewRequest: { kind: ViewKind; n: number } | null
+  viewRequest: { kind: ViewKind | 'pose'; n: number; pose?: CameraPose } | null
   requestView: (kind: ViewKind) => void
+  requestPose: (pose: CameraPose) => void
+  /** Scale bar readout computed by the viewport camera tracker. */
+  scaleBar: { label: string; pixels: number } | null
+  setScaleBar: (scaleBar: { label: string; pixels: number } | null) => void
+  /** Camera angle readout (yaw, pitch, roll in degrees). */
+  viewAngles: { yaw: number; pitch: number; roll: number } | null
+  setViewAngles: (viewAngles: { yaw: number; pitch: number; roll: number } | null) => void
   viewportMode: ViewportMode
   setViewportMode: (mode: ViewportMode) => void
   /** Session-only: whether the generated parametric part is in the scene. */
@@ -179,16 +199,31 @@ interface ToolState {
 
 export const useToolStore = create<ToolState>((set) => ({
   tool: 'orbit',
-  setTool: (tool) => set({ tool, measurePoints: [], measureDistance: null, measureAngle: null, measureRadius: null }),
+  setTool: (tool) => set({ tool, measurePoints: [], measureNormals: [], measureAnchor: null, measureDistance: null, measureAngle: null, measureRadius: null }),
   measureMode: 'distance',
-  setMeasureMode: (measureMode) => set({ measureMode, tool: 'measure', measurePoints: [], measureDistance: null, measureAngle: null, measureRadius: null }),
+  setMeasureMode: (measureMode) => set({ measureMode, tool: 'measure', measurePoints: [], measureNormals: [], measureAnchor: null, measureDistance: null, measureAngle: null, measureRadius: null }),
   coords: null,
   setCoords: (coords) => set({ coords }),
   measurePoints: [],
   measureDistance: null,
   measureAngle: null,
   measureRadius: null,
+  measureNormals: [],
+  measureAnchor: null,
+  addMeasureNormal: (normal, point) => set((state) => {
+    const next = [...state.measureNormals, normal]
+    if (next.length > 2) return { measureNormals: [normal], measureAnchor: point, measureAngle: null }
+    if (next.length === 2) {
+      const [a, b] = next
+      const lengthA = Math.hypot(a[0], a[1], a[2]) || 1
+      const lengthB = Math.hypot(b[0], b[1], b[2]) || 1
+      const dot = Math.abs((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (lengthA * lengthB))
+      return { measureNormals: next, measureAnchor: point, measureAngle: Math.acos(Math.min(1, Math.max(-1, dot))) * 180 / Math.PI }
+    }
+    return { measureNormals: next, measureAnchor: point, measureAngle: null }
+  }),
   addMeasurePoint: (point) => set((state) => {
+    if (state.measureMode === 'planeAngle') return {}
     const next = [...state.measurePoints, point]
     if (state.measureMode === 'angle') {
       if (next.length > 3) return { measurePoints: [point], measureAngle: null }
@@ -210,9 +245,14 @@ export const useToolStore = create<ToolState>((set) => ({
     }
     return { measurePoints: next }
   }),
-  clearMeasure: () => set({ measurePoints: [], measureDistance: null, measureAngle: null, measureRadius: null }),
+  clearMeasure: () => set({ measurePoints: [], measureNormals: [], measureAnchor: null, measureDistance: null, measureAngle: null, measureRadius: null }),
   viewRequest: null,
   requestView: (kind) => set((state) => ({ viewRequest: { kind, n: (state.viewRequest?.n ?? 0) + 1 } })),
+  requestPose: (pose) => set((state) => ({ viewRequest: { kind: 'pose', n: (state.viewRequest?.n ?? 0) + 1, pose } })),
+  scaleBar: null,
+  setScaleBar: (scaleBar) => set({ scaleBar }),
+  viewAngles: null,
+  setViewAngles: (viewAngles) => set({ viewAngles }),
   viewportMode: 'shaded',
   setViewportMode: (viewportMode) => set({ viewportMode }),
   partVisible: false,

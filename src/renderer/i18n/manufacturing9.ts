@@ -157,7 +157,7 @@ define('lt', {
 define('et', {
   project_bed: 'Voodi', project_bench: 'Pink', project_shelving: 'Avatud riiulid', project_box: 'Kast',
   part_headboard: 'Peats', part_footboard: 'Jalalane', part_bed_rail: 'Voodiraam', part_slat: 'Liist',
-  part_post: 'Post', part_seat: 'Istumispind', part_backrest: 'Seljatugi', part_lid: 'Kaas',
+  part_post: 'Püstik', part_seat: 'Istumispind', part_backrest: 'Seljatugi', part_lid: 'Kaas',
   part_front_panel: 'Esipaneel', part_back_panel: 'Tagapaneel', part_divider: 'Vahesein', part_guard: 'Kaitsepiire',
   catalog_title: 'Mööblikataloog',
   catalog_note: 'Vali valmis mudel ja muuda seejärel projekti vahekaardil mõõte, furnituuri, avasid ja freesimist.',

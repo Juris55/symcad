@@ -20,7 +20,7 @@ const client = await connect(PORT)
 const ev = (code) => client.evaluate(code)
 const log = (...parts) => console.log(...parts)
 
-const RAW_KEY = /\b(?:ui|app|tutorial|ai|start|workspace|ribbon|tool|library|material|reference|param|part|sketch|solid|report|website|advanced|manufacturing|ft|man)\.(?!json\b)[a-z0-9_]+\b/i
+const RAW_KEY = /\b(?:ui|app|tutorial|ai|start|workspace|ribbon|tool|library|material|reference|param|part|sketch|solid|report|website|advanced|manufacturing|ft|man)\.(?!json\b|stl\b|step\b|stp\b|obj\b|ply\b|glb\b|gltf\b|dxf\b|svg\b|png\b|jpg\b|jpeg\b|webp\b|pdf\b|gcode\b|nc\b|symcad\b|bak\b|zip\b|exe\b|apk\b|dmg\b)[a-z0-9_]+\b/i
 const BROKEN = /\b(?:undefined|NaN|null)\b/
 const MOJIBAKE = /Ã.|Â.|Ð.|Ñ.{0,2}Ð|â€|ï¿½|\uFFFD/
 const UPCOMING = /drīzumā|coming soon|скоро|demnächst|незабаром|netrukus|varsti|жақында/i
@@ -207,9 +207,10 @@ async function auditStart(language) {
     if (!(await exists('.start-screen'))) {
       await ev("document.querySelector('.start-back')?.click()")
       await sleep(300)
-      // Some dialogs switch straight to the workspace; reload to the start screen.
+      // Closing the settings dialog opened from the start screen lands in the
+      // workspace; open the start screen again through the menu, without a reload.
       if (!(await exists('.start-screen'))) {
-        await setLanguage(language)
+        await openStart()
       }
     }
   }
@@ -506,7 +507,7 @@ async function auditSettings(language) {
     const initialTheme = await ev('document.documentElement.dataset.theme || null')
     const target = initialTheme === 'light' ? 'dark' : 'light'
     await ev(`(() => {
-      const group = [...document.querySelectorAll('.settings-content .su-segmented')].find((el) => /theme|tēma|тема|thema|tema|тақырып/i.test(el.getAttribute('aria-label') || ''))
+      const group = [...document.querySelectorAll('.settings-content .su-segmented')].find((el) => /theme|tēma|тема|design|farbschema|thema|teema|tema|тақырып/i.test(el.getAttribute('aria-label') || ''))
       group?.querySelector('button[data-value=${JSON.stringify(target)}]')?.click()
       return true
     })()`)
@@ -530,7 +531,7 @@ async function auditSettings(language) {
     await ev("document.querySelector('.settings-nav button[data-section=\"appearance\"]')?.click()")
     await sleep(200)
     await ev(`(() => {
-      const group = [...document.querySelectorAll('.settings-content .su-segmented')].find((el) => /theme|tēma|тема|thema|tema|тақырып/i.test(el.getAttribute('aria-label') || ''))
+      const group = [...document.querySelectorAll('.settings-content .su-segmented')].find((el) => /theme|tēma|тема|design|farbschema|thema|teema|tema|тақырып/i.test(el.getAttribute('aria-label') || ''))
       group?.querySelector('button[data-value=${JSON.stringify(initialTheme === 'light' ? 'light' : 'dark')}]')?.click()
       return true
     })()`)

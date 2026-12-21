@@ -59,14 +59,15 @@ SymCad ist jetzt in der Beta-Phase. Es ist für echte Arbeit nutzbar, aber noch 
 - **Sprachen** — Lettisch, Russisch, Englisch, Ukrainisch, Deutsch, Litauisch,
   Estnisch und Kasachisch.
 
-## Neu in 0.13.75
+## Neu in 0.13.76
 
-- **Beta-Status.** Oberfläche, Handbuch und Dokumentation bezeichnen SymCad jetzt als Beta.
-- **Alle acht Sprachen geprüft.** Estnische und kasachische Formulierungen, KI-Namen und Fachbegriffe wurden korrigiert; jeder Text ist in allen Sprachen vorhanden.
-- **Überall übersetzte Namen.** Teile-Editor, Zeichnungsteile und Modellbaum zeigen übersetzte Namen statt roher Kennungen; beim Sprachwechsel wird auch das Sprachattribut der Seite aktualisiert.
-- **Alle Tests grün.** 718 Tests (714 bestehen, 4 übersprungen), darunter die Ziehprüfungen der Schnittebene für X, Y und Z.
+- **16 professionelle Funktionen.** Benannte Parameter, Parameter-Sweep und Variantenvergleich, benannte Ansichten, Einstellungsprofile, Ansichtseinstellungen, Schnittebene und Deckkraft, lokale Materialbibliothek, Messungen und Masse, Gleichungskurven, Skizzen-Import und -Export DXF/SVG, AutoTrace-Steuerung, umbelegbare Tastenkürzel, Design-Eigenschaften, Vorlage für Exportdateinamen und lokalisierte Icon-Namen.
+- **Simulation.** Bauteilfestigkeit (linear-elastische FEA), Baugruppenbewegung mit Gelenken und Kollisionsprüfung, Funktionsprüfung und HTML-Bericht.
+- **Sechs neue Werkzeuge.** Rippe und Rohr im Teile-Editor, die Registerkarte „Prüfen“ (Inspect), URDF-Export, Sichtbarkeit der Konstruktionsgeometrie und die Vorschau für Rundungen mit vielen Kanten.
+- **Beta-Kanal und Lokalisierung.** Beta-Update-Kanal, Dialoge und Menüs des Hauptprozesses in 8 Sprachen, Unicode- und mehrseitige PDF-Zeichnungen, 3MF-Export und STL-Einheitenskalierung.
+- **Prüfungen.** 825 Tests bestanden (4 übersprungen), Audits in 8 Sprachen und ein 200-Befehle-Audit ohne Fehler.
 
-Die vollständige Liste steht in `docs/release-0.13.75.md`.
+Vollständige Liste in `docs/release-0.13.76.md`.
 
 ## Download
 
@@ -121,4 +122,4 @@ Ihre Lizenzen stehen in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.75** · lokale CAD-Umgebung
+**SymCad 0.13.76** · lokale CAD-Umgebung

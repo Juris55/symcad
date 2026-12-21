@@ -1,6 +1,7 @@
 // Icons are React components in the renderer; the shared module only defines data shapes.
 import type { ProblemReportDelivery, ProblemReportRequest, ProblemReportResult } from './problemReport'
-import type { UpdateAsset, UpdateEvent } from './update'
+import type { UpdateAsset, UpdateChannel, UpdateEvent } from './update'
+import type { SupportedLanguage } from '../renderer/i18n/resources'
 
 export interface OpenFileResult {
   canceled: boolean
@@ -46,11 +47,11 @@ const ICON_COMMAND_LIST = [
   'polyline', 'point', 'slot', 'ellipse', 'spline', 'text', 'gear',
   'construction', 'offset', 'mirror', 'move', 'rotate', 'trim', 'extend', 'break', 'erase',
   'constrainHorizontal', 'constrainVertical', 'constrainParallel', 'constrainPerpendicular',
-  'constrainEqual', 'constrainTangent', 'constrainCoincident',
+  'constrainEqual', 'constrainTangent', 'constrainCoincident', 'constrainConcentric', 'constrainCollinear', 'constrainMidpoint', 'constrainFix', 'constrainSymmetry', 'constrainPointOnLine',
   'fillet', 'filletAll', 'chamfer', 'dimLinear', 'dimDiameter', 'dimRadius', 'dimAngle',
   'arrayLinear', 'arrayCircular', 'project',
   'extrude', 'revolve', 'sweep', 'loft', 'box', 'cylinder', 'sphere', 'cone', 'torus',
-  'prism', 'hole', 'thread', 'shell', 'thicken', 'draft',
+  'prism', 'rib', 'pipe', 'hole', 'thread', 'shell', 'thicken', 'draft',
   'booleanCut', 'booleanUnion', 'booleanIntersect', 'splitBody', 'splitMeshParts', 'trimSurface', 'section', 'measureSize',
   'nut', 'screw', 'pulley', 'view', 'plane', 'datumAxis', 'datumPoint', 'pickPlane',
   'insertComponent', 'insertExisting', 'assemblyKits', 'joint', 'explode', 'ground',
@@ -121,8 +122,11 @@ const ICON_COMMAND_LIST = [
   'reportProblem',
   'exportStep',
   'exportIges',
+  'exportUrdf',
+  'bodyInspect',
   'technicalDrawing',
   'feaAnalysis',
+  'simulation',
   'standardParts',
   'fitsTolerances',
   'scripting',
@@ -308,11 +312,13 @@ export interface UpdateCheckResult {
 export interface SymCadBridge {
   getAppVersion(): Promise<string>
   /** Read the newest version from a JSON manifest or a `github:owner/repo` feed. */
-  checkForUpdates(feed: string): Promise<UpdateCheckResult>
+  checkForUpdates(feed: string, channel?: UpdateChannel): Promise<UpdateCheckResult>
   /** Turn the background check/download on or off (persisted by the main process). */
   setAutoUpdate(enabled: boolean): Promise<void>
   /** Use a different feed for the background check (persisted by the main process). */
   setUpdateFeed(feed: string): Promise<boolean>
+  /** Choose the stable or beta update channel (persisted by the main process). */
+  setUpdateChannel(channel: UpdateChannel): Promise<boolean>
   /** Latest background update event, so a late subscriber sees the current state. */
   getUpdateState(): Promise<UpdateEvent | null>
   /** Subscribe to background update events; returns an unsubscribe function. */
@@ -374,6 +380,14 @@ export interface SymCadBridge {
   quitApp(): Promise<void>
   setLogLevel(level: LogLevelName): Promise<void>
   setDevTools(enabled: boolean): Promise<void>
+  /** Tell the main process which interface language native dialogs and menus use. */
+  setLanguage(language: SupportedLanguage): Promise<void>
+  /** Count one command/feature use for the anonymous usage statistics. */
+  telemetryFeature(key: string): void
+  /** Whether anonymous usage statistics are enabled (persisted by the main process). */
+  getTelemetryEnabled(): Promise<boolean>
+  /** Turn anonymous usage statistics on or off (persisted by the main process). */
+  setTelemetryEnabled(enabled: boolean): Promise<void>
   /** Renderer diagnostics (performance timings) in the same log file. */
   log(message: string, data?: Record<string, unknown>): Promise<void>
   /** Folder used by every file dialog; remembered across sessions. */

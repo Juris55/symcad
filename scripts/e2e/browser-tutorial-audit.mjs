@@ -11,11 +11,13 @@ import { startHarness } from './harness.mjs'
 const ALL_LANGUAGES = ['lv', 'en', 'ru', 'de', 'uk', 'lt', 'et', 'kk']
 const LANGUAGES = (process.env.SYMCAD_AUDIT_LANGUAGES ?? ALL_LANGUAGES.join(',')).split(',').filter(Boolean)
 const EXPECTED = {
-  'first-steps': { steps: 25, images: 14 },
+  'first-steps': { steps: 43, images: 30 },
+  'whats-new-01376': { steps: 16, images: 10 },
+  'new-01376': { steps: 6, images: 6 },
   'whats-new': { steps: 24, images: 15 },
   'reference-drawing': { steps: 7, images: 5 },
 }
-const RAW_KEY = /\b(?:ui|app|tutorial|ai|start|workspace|ribbon|tool|library|material|reference|param|part|sketch|solid|report|website|advanced|manufacturing|ft|man)\.[a-z0-9_]+\b/i
+const RAW_KEY = /\b(?:ui|app|tutorial|ai|start|workspace|ribbon|tool|library|material|reference|param|part|sketch|solid|report|website|advanced|manufacturing|ft|man)\.(?!json\b|stl\b|step\b|stp\b|obj\b|ply\b|glb\b|gltf\b|dxf\b|svg\b|png\b|jpg\b|jpeg\b|webp\b|pdf\b|gcode\b|nc\b|symcad\b|bak\b|zip\b|exe\b|apk\b|dmg\b)[a-z0-9_]+\b/i
 const MOJIBAKE = /Ã.|Â.|Ð.|Ñ.{0,2}Ð|â€|ï¿½|\uFFFD/
 const BROKEN = /\b(?:undefined|NaN)\b/
 const LATVIAN_ONLY = /[āēģīķļņ]/i
@@ -229,7 +231,7 @@ try {
     }
     await click('.tutorial-nav-item[data-topic="first-steps"]')
     await sleep(250)
-    check((await ev("document.querySelectorAll('.tutorial-steps li').length")) === 25, 'mobile: First tutorial steps are visible')
+    check((await ev("document.querySelectorAll('.tutorial-steps li').length")) === 43, 'mobile: First tutorial steps are visible')
     await client.send('Emulation.clearDeviceMetricsOverride')
     if (await exists('.tutorial-center')) await closeTutorial()
   }

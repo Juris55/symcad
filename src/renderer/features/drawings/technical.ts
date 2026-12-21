@@ -1,5 +1,6 @@
 import { BufferGeometry, Vector2 } from 'three'
 import { iso2768 } from '../geometry/fits'
+import { encodePdfText, pdfFont } from './pdfFont'
 
 /**
  * Technical drawing generation (2D drafting).
@@ -12,6 +13,12 @@ import { iso2768 } from '../geometry/fits'
  * the BOM lists quantity, material and mass.
  */
 export type DrawingLayer = 'visible' | 'hidden' | 'section' | 'hatch' | 'dim' | 'frame' | 'table' | 'note'
+export type DimensionArrow = 'arrow' | 'open' | 'tick'
+export type DimensionTolerance = 'symmetric' | 'limits' | 'basic'
+export interface DimensionStyle {
+  arrow: DimensionArrow
+  tolerance: DimensionTolerance
+}
 
 export interface DrawingPart {
   name: string
@@ -37,6 +44,7 @@ export interface DrawingLabels {
   date: string
   description: string
   by: string
+  page: string
 }
 
 export interface RevisionRow {
@@ -50,13 +58,20 @@ export const DRAWING_LABELS_EN: DrawingLabels = {
   front: 'Front', top: 'Top', right: 'Right', section: 'Section A–A', scale: 'Scale', number: 'No.',
   position: 'Item', name: 'Description', material: 'Material', quantity: 'Qty', mass: 'Mass, kg',
   generalTolerance: 'General tolerance', weld: 'Weld: fillet a4',
-  revision: 'Rev', date: 'Date', description: 'Description', by: 'By',
+  revision: 'Rev', date: 'Date', description: 'Description', by: 'By', page: 'Page',
+}
+
+export interface DrawingLogo {
+  /** JPEG data URL, ready to embed in PDF and SVG. */
+  dataUrl: string
+  pixelWidth: number
+  pixelHeight: number
 }
 
 export interface DrawingOptions {
   title: string
   drawingNumber: string
-  paper: 'A4' | 'A3'
+  paper: 'A4' | 'A3' | 'A2'
   projection: 'first' | 'third'
   scale?: number
   sections: boolean
@@ -66,9 +81,17 @@ export interface DrawingOptions {
   toleranceClass: 'f' | 'm' | 'c' | 'v'
   welding: boolean
   author: string
+  /** Optional company name in the title block. */
+  company?: string
+  /** Optional logo in the title block. */
+  logo?: DrawingLogo
   date?: string
   /** Revision table rows, newest first; omitted when the sheet has none. */
   revisions?: RevisionRow[]
+  /** Page numbering for multi-page PDF exports; omitted on a single-page sheet. */
+  page?: { index: number; total: number }
+  /** Arrowhead and tolerance presentation for dimensions. */
+  dimensionStyle?: DimensionStyle
   labels?: Partial<DrawingLabels>
 }
 
@@ -88,6 +111,8 @@ export interface SheetText {
   layer: DrawingLayer
   align?: 'left' | 'center' | 'right'
   bold?: boolean
+  /** Counter-clockwise rotation in sheet degrees; omitted when horizontal. */
+  rotate?: number
 }
 
 export interface BomRow {
@@ -99,12 +124,29 @@ export interface BomRow {
   mass: number
 }
 
+export interface SheetPolygon {
+  points: Array<[number, number]>
+  layer: DrawingLayer
+}
+
+export interface SheetLogo {
+  dataUrl: string
+  pixelWidth: number
+  pixelHeight: number
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface DrawingSheet {
   width: number
   height: number
   scale: number
   lines: SheetLine[]
+  polygons: SheetPolygon[]
   texts: SheetText[]
+  logo?: SheetLogo
   bom: BomRow[]
   revisions: RevisionRow[]
   title: string
@@ -113,6 +155,7 @@ export interface DrawingSheet {
 const PAPER: Record<DrawingOptions['paper'], { width: number; height: number }> = {
   A4: { width: 297, height: 210 },
   A3: { width: 420, height: 297 },
+  A2: { width: 594, height: 420 },
 }
 
 /** Density in g/cm³, for the BOM mass column. */
@@ -161,7 +204,7 @@ export function meshVolume(geometry: BufferGeometry): number {
 
 const keyOf = (point: number[]) => `${Math.round(point[0] * 1000)},${Math.round(point[1] * 1000)},${Math.round(point[2] * 1000)}`
 
-interface FeatureEdge { a: number[]; b: number[]; normals: number[][] }
+interface FeatureEdge { a: number[]; b: number[]; normals: number[][]; curved?: boolean }
 
 /** Boundary and crease edges, which is what a drawing shows. */
 function featureEdges(triangles: Triangle[]): FeatureEdge[] {
@@ -186,6 +229,155 @@ function featureEdges(triangles: Triangle[]): FeatureEdge[] {
     const [first, second] = edge.normals
     const cosine = first[0] * second[0] + first[1] * second[1] + first[2] * second[2]
     if (cosine < Math.cos((20 * Math.PI) / 180)) result.push(edge)
+  }
+  return result
+}
+
+interface CircleFeature { center: number[]; axis: number[]; radius: number; span: number; closed: boolean; anchors?: number[][] }
+
+const subtract = (a: number[], b: number[]) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const crossProduct = (a: number[], b: number[]) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+]
+
+/** Least-squares circle through ordered 3D points, with the angular span of the chain. */
+function fitCircle(points: number[][], closed: boolean): { center: number[]; axis: number[]; radius: number; span: number } | null {
+  let nx = 0, ny = 0, nz = 0
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index]
+    const b = points[(index + 1) % points.length]
+    nx += (a[1] - b[1]) * (a[2] + b[2])
+    ny += (a[2] - b[2]) * (a[0] + b[0])
+    nz += (a[0] - b[0]) * (a[1] + b[1])
+  }
+  const normalLength = Math.hypot(nx, ny, nz)
+  if (normalLength < 1e-9) return null
+  const axis = [nx / normalLength, ny / normalLength, nz / normalLength]
+  const origin = points[0]
+  const seed = Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]
+  const along = seed[0] * axis[0] + seed[1] * axis[1] + seed[2] * axis[2]
+  const raw = [seed[0] - axis[0] * along, seed[1] - axis[1] * along, seed[2] - axis[2] * along]
+  const rawLength = Math.hypot(raw[0], raw[1], raw[2]) || 1
+  const e1 = [raw[0] / rawLength, raw[1] / rawLength, raw[2] / rawLength]
+  const e2 = crossProduct(axis, e1)
+  let su = 0, sv = 0, suu = 0, svv = 0, suv = 0, suuu = 0, svvv = 0, suvv = 0, suuv = 0, sum2 = 0
+  let maxPlane = 0
+  const coords: Array<[number, number]> = []
+  for (const point of points) {
+    const d = subtract(point, origin)
+    maxPlane = Math.max(maxPlane, Math.abs(d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]))
+    const u = d[0] * e1[0] + d[1] * e1[1] + d[2] * e1[2]
+    const v = d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2]
+    coords.push([u, v])
+    su += u; sv += v; suu += u * u; svv += v * v; suv += u * v
+    suuu += u * u * u; svvv += v * v * v; suvv += u * v * v; suuv += u * u * v
+    sum2 += u * u + v * v
+  }
+  const count = points.length
+  const determinant = (m: number[][]) =>
+    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+    - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+    + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+  // Algebraic fit: u² + v² + A·u + B·v + C = 0.
+  const rows = [[suu, suv, su], [suv, svv, sv], [su, sv, count]]
+  const right = [-suuu - suvv, -suuv - svvv, -sum2]
+  const d0 = determinant(rows)
+  if (Math.abs(d0) < 1e-12) return null
+  const A = determinant([[right[0], rows[0][1], rows[0][2]], [right[1], rows[1][1], rows[1][2]], [right[2], rows[2][1], rows[2][2]]]) / d0
+  const B = determinant([[rows[0][0], right[0], rows[0][2]], [rows[1][0], right[1], rows[1][2]], [rows[2][0], right[2], rows[2][2]]]) / d0
+  const C = determinant([[rows[0][0], rows[0][1], right[0]], [rows[1][0], rows[1][1], right[1]], [rows[2][0], rows[2][1], right[2]]]) / d0
+  const cu = -A / 2
+  const cv = -B / 2
+  const squared = cu * cu + cv * cv - C
+  if (!(squared > 1e-8)) return null
+  const radius = Math.sqrt(squared)
+  // Cap the tolerance so a nearly straight chain cannot pass as a huge-radius arc.
+  const tolerance = Math.min(Math.max(radius * 0.02, 0.05), 0.2)
+  if (maxPlane > tolerance) return null
+  let span = 0
+  const angles: number[] = []
+  for (const [u, v] of coords) {
+    if (Math.abs(Math.hypot(u - cu, v - cv) - radius) > tolerance) return null
+    angles.push(Math.atan2(v - cv, u - cu))
+  }
+  const steps = closed ? angles.length : angles.length - 1
+  for (let index = 0; index < steps; index += 1) {
+    let delta = angles[(index + 1) % angles.length] - angles[index]
+    while (delta > Math.PI) delta -= 2 * Math.PI
+    while (delta < -Math.PI) delta += 2 * Math.PI
+    span += Math.abs(delta)
+  }
+  const center = [
+    origin[0] + e1[0] * cu + e2[0] * cv,
+    origin[1] + e1[1] * cu + e2[1] * cv,
+    origin[2] + e1[2] * cu + e2[2] * cv,
+  ]
+  return { center, axis, radius, span }
+}
+
+/** Round rims (diameter) and round arcs (radius) found in the crease edges. */
+function featureCircles(edges: FeatureEdge[]): CircleFeature[] {
+  const usable = edges.filter((edge) => keyOf(edge.a) !== keyOf(edge.b))
+  const adjacency = new Map<string, { edges: number[] }>()
+  const link = (point: number[], index: number) => {
+    const key = keyOf(point)
+    const entry = adjacency.get(key)
+    if (entry) entry.edges.push(index)
+    else adjacency.set(key, { edges: [index] })
+  }
+  usable.forEach((edge, index) => { link(edge.a, index); link(edge.b, index) })
+  const used = usable.map(() => false)
+  const trace = (startEdge: number, startKey: string) => {
+    const first = usable[startEdge]
+    const points: number[][] = [keyOf(first.a) === startKey ? first.a : first.b]
+    const usedEdges: number[] = []
+    let current = points[0]
+    let index: number | undefined = startEdge
+    while (index !== undefined && !used[index]) {
+      used[index] = true
+      usedEdges.push(index)
+      const edge: FeatureEdge = usable[index]
+      const from: string = keyOf(current)
+      const next: number[] = keyOf(edge.a) === from ? edge.b : edge.a
+      points.push(next)
+      const entry: { edges: number[] } = adjacency.get(keyOf(next))!
+      if (entry.edges.length !== 2) break
+      current = next
+      index = entry.edges.find((candidate: number) => !used[candidate])
+    }
+    const closed = points.length > 2 && keyOf(points[0]) === keyOf(points[points.length - 1])
+    if (closed) points.pop()
+    return { points, usedEdges, closed }
+  }
+  const result: CircleFeature[] = []
+  const check = (chain: { points: number[][]; usedEdges: number[]; closed: boolean }) => {
+    if (chain.points.length < 4) return
+    const circle = fitCircle(chain.points, chain.closed)
+    if (!circle || circle.radius < 0.25) return
+    if (chain.closed) {
+      if (Math.abs(circle.span - 2 * Math.PI) > 0.2) return
+    } else if (circle.span < 0.2 || circle.span > 2 * Math.PI - 0.1) return
+    for (const index of chain.usedEdges) usable[index].curved = true
+    // Open arcs keep a few points on the chain so the radius leader lands on the arc itself.
+    const count = chain.points.length
+    const anchors = chain.closed
+      ? undefined
+      : [...new Set([Math.floor(count / 2), Math.floor(count / 4), Math.floor((count * 3) / 4)])].map((index) => chain.points[index])
+    result.push({ center: circle.center, axis: circle.axis, radius: circle.radius, span: circle.span, closed: chain.closed, anchors })
+  }
+  // Open chains start where the edge graph branches or ends; the rest are loops.
+  for (const [key, entry] of adjacency) {
+    if (entry.edges.length === 2) continue
+    for (const edgeIndex of entry.edges) {
+      if (used[edgeIndex]) continue
+      check(trace(edgeIndex, key))
+    }
+  }
+  for (let index = 0; index < usable.length; index += 1) {
+    if (used[index]) continue
+    check(trace(index, keyOf(usable[index].a)))
   }
   return result
 }
@@ -355,33 +547,465 @@ function sectionFor(triangles: Triangle[], view: ViewDef, scale: number, planeDe
   return { lines, polygons: segments }
 }
 
-function dimensionLines(
+interface Rect {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+const rectsOverlap = (a: Rect, b: Rect, pad = 1.5) =>
+  a.x1 < b.x2 + pad && a.x2 > b.x1 - pad && a.y1 < b.y2 + pad && a.y2 > b.y1 - pad
+
+/** Bounding box of a placed sheet text, including its alignment and rotation. */
+function sheetTextRect(text: SheetText): Rect {
+  const width = estimateTextWidth(text.text, text.size)
+  const anchor = text.align === 'center' ? 0.5 : text.align === 'right' ? 1 : 0
+  const left = -width * anchor
+  const right = left + width
+  const bottom = -text.size * 0.25
+  const top = text.size
+  if (!text.rotate) {
+    return { x1: text.x + left, y1: text.y + bottom, x2: text.x + right, y2: text.y + top }
+  }
+  const angle = (text.rotate * Math.PI) / 180
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const corners = [[left, bottom], [right, bottom], [left, top], [right, top]]
+    .map(([x, y]) => [text.x + x * cos - y * sin, text.y + x * sin + y * cos])
+  const xs = corners.map(([x]) => x)
+  const ys = corners.map(([, y]) => y)
+  return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) }
+}
+
+/** Bounding boxes of existing sheet content, used as automatic obstacles for new dimensions. */
+function sheetContentRects(lines: SheetLine[], texts: SheetText[]): Rect[] {
+  const rects: Rect[] = []
+  for (const line of lines) {
+    rects.push({
+      x1: Math.min(line.x1, line.x2), y1: Math.min(line.y1, line.y2),
+      x2: Math.max(line.x1, line.x2), y2: Math.max(line.y1, line.y2),
+    })
+  }
+  for (const text of texts) rects.push(sheetTextRect(text))
+  return rects
+}
+
+const rectInside = (inner: Rect, outer: Rect) =>
+  inner.x1 >= outer.x1 && inner.y1 >= outer.y1 && inner.x2 <= outer.x2 && inner.y2 <= outer.y2
+
+type DimensionShape = { lines: SheetLine[]; texts: SheetText[]; polygons: SheetPolygon[] }
+
+/** True when every line and text of a candidate stays inside the frame. */
+const fitsLimit = (shape: DimensionShape, limit: Rect) =>
+  sheetContentRects(shape.lines, shape.texts).every((rect) => rectInside(rect, limit))
+
+/** True when a candidate neither overlaps itself nor an occupied zone. */
+const isClear = (shape: DimensionShape, occupied: Rect[]) => {
+  const lineRects = sheetContentRects(shape.lines, [])
+  const rects = sheetContentRects(shape.lines, shape.texts)
+  if (!shape.texts.map(sheetTextRect).every((text) => lineRects.every((line) => !rectsOverlap(text, line, 0)))) return false
+  return rects.every((rect) => !occupied.some((other) => rectsOverlap(rect, other, 0)))
+}
+
+/** Number of label boxes that would cover another text. */
+const textOverlapCount = (shape: DimensionShape, textObstacles: Rect[]) => {
+  let hits = 0
+  for (const rect of shape.texts.map(sheetTextRect)) {
+    if (textObstacles.some((other) => rectsOverlap(rect, other, 0))) hits += 1
+  }
+  return hits
+}
+
+/** Number of candidate lines that would cross another text. */
+const lineTextOverlapCount = (shape: DimensionShape, textObstacles: Rect[]) => {
+  let hits = 0
+  for (const rect of sheetContentRects(shape.lines, [])) {
+    if (textObstacles.some((other) => rectsOverlap(rect, other, 0))) hits += 1
+  }
+  return hits
+}
+
+/** Overlap penalty for a crowded fallback lane: label collisions weigh most. */
+const overlapCost = (shape: DimensionShape, occupied: Rect[], textObstacles: Rect[]) => {
+  let cost = 0
+  for (const rect of shape.texts.map(sheetTextRect)) {
+    for (const other of occupied) if (rectsOverlap(rect, other, 0)) cost += 10
+  }
+  for (const rect of sheetContentRects(shape.lines, [])) {
+    for (const other of occupied) if (rectsOverlap(rect, other, 0)) cost += 1
+    for (const other of textObstacles) if (rectsOverlap(rect, other, 0)) cost += 100
+  }
+  return cost
+}
+
+const estimateTextWidth = (text: string, size: number) => text.length * size * 0.56
+
+/** Text lines for a dimension value: symmetric ±, stacked limits or basic. */
+function decimalsOf(value: number): number {
+  return (String(value).split('.')[1] ?? '').length
+}
+
+function dimensionTextLines(value: number, tolerance: number, style: DimensionTolerance, unit: string, symbol = ''): string[] {
+  const rounded = Math.round(value * 10) / 10
+  const suffix = unit ? ` ${unit}` : ''
+  if (style === 'basic') return [`${symbol}${rounded}${suffix}`]
+  if (style === 'limits') {
+    // Both limits must use the same precision as the shown nominal value.
+    const decimals = Math.max(decimalsOf(tolerance), decimalsOf(rounded))
+    const upper = (rounded + tolerance).toFixed(decimals)
+    const lower = (rounded - tolerance).toFixed(decimals)
+    return [`${symbol}${upper}`, `${symbol}${lower}${suffix}`]
+  }
+  return [`${symbol}${rounded} ±${tolerance}${suffix}`]
+}
+
+type DimensionOrientation = 'horizontal' | 'vertical'
+type DimensionSide = 'below' | 'above' | 'left' | 'right'
+
+const ARROW_HALF = 0.85
+
+/** One arrowhead on the dimension layer, in the requested style. */
+function addDimensionArrow(style: DimensionStyle, lines: SheetLine[], polygons: SheetPolygon[], tipX: number, tipY: number, dx: number, dy: number, length: number): void {
+  if (style.arrow === 'arrow') {
+    const baseX = tipX + dx * length
+    const baseY = tipY + dy * length
+    const px = -dy * ARROW_HALF
+    const py = dx * ARROW_HALF
+    polygons.push({ layer: 'dim', points: [[tipX, tipY], [baseX + px, baseY + py], [baseX - px, baseY - py]] })
+  } else if (style.arrow === 'open') {
+    const baseX = tipX + dx * length
+    const baseY = tipY + dy * length
+    const px = -dy * ARROW_HALF
+    const py = dx * ARROW_HALF
+    lines.push({ x1: tipX, y1: tipY, x2: baseX + px, y2: baseY + py, layer: 'dim' })
+    lines.push({ x1: tipX, y1: tipY, x2: baseX - px, y2: baseY - py, layer: 'dim' })
+  } else {
+    lines.push({ x1: tipX - 1.2, y1: tipY - 1.2, x2: tipX + 1.2, y2: tipY + 1.2, layer: 'dim' })
+  }
+}
+
+function dimensionGeometry(
   bounds: { minX: number; minY: number; maxX: number; maxY: number },
   offsetX: number,
   offsetY: number,
   tolerance: number,
   unit: string,
-): { lines: SheetLine[]; texts: SheetText[] } {
+  style: DimensionStyle,
+  orientation: DimensionOrientation,
+  side: DimensionSide,
+  offset: number,
+  shift = 0,
+): DimensionShape {
   const lines: SheetLine[] = []
   const texts: SheetText[] = []
-  const width = bounds.maxX - bounds.minX
-  const height = bounds.maxY - bounds.minY
-  const format = (value: number) => `${Math.round(value * 10) / 10} ±${tolerance}`
-  const y = bounds.minY + offsetY - 10
-  lines.push({ x1: bounds.minX + offsetX, y1: y, x2: bounds.maxX + offsetX, y2: y, layer: 'dim' })
-  lines.push({ x1: bounds.minX + offsetX, y1: y - 2, x2: bounds.minX + offsetX, y2: y + 2, layer: 'dim' })
-  lines.push({ x1: bounds.maxX + offsetX, y1: y - 2, x2: bounds.maxX + offsetX, y2: y + 2, layer: 'dim' })
-  lines.push({ x1: bounds.minX + offsetX, y1: bounds.minY + offsetY, x2: bounds.minX + offsetX, y2: y + 2, layer: 'dim' })
-  lines.push({ x1: bounds.maxX + offsetX, y1: bounds.minY + offsetY, x2: bounds.maxX + offsetX, y2: y + 2, layer: 'dim' })
-  texts.push({ x: (bounds.minX + bounds.maxX) / 2 + offsetX, y: y + 1.2, text: format(width), size: 3, layer: 'dim', align: 'center' })
-  const x = bounds.minX + offsetX - 10
-  lines.push({ x1: x, y1: bounds.minY + offsetY, x2: x, y2: bounds.maxY + offsetY, layer: 'dim' })
-  lines.push({ x1: x - 2, y1: bounds.minY + offsetY, x2: x + 2, y2: bounds.minY + offsetY, layer: 'dim' })
-  lines.push({ x1: x - 2, y1: bounds.maxY + offsetY, x2: x + 2, y2: bounds.maxY + offsetY, layer: 'dim' })
-  lines.push({ x1: bounds.minX + offsetX, y1: bounds.minY + offsetY, x2: x - 2, y2: bounds.minY + offsetY, layer: 'dim' })
-  lines.push({ x1: bounds.minX + offsetX, y1: bounds.maxY + offsetY, x2: x - 2, y2: bounds.maxY + offsetY, layer: 'dim' })
-  texts.push({ x: x - 1.2, y: (bounds.minY + bounds.maxY) / 2 + offsetY, text: format(height) + ` ${unit}`, size: 3, layer: 'dim', align: 'center' })
-  return { lines, texts }
+  const polygons: SheetPolygon[] = []
+  const minX = bounds.minX + offsetX
+  const maxX = bounds.maxX + offsetX
+  const minY = bounds.minY + offsetY
+  const maxY = bounds.maxY + offsetY
+  const size = 3
+  const lineGap = size * 1.15
+
+  if (orientation === 'horizontal') {
+    const span = maxX - minX
+    const length = Math.min(2.4, Math.max(0.8, span / 3))
+    const dimY = side === 'below' ? minY - offset : maxY + offset
+    const edgeY = side === 'below' ? minY : maxY
+    const overshoot = side === 'below' ? -2 : 2
+    const belowGap = 1.8
+    lines.push({ x1: minX, y1: dimY, x2: maxX, y2: dimY, layer: 'dim' })
+    lines.push({ x1: minX, y1: edgeY, x2: minX, y2: dimY + overshoot, layer: 'dim' })
+    lines.push({ x1: maxX, y1: edgeY, x2: maxX, y2: dimY + overshoot, layer: 'dim' })
+    addDimensionArrow(style, lines, polygons, minX, dimY, 1, 0, length)
+    addDimensionArrow(style, lines, polygons, maxX, dimY, -1, 0, length)
+    const labelLines = dimensionTextLines(span, tolerance, style.tolerance, unit)
+    const centerX = (minX + maxX) / 2 + shift
+    if (side === 'below') {
+      labelLines.forEach((text, index) => {
+        const baseline = dimY + belowGap + (labelLines.length - 1 - index) * lineGap
+        texts.push({ x: centerX, y: baseline, text, size, layer: 'dim', align: 'center' })
+      })
+    } else {
+      labelLines.forEach((text, index) => {
+        const baseline = dimY - 1.2 - size - index * lineGap
+        texts.push({ x: centerX, y: baseline, text, size, layer: 'dim', align: 'center' })
+      })
+    }
+    return { lines, texts, polygons }
+  }
+
+  const span = maxY - minY
+  const length = Math.min(2.4, Math.max(0.8, span / 3))
+  const dimX = side === 'left' ? minX - offset : maxX + offset
+  const edgeX = side === 'left' ? minX : maxX
+  const overshoot = side === 'left' ? -2 : 2
+  lines.push({ x1: dimX, y1: minY, x2: dimX, y2: maxY, layer: 'dim' })
+  lines.push({ x1: edgeX, y1: minY, x2: dimX + overshoot, y2: minY, layer: 'dim' })
+  lines.push({ x1: edgeX, y1: maxY, x2: dimX + overshoot, y2: maxY, layer: 'dim' })
+  addDimensionArrow(style, lines, polygons, dimX, minY, 0, 1, length)
+  addDimensionArrow(style, lines, polygons, dimX, maxY, 0, -1, length)
+  const labelLines = dimensionTextLines(span, tolerance, style.tolerance, unit)
+  const midY = (minY + maxY) / 2 + shift
+  const align = side === 'left' ? 'right' : 'left'
+  const textX = side === 'left' ? dimX - 1.5 : dimX + 1.5
+  labelLines.forEach((text, index) => {
+    const baseline = midY + size * 0.35 + ((labelLines.length - 1) / 2 - index) * lineGap
+    texts.push({ x: textX, y: baseline, text, size, layer: 'dim', align })
+  })
+  return { lines, texts, polygons }
+}
+
+/** Find the nearest free lane outside a view for one dimension. */
+function placeDimension(
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  offsetX: number,
+  offsetY: number,
+  tolerance: number,
+  unit: string,
+  style: DimensionStyle,
+  orientation: DimensionOrientation,
+  occupied: Rect[],
+  limit: Rect,
+  textObstacles: Rect[] = [],
+): DimensionShape {
+  const horizontal = orientation === 'horizontal'
+  const sides: DimensionSide[] = horizontal ? ['below', 'above'] : ['left', 'right']
+  const firstOffset = horizontal ? 15 : 10
+  const step = 8
+  const maxOffset = horizontal ? limit.y2 - limit.y1 : limit.x2 - limit.x1
+  const span = horizontal ? bounds.maxX - bounds.minX : bounds.maxY - bounds.minY
+  const labelLines = dimensionTextLines(span, tolerance, style.tolerance, unit)
+  const blockExtent = horizontal
+    ? Math.max(...labelLines.map((text) => estimateTextWidth(text, 3)))
+    : 3 + (labelLines.length - 1) * 3 * 1.15
+  // A label can slide along its dimension line to dodge a nearby view or note.
+  // Short dimensions may push the label past an extension line so it stays readable.
+  const maxShift = Math.max(0, (span + blockExtent) / 2 + 1)
+  const shifts = [...new Set([0, maxShift, -maxShift, maxShift / 2, -maxShift / 2])]
+  let fallback: ReturnType<typeof dimensionGeometry> | null = null
+  let fallbackScore = Infinity
+  // Try both sides at the same distance first, so a free lane above a view wins
+  // over a far lane below another view.
+  for (let offset = firstOffset; offset <= maxOffset; offset += step) {
+    for (const side of sides) {
+      for (const shift of shifts) {
+        const geometry = dimensionGeometry(bounds, offsetX, offsetY, tolerance, unit, style, orientation, side, offset, shift)
+        if (!fitsLimit(geometry, limit)) continue
+        if (isClear(geometry, occupied)) return geometry
+        const score = textOverlapCount(geometry, textObstacles) * 10000 + overlapCost(geometry, occupied, textObstacles)
+        if (score < fallbackScore) { fallback = geometry; fallbackScore = score }
+      }
+    }
+  }
+  // A very crowded sheet still gets the lane with the least content on top.
+  return fallback ?? dimensionGeometry(bounds, offsetX, offsetY, tolerance, unit, style, orientation, sides[0], firstOffset)
+}
+
+/** Aligned dimension for an inclined edge: parallel line, extension lines and text outside. */
+function alignedDimensionGeometry(
+  a: Vector2,
+  b: Vector2,
+  normal: Vector2,
+  tolerance: number,
+  unit: string,
+  style: DimensionStyle,
+  offset: number,
+  shift = 0,
+): DimensionShape {
+  const lines: SheetLine[] = []
+  const texts: SheetText[] = []
+  const polygons: SheetPolygon[] = []
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const span = Math.hypot(dx, dy)
+  const ux = dx / span
+  const uy = dy / span
+  const size = 3
+  const lineGap = size * 1.15
+  const length = Math.min(2.4, Math.max(0.8, span / 3))
+  const a2 = new Vector2(a.x + normal.x * offset, a.y + normal.y * offset)
+  const b2 = new Vector2(b.x + normal.x * offset, b.y + normal.y * offset)
+  const overshoot = 2
+  lines.push({ x1: a2.x, y1: a2.y, x2: b2.x, y2: b2.y, layer: 'dim' })
+  lines.push({ x1: a.x, y1: a.y, x2: a2.x + normal.x * overshoot, y2: a2.y + normal.y * overshoot, layer: 'dim' })
+  lines.push({ x1: b.x, y1: b.y, x2: b2.x + normal.x * overshoot, y2: b2.y + normal.y * overshoot, layer: 'dim' })
+  addDimensionArrow(style, lines, polygons, a2.x, a2.y, ux, uy, length)
+  addDimensionArrow(style, lines, polygons, b2.x, b2.y, -ux, -uy, length)
+  const labelLines = dimensionTextLines(span, tolerance, style.tolerance, unit)
+  const blockHeight = size + (labelLines.length - 1) * lineGap
+  const gap = 2
+  const midX = (a2.x + b2.x) / 2
+  const midY = (a2.y + b2.y) / 2
+  // Text runs along the dimension line, kept upright (never upside down).
+  let angle = Math.atan2(uy, ux)
+  if (angle > Math.PI / 2) angle -= Math.PI
+  if (angle <= -Math.PI / 2) angle += Math.PI
+  const alongX = Math.cos(angle)
+  const alongY = Math.sin(angle)
+  const upX = -alongY
+  const upY = alongX
+  const centerX = midX + alongX * shift + normal.x * (gap + blockHeight / 2)
+  const centerY = midY + alongY * shift + normal.y * (gap + blockHeight / 2)
+  const flip = upX * normal.x + upY * normal.y < 0
+  const rotate = (angle * 180) / Math.PI
+  labelLines.forEach((text, index) => {
+    const row = flip ? labelLines.length - 1 - index : index
+    const offset = blockHeight / 2 - size - row * lineGap
+    texts.push({
+      x: centerX + upX * offset, y: centerY + upY * offset, text, size, layer: 'dim', align: 'center',
+      ...(Math.abs(rotate) > 1e-6 ? { rotate } : {}),
+    })
+  })
+  return { lines, texts, polygons }
+}
+
+/** Place an aligned dimension in the nearest free lane outside the view. */
+function placeAlignedDimension(
+  a: Vector2,
+  b: Vector2,
+  viewCenter: Vector2,
+  tolerance: number,
+  unit: string,
+  style: DimensionStyle,
+  occupied: Rect[],
+  limit: Rect,
+  textObstacles: Rect[] = [],
+): DimensionShape | null {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const span = Math.hypot(dx, dy) || 1
+  let nx = -dy / span
+  let ny = dx / span
+  const midX = (a.x + b.x) / 2
+  const midY = (a.y + b.y) / 2
+  const outward = nx * (midX - viewCenter.x) + ny * (midY - viewCenter.y)
+  if (outward < -1e-6 || (Math.abs(outward) <= 1e-6 && ny < 0)) { nx = -nx; ny = -ny }
+  const normal = new Vector2(nx, ny)
+  const maxOffset = limit.x2 - limit.x1 + limit.y2 - limit.y1
+  const labelLines = dimensionTextLines(span, tolerance, style.tolerance, unit)
+  const blockExtent = Math.max(...labelLines.map((text) => estimateTextWidth(text, 3)))
+  const maxShift = Math.max(0, (span + blockExtent) / 2 + 1)
+  const shifts = [...new Set([0, maxShift, -maxShift, maxShift / 2, -maxShift / 2])]
+  let fallback: DimensionShape | null = null
+  let fallbackScore = Infinity
+  let fallbackClean = false
+  for (let offset = 10; offset <= maxOffset; offset += 8) {
+    for (const shift of shifts) {
+      const geometry = alignedDimensionGeometry(a, b, normal, tolerance, unit, style, offset, shift)
+      if (!fitsLimit(geometry, limit)) continue
+      if (isClear(geometry, occupied)) return geometry
+      const textHits = textOverlapCount(geometry, textObstacles) + lineTextOverlapCount(geometry, textObstacles) + textOverlapCount(geometry, occupied)
+      const score = textHits * 10000 + overlapCost(geometry, occupied, textObstacles)
+      if (score < fallbackScore) { fallback = geometry; fallbackScore = score; fallbackClean = textHits === 0 }
+    }
+  }
+  // Drop an extra aligned dimension when its lines or label would cover other text.
+  return fallback && fallbackClean ? fallback : null
+}
+
+type CircleDimensionKind = 'diameter' | 'radius'
+
+interface CircleCallout {
+  center: Vector2
+  radius: number
+  kind: CircleDimensionKind
+  nominal: number
+  angles: number[]
+}
+
+/** Preferred leader directions: vertical and horizontal first, diagonals as fallbacks. */
+const CIRCLE_LEADER_ANGLES = [90, 270, 0, 180, 45, 135, 315, 225, 67.5, 112.5, 247.5, 292.5, 22.5, 157.5, 202.5, 337.5]
+  .map((degrees) => (degrees * Math.PI) / 180)
+
+/** Diameter or radius dimension for a round feature seen face-on, with a leader. */
+function circularDimensionGeometry(
+  center: Vector2,
+  radius: number,
+  kind: CircleDimensionKind,
+  angle: number,
+  tolerance: number,
+  unit: string,
+  style: DimensionStyle,
+  extra = 0,
+): DimensionShape {
+  const lines: SheetLine[] = []
+  const texts: SheetText[] = []
+  const polygons: SheetPolygon[] = []
+  const ux = Math.cos(angle)
+  const uy = Math.sin(angle)
+  const size = 3
+  const lineGap = size * 1.15
+  const arrowLength = Math.min(2.4, Math.max(0.8, radius / 3))
+  const edgeX = center.x + ux * radius
+  const edgeY = center.y + uy * radius
+  // A diameter line crosses the circle; a radius gets a short leader from the arc only,
+  // so large radii do not draw long lines across the sheet.
+  const leader = Math.max(4, arrowLength + 2) + extra
+  const endX = edgeX + ux * leader
+  const endY = edgeY + uy * leader
+  if (kind === 'diameter') {
+    const startX = center.x - ux * radius
+    const startY = center.y - uy * radius
+    lines.push({ x1: startX, y1: startY, x2: endX, y2: endY, layer: 'dim' })
+    addDimensionArrow(style, lines, polygons, startX, startY, ux, uy, arrowLength)
+    addDimensionArrow(style, lines, polygons, edgeX, edgeY, -ux, -uy, arrowLength)
+  } else {
+    lines.push({ x1: edgeX, y1: edgeY, x2: endX, y2: endY, layer: 'dim' })
+    addDimensionArrow(style, lines, polygons, edgeX, edgeY, ux, uy, arrowLength)
+  }
+  const value = kind === 'diameter' ? radius * 2 : radius
+  const labelLines = dimensionTextLines(value, tolerance, style.tolerance, unit, kind === 'diameter' ? 'Ø' : 'R')
+  const textWidth = Math.max(...labelLines.map((text) => estimateTextWidth(text, size)))
+  const blockHeight = size + (labelLines.length - 1) * lineGap
+  const gap = 2
+  // Horizontal text stays readable in SVG, PDF and DXF alike. Keep it clear of the
+  // leader end by the text box extent along the leader direction.
+  const reach = gap + Math.abs(ux) * textWidth / 2 + Math.abs(uy) * blockHeight / 2
+  const centerX = endX + ux * reach
+  const centerY = endY + uy * reach
+  labelLines.forEach((text, index) => {
+    const baseline = centerY + blockHeight / 2 - size - index * lineGap
+    texts.push({ x: centerX, y: baseline, text, size, layer: 'dim', align: 'center' })
+  })
+  return { lines, texts, polygons }
+}
+
+/** A circular callout may cross its own view with the leader, but its label stays outside every view. */
+function isCircularClear(shape: DimensionShape, occupied: Rect[], viewBoxes: Rect[], textObstacles: Rect[]): boolean {
+  const lineRects = sheetContentRects(shape.lines, [])
+  const textRects = shape.texts.map(sheetTextRect)
+  if (!textRects.every((text) => lineRects.every((line) => !rectsOverlap(text, line, 0)))) return false
+  if (textRects.some((text) => occupied.some((other) => rectsOverlap(text, other, 0)))) return false
+  if (textRects.some((text) => viewBoxes.some((view) => rectsOverlap(text, view, 0)))) return false
+  // A leader may cross drawing lines, but never run through another label.
+  if (lineRects.some((line) => textObstacles.some((other) => rectsOverlap(line, other, 0)))) return false
+  return true
+}
+
+/** Pick a free leader direction around the circle, then keep the label inside the frame. */
+function placeCircularDimension(
+  center: Vector2,
+  radius: number,
+  kind: CircleDimensionKind,
+  tolerance: number,
+  unit: string,
+  style: DimensionStyle,
+  occupied: Rect[],
+  limit: Rect,
+  angles: number[],
+  viewBoxes: Rect[],
+  textObstacles: Rect[],
+): DimensionShape | null {
+  const extras = [0, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64]
+  for (const extra of extras) {
+    for (const angle of angles) {
+      const geometry = circularDimensionGeometry(center, radius, kind, angle, tolerance, unit, style, extra)
+      if (!fitsLimit(geometry, limit)) continue
+      if (isCircularClear(geometry, occupied, viewBoxes, textObstacles)) return geometry
+    }
+  }
+  return null
 }
 
 function roughnessSymbol(x: number, y: number, value: number): { lines: SheetLine[]; texts: SheetText[] } {
@@ -446,6 +1070,7 @@ export function buildDrawingSheet(parts: DrawingPart[], options: DrawingOptions)
     }
   }
   const lines: SheetLine[] = []
+  const polygons: SheetPolygon[] = []
   const texts: SheetText[] = []
   const projectedViews = VIEWS.map((view) => ({
     view,
@@ -479,43 +1104,16 @@ export function buildDrawingSheet(parts: DrawingPart[], options: DrawingOptions)
     }
     const label = placement.view.key === 'front' ? labels.front : placement.view.key === 'top' ? labels.top : labels.right
     texts.push({ x: placement.offsetX, y: placement.offsetY + placement.projection.bounds.minY - 6, text: label, size: 3.2, layer: 'note', align: 'center' })
-    if (options.dimensions) {
-      const tolerance = iso2768(Math.max(placement.projection.bounds.maxX - placement.projection.bounds.minX, placement.projection.bounds.maxY - placement.projection.bounds.minY) / scale, options.toleranceClass)
-      const dimension = dimensionLines(placement.projection.bounds, placement.offsetX, placement.offsetY, tolerance, 'mm')
-      lines.push(...dimension.lines)
-      texts.push(...dimension.texts)
-    }
   }
   const symbol = roughnessSymbol(originX + frontWidth + 6, originY + frontHeight + 12, options.roughness)
   lines.push(...symbol.lines)
   texts.push(...symbol.texts)
 
   if (options.sections) {
-    const centre = allTriangles.length
-      ? (() => {
-        let min = Infinity
-        let max = -Infinity
-        for (const triangles of allTriangles) {
-          for (const triangle of triangles) {
-            for (const point of [triangle.a, triangle.b, triangle.c]) {
-              const depth = dot(point, SECTION_VIEW.n)
-              min = Math.min(min, depth)
-              max = Math.max(max, depth)
-            }
-          }
-        }
-        return (min + max) / 2
-      })()
-      : 0
-    const sectionX = originX + frontWidth + 35
-    const sectionY = originY - frontHeight - 22
-    for (const triangles of allTriangles) {
-      const section = sectionFor(triangles, SECTION_VIEW, scale, centre)
-      for (const line of section.lines) lines.push({ ...line, x1: line.x1 + sectionX, y1: line.y1 + sectionY, x2: line.x2 + sectionX, y2: line.y2 + sectionY })
-    }
-    texts.push({ x: sectionX + frontWidth / 2, y: sectionY - 8, text: labels.section, size: 3.2, layer: 'note', align: 'center' })
-    lines.push({ x1: originX + frontWidth / 2 - 12, y1: originY + frontHeight + 3, x2: originX + frontWidth / 2 + 12, y2: originY + frontHeight + 3, layer: 'dim' })
-    texts.push({ x: originX + frontWidth / 2 + 14, y: originY + frontHeight + 2, text: 'A', size: 3.2, layer: 'note' })
+    const cutX = originX + (front.bounds.minX + front.bounds.maxX) / 2
+    const cutY = originY + front.bounds.maxY + 3
+    lines.push({ x1: cutX - 12, y1: cutY, x2: cutX + 12, y2: cutY, layer: 'dim' })
+    texts.push({ x: cutX + 14, y: cutY - 1, text: 'A', size: 3.2, layer: 'note' })
   }
 
   if (options.welding) {
@@ -545,13 +1143,37 @@ export function buildDrawingSheet(parts: DrawingPart[], options: DrawingOptions)
     { x1: titleX + 110, y1: titleY, x2: titleX + 110, y2: titleY + 20, layer: 'frame' },
   )
   const date = options.date ?? new Date().toISOString().slice(0, 10)
+  let sheetLogo: SheetLogo | undefined
+  if (options.logo) {
+    const boxX = titleX + 140
+    const boxY = titleY + 24
+    const boxW = 36
+    const boxH = 16
+    const ratio = options.logo.pixelWidth / Math.max(1, options.logo.pixelHeight)
+    let logoWidth = boxW
+    let logoHeight = logoWidth / ratio
+    if (logoHeight > boxH) { logoHeight = boxH; logoWidth = logoHeight * ratio }
+    sheetLogo = {
+      dataUrl: options.logo.dataUrl, pixelWidth: options.logo.pixelWidth, pixelHeight: options.logo.pixelHeight,
+      x: boxX + (boxW - logoWidth) / 2, y: boxY + (boxH - logoHeight) / 2, width: logoWidth, height: logoHeight,
+    }
+  }
+  const titleText = options.title || 'SymCad'
+  const titleAvailable = sheetLogo ? 132 : 170
+  const titleSize = Math.max(3.2, Math.min(6, (6 * titleAvailable) / Math.max(1, estimateTextWidth(titleText, 6))))
+  const company = (options.company ?? '').trim()
   texts.push(
-    { x: titleX + 4, y: titleY + 31, text: options.title || 'SymCad', size: 6, layer: 'table', bold: true },
+    { x: titleX + 4, y: titleY + 31, text: titleText, size: titleSize, layer: 'table', bold: true },
     { x: titleX + 4, y: titleY + 23, text: `${labels.number} ${options.drawingNumber || '—'}`, size: 3.4, layer: 'table' },
-    { x: titleX + 4, y: titleY + 13, text: `${labels.scale} 1:${Math.round(scale * 100) / 100}`, size: 3, layer: 'table' },
-    { x: titleX + 4, y: titleY + 6, text: `${options.author} · ${date}`, size: 3, layer: 'table' },
+    { x: titleX + 4, y: titleY + 15, text: `${labels.scale} 1:${Math.round(scale * 100) / 100}`, size: 3, layer: 'table' },
+    { x: titleX + 4, y: titleY + 9, text: `${options.author} · ${date}`, size: 2.8, layer: 'table' },
+    ...(company ? [{ x: titleX + 4, y: titleY + 3, text: company, size: 2.6, layer: 'table' as const, bold: true }] : []),
     { x: titleX + 114, y: titleY + 13, text: `ISO 2768-${options.toleranceClass}`, size: 3, layer: 'table' },
-    { x: titleX + 114, y: titleY + 6, text: 'SymCad 0.13.75', size: 3, layer: 'table' },
+    {
+      x: titleX + 114, y: titleY + 6,
+      text: options.page ? `SymCad 0.13.76 · ${labels.page} ${options.page.index}/${options.page.total}` : 'SymCad 0.13.76',
+      size: 3, layer: 'table',
+    },
     { x: frame.left + 2, y: frame.bottom - 7, text: `Ra ${options.roughness} · ${labels.generalTolerance} ISO 2768-${options.toleranceClass}`, size: 2.8, layer: 'note' },
   )
   if (options.bom) {
@@ -616,7 +1238,310 @@ export function buildDrawingSheet(parts: DrawingPart[], options: DrawingOptions)
     })
   }
 
-  return { width: paper.width, height: paper.height, scale, lines, texts, bom: bomRows, revisions, title: options.title }
+  if (options.sections && allTriangles.length) {
+    const centre = (() => {
+      let min = Infinity
+      let max = -Infinity
+      for (const triangles of allTriangles) {
+        for (const triangle of triangles) {
+          for (const point of [triangle.a, triangle.b, triangle.c]) {
+            const depth = dot(point, SECTION_VIEW.n)
+            min = Math.min(min, depth)
+            max = Math.max(max, depth)
+          }
+        }
+      }
+      return (min + max) / 2
+    })()
+    const rawLines: SheetLine[] = []
+    for (const triangles of allTriangles) {
+      const section = sectionFor(triangles, SECTION_VIEW, scale, centre)
+      rawLines.push(...section.lines)
+    }
+    if (rawLines.length) {
+      const boundsOf = (list: SheetLine[]) => {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+        for (const line of list) {
+          minX = Math.min(minX, line.x1, line.x2)
+          maxX = Math.max(maxX, line.x1, line.x2)
+          minY = Math.min(minY, line.y1, line.y2)
+          maxY = Math.max(maxY, line.y1, line.y2)
+        }
+        return { minX, maxX, minY, maxY }
+      }
+      let bounds = boundsOf(rawLines)
+      const labelSize = 3.2
+      const labelGap = 6
+      const labelSpace = labelGap + labelSize + 0.8
+      const limit: Rect = { x1: frame.left + 4, y1: frame.bottom + 4, x2: frame.right - 4, y2: frame.top - 4 }
+      const frameWidth = limit.x2 - limit.x1
+      const frameHeight = limit.y2 - limit.y1
+      let labelWidth = estimateTextWidth(labels.section, labelSize)
+      const viewWidth = bounds.maxX - bounds.minX
+      const viewHeight = bounds.maxY - bounds.minY
+      const initialWidth = Math.max(viewWidth, labelWidth)
+      const initialHeight = viewHeight + labelSpace
+      const fitScale = Math.min(1, frameWidth / Math.max(1, initialWidth), frameHeight / Math.max(1, initialHeight))
+      if (fitScale < 1) {
+        for (const line of rawLines) {
+          line.x1 *= fitScale; line.x2 *= fitScale; line.y1 *= fitScale; line.y2 *= fitScale
+        }
+        bounds = boundsOf(rawLines)
+      }
+      labelWidth = Math.min(labelWidth, frameWidth)
+      const width = bounds.maxX - bounds.minX
+      const height = bounds.maxY - bounds.minY
+      const boxWidth = Math.max(width, labelWidth)
+      const boxHeight = height + labelSpace
+      // Existing views, labels, notes and title tables are obstacles; the section
+      // must fit inside the frame and stay clear of all of them.
+      let tableTop = titleY + titleHeight
+      if (options.bom) tableTop = Math.max(tableTop, titleY + titleHeight + 8 + 7 * (bomRows.length + 1))
+      if (revisions.length) {
+        const bomHeight = options.bom ? (bomRows.length + 1) * 7 + 8 : 0
+        tableTop = Math.max(tableTop, titleY + titleHeight + bomHeight + 8 + 6 * (revisions.length + 1))
+      }
+      const obstacles: Rect[] = [
+        { x1: titleX, y1: titleY, x2: frame.right, y2: tableTop },
+        ...texts.map(sheetTextRect),
+        ...placements.map((placement) => ({
+          x1: placement.projection.bounds.minX + placement.offsetX,
+          y1: placement.projection.bounds.minY + placement.offsetY - 12,
+          x2: placement.projection.bounds.maxX + placement.offsetX,
+          y2: placement.projection.bounds.maxY + placement.offsetY,
+        })),
+      ]
+      const rightBox = placements[2]
+      const rightBounds = rightBox.projection.bounds
+      const rightView = {
+        x1: rightBounds.minX + rightBox.offsetX, y1: rightBounds.minY + rightBox.offsetY,
+        x2: rightBounds.maxX + rightBox.offsetX, y2: rightBounds.maxY + rightBox.offsetY,
+      }
+      const frontBox = placements[0]
+      const frontBounds = frontBox.projection.bounds
+      const frontView = {
+        x1: frontBounds.minX + frontBox.offsetX, y1: frontBounds.minY + frontBox.offsetY,
+        x2: frontBounds.maxX + frontBox.offsetX, y2: frontBounds.maxY + frontBox.offsetY,
+      }
+      const overlapArea = (a: Rect, b: Rect) => Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1)) * Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1))
+      const anchor = { x: rightView.x2 + 14, y: frontView.y2 }
+      let bestFree: { x: number; y: number; score: number } | null = null
+      let bestFallback: { x: number; y: number; score: number } | null = null
+      const consider = (left: number, top: number) => {
+        const rect: Rect = { x1: left, y1: top - boxHeight, x2: left + boxWidth, y2: top }
+        if (rect.x1 < limit.x1 - 0.01 || rect.x2 > limit.x2 + 0.01 || rect.y1 < limit.y1 - 0.01 || rect.y2 > limit.y2 + 0.01) return
+        let overlap = 0
+        for (const obstacle of obstacles) {
+          if (rectsOverlap(rect, obstacle, 2)) overlap += overlapArea(rect, obstacle) + 1
+        }
+        const distance = Math.abs(rect.x1 - anchor.x) + Math.abs(rect.y2 - anchor.y) * 0.4
+        if (overlap === 0) {
+          if (!bestFree || distance < bestFree.score) bestFree = { x: left, y: top, score: distance }
+        } else if (!bestFallback || overlap * 1000 + distance < bestFallback.score) {
+          bestFallback = { x: left, y: top, score: overlap * 1000 + distance }
+        }
+      }
+      consider(rightView.x2 + 14, frontView.y2)
+      consider(rightView.x2 + 14, (frontView.y1 + frontView.y2 + boxHeight) / 2)
+      consider(rightView.x2 + 14, limit.y2)
+      consider(limit.x1, frontView.y2)
+      if (!bestFree) {
+        const step = 3
+        for (let left = limit.x1; left <= limit.x2 - boxWidth + 0.001; left += step) {
+          for (let top = limit.y1 + boxHeight; top <= limit.y2 + 0.001; top += step) consider(left, top)
+        }
+      }
+      const placed = (bestFree as { x: number; y: number; score: number } | null)
+        ?? (bestFallback as { x: number; y: number; score: number } | null)
+      if (placed) {
+        // Shift so the placed box centre matches the chosen box centre.
+        const centerX = placed.x + boxWidth / 2
+        const offsetX = centerX - (bounds.minX + bounds.maxX) / 2
+        const offsetY = placed.y - bounds.maxY
+        for (const line of rawLines) {
+          lines.push({ ...line, x1: line.x1 + offsetX, y1: line.y1 + offsetY, x2: line.x2 + offsetX, y2: line.y2 + offsetY })
+        }
+        texts.push({ x: offsetX + (bounds.minX + bounds.maxX) / 2, y: offsetY + bounds.minY - labelGap, text: labels.section, size: labelSize, layer: 'note', align: 'center' })
+      }
+    }
+  }
+
+  if (options.dimensions) {
+    const style = options.dimensionStyle ?? { arrow: 'arrow', tolerance: 'symmetric' }
+    // Circular features are only needed for dimensions; this also marks their edges as curved.
+    const allCircles = allEdges.map((edges) => featureCircles(edges))
+    // Obstacles come from the content already on the sheet: its placed lines and texts.
+    // `occupied` adds view outlines so line dimensions stay outside the views.
+    // `annotations` keeps texts and note/table/frame lines only: hole callouts sit inside views.
+    const annotationLayers = new Set<DrawingLayer>(['note', 'dim', 'table', 'frame'])
+    const baseLines = lines.slice()
+    const baseTexts = texts.slice()
+    const annotations: Rect[] = [
+      ...baseTexts.map(sheetTextRect),
+      ...sheetContentRects(baseLines.filter((line) => annotationLayers.has(line.layer)), []),
+    ]
+    // View outlines are added as whole boxes below, so part edge boxes are not needed here.
+    const occupied: Rect[] = annotations.slice()
+    const reserve = (rect: Rect) => { occupied.push(rect); annotations.push(rect) }
+    const textObstacles: Rect[] = baseTexts.map(sheetTextRect)
+    // New dimensions join the obstacle lists through their actual lines and texts.
+    const reserveContent = (result: DimensionShape) => {
+      for (const rect of sheetContentRects(result.lines, result.texts)) reserve(rect)
+      for (const text of result.texts) textObstacles.push(sheetTextRect(text))
+    }
+    for (const placement of placements) {
+      const bounds = placement.projection.bounds
+      occupied.push({
+        x1: bounds.minX + placement.offsetX, y1: bounds.minY + placement.offsetY,
+        x2: bounds.maxX + placement.offsetX, y2: bounds.maxY + placement.offsetY,
+      })
+    }
+    const sectionLines = lines.filter((line) => line.layer === 'section' || line.layer === 'hatch')
+    if (sectionLines.length) {
+      const sx1 = Math.min(...sectionLines.map((line) => Math.min(line.x1, line.x2)))
+      const sx2 = Math.max(...sectionLines.map((line) => Math.max(line.x1, line.x2)))
+      const sy1 = Math.min(...sectionLines.map((line) => Math.min(line.y1, line.y2)))
+      const sy2 = Math.max(...sectionLines.map((line) => Math.max(line.y1, line.y2)))
+      reserve({ x1: sx1, y1: sy1, x2: sx2, y2: sy2 })
+    }
+    let tableTop = titleY + titleHeight
+    if (options.bom) tableTop = Math.max(tableTop, titleY + titleHeight + 8 + 7 * (bomRows.length + 1))
+    if (revisions.length) {
+      const bomHeight = options.bom ? (bomRows.length + 1) * 7 + 8 : 0
+      tableTop = Math.max(tableTop, titleY + titleHeight + bomHeight + 8 + 6 * (revisions.length + 1))
+    }
+    reserve({ x1: titleX, y1: titleY, x2: frame.right, y2: tableTop })
+    const limit: Rect = { x1: frame.left + 2, y1: frame.bottom + 2, x2: frame.right - 2, y2: frame.top - 2 }
+    const viewBoxes: Rect[] = placements.map((placement) => ({
+      x1: placement.projection.bounds.minX + placement.offsetX, y1: placement.projection.bounds.minY + placement.offsetY,
+      x2: placement.projection.bounds.maxX + placement.offsetX, y2: placement.projection.bounds.maxY + placement.offsetY,
+    }))
+    // Keep circular callout labels out of the corner columns where line dimensions run extension lines.
+    const far = 1000
+    const cornerBands: Rect[] = viewBoxes.flatMap((box) => [
+      { x1: box.x2, y1: box.y2, x2: box.x2, y2: box.y2 + far }, { x1: box.x1, y1: box.y2, x2: box.x1, y2: box.y2 + far },
+      { x1: box.x2, y1: box.y1 - far, x2: box.x2, y2: box.y1 }, { x1: box.x1, y1: box.y1 - far, x2: box.x1, y2: box.y1 },
+      { x1: box.x1 - far, y1: box.y1, x2: box.x1, y2: box.y1 }, { x1: box.x1 - far, y1: box.y2, x2: box.x1, y2: box.y2 },
+      { x1: box.x2, y1: box.y1, x2: box.x2 + far, y2: box.y1 }, { x1: box.x2, y1: box.y2, x2: box.x2 + far, y2: box.y2 },
+    ])
+    const labelZones = [...viewBoxes, ...cornerBands]
+    placements.forEach((placement, placementIndex) => {
+      const bounds = placement.projection.bounds
+      const viewCenter = new Vector2((bounds.minX + bounds.maxX) / 2 + placement.offsetX, (bounds.minY + bounds.maxY) / 2 + placement.offsetY)
+      const partProjections = projectedViews[placementIndex].projections
+      // Diameter and radius dimensions for round features seen face-on.
+      const maxViewSize = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) / scale
+      const circlesForView: CircleCallout[] = []
+      for (const circles of allCircles) {
+        for (const circle of circles) {
+          // The circle plane must face the view (view direction parallel to its axis).
+          if (Math.abs(dot(circle.axis, placement.view.n)) < 0.995) continue
+          // A nearly closed chain is a full hole or boss, not a radius arc.
+          const full = circle.closed || circle.span >= 5
+          // Skip short mesh fragments and arcs larger than the whole view; they only add noise.
+          if (!full && (circle.span < 1 || circle.radius < 0.8 || circle.radius > maxViewSize)) continue
+          const projected = project(circle.center, placement.view)
+          const center = new Vector2(projected.x * scale + placement.offsetX, projected.y * scale + placement.offsetY)
+          const radius = circle.radius * scale
+          const kind: CircleDimensionKind = full ? 'diameter' : 'radius'
+          // One callout per feature: merge duplicate arcs that fit the same round edge.
+          const duplicateIndex = circlesForView.findIndex((existing) =>
+            Math.hypot(existing.center.x - center.x, existing.center.y - center.y) <= Math.max(0.4, Math.min(existing.radius, radius) * 0.5)
+            && Math.abs(existing.radius - radius) <= Math.max(0.15, Math.max(existing.radius, radius) * 0.08))
+          if (duplicateIndex >= 0) {
+            const duplicate = circlesForView[duplicateIndex]
+            if (duplicate.kind === 'diameter' || kind === 'radius') continue
+            // A full circle wins over an arc of the same edge.
+            circlesForView.splice(duplicateIndex, 1)
+          }
+          const angles = circle.anchors
+            ? circle.anchors.map((point) => {
+              const anchor = project(point, placement.view)
+              return Math.atan2(anchor.y - projected.y, anchor.x - projected.x)
+            })
+            : CIRCLE_LEADER_ANGLES
+          circlesForView.push({
+            center, radius, kind,
+            nominal: kind === 'diameter' ? circle.radius * 2 : circle.radius,
+            angles,
+          })
+        }
+      }
+      // Holes first, then the largest rounds; skip a callout when no free slot is left.
+      circlesForView.sort((a, b) => (a.kind === b.kind ? b.radius - a.radius : a.kind === 'diameter' ? -1 : 1))
+      const placedRadii: number[] = []
+      let placedArcCount = 0
+      let placedDiameterCount = 0
+      for (const circle of circlesForView) {
+        // Repeated fillets of the same size are called out once, and two arcs per view is enough.
+        if (circle.kind === 'radius') {
+          if (placedArcCount >= 2) continue
+          if (placedRadii.some((value) => Math.abs(value - circle.radius) <= 0.35)) continue
+        } else if (placedDiameterCount >= 6) continue
+        const tolerance = iso2768(circle.nominal, options.toleranceClass)
+        const round = placeCircularDimension(circle.center, circle.radius, circle.kind, tolerance, 'mm', style, annotations, limit, circle.angles, labelZones, textObstacles)
+        if (!round) continue
+        lines.push(...round.lines)
+        texts.push(...round.texts)
+        polygons.push(...round.polygons)
+        reserveContent(round)
+        if (circle.kind === 'radius') { placedArcCount += 1; placedRadii.push(circle.radius) }
+        else placedDiameterCount += 1
+      }
+      // Aligned dimensions on the longest inclined visible edges, one per direction and length.
+      const slanted: Array<{ a: Vector2; b: Vector2; length: number; shape: string }> = []
+      // One dimension per direction (5° buckets) and length, so repeated parts add no duplicates.
+      const placedShapes = new Set<string>()
+      partProjections.forEach((projection, partIndex) => {
+        const sourceEdges = allEdges[partIndex] ?? []
+        projection.edges.forEach((line, edgeIndex) => {
+          if (line.layer !== 'visible' || sourceEdges[edgeIndex]?.curved) return
+          const a = new Vector2(line.x1 + placement.offsetX, line.y1 + placement.offsetY)
+          const b = new Vector2(line.x2 + placement.offsetX, line.y2 + placement.offsetY)
+          const dx = b.x - a.x
+          const dy = b.y - a.y
+          const length = Math.hypot(dx, dy)
+          // Ignore short edges and edges within 5° of horizontal or vertical.
+          if (length < 4) return
+          if (Math.abs(dy) < length * 0.087 || Math.abs(dx) < length * 0.087) return
+          const direction = Math.round((((Math.atan2(dy, dx) + Math.PI) % Math.PI) * 36) / Math.PI) % 36
+          const shape = `${direction}|${Math.round(length * 10)}`
+          slanted.push({ a, b, length, shape })
+        })
+      })
+      slanted.sort((first, second) => second.length - first.length)
+      let alignedPlaced = 0
+      const maxAligned = 2
+      for (const edge of slanted.slice(0, 12)) {
+        if (alignedPlaced >= maxAligned) break
+        if (placedShapes.has(edge.shape)) continue
+        const tolerance = iso2768(edge.length / scale, options.toleranceClass)
+        const aligned = placeAlignedDimension(edge.a, edge.b, viewCenter, tolerance, 'mm', style, annotations, limit, textObstacles)
+        if (!aligned) continue
+        lines.push(...aligned.lines)
+        texts.push(...aligned.texts)
+        polygons.push(...aligned.polygons)
+        reserveContent(aligned)
+        placedShapes.add(edge.shape)
+        alignedPlaced += 1
+      }
+      // ISO 2768 tolerance follows each nominal size, not the largest view size.
+      const toleranceX = iso2768((bounds.maxX - bounds.minX) / scale, options.toleranceClass)
+      const toleranceY = iso2768((bounds.maxY - bounds.minY) / scale, options.toleranceClass)
+      const horizontal = placeDimension(bounds, placement.offsetX, placement.offsetY, toleranceX, 'mm', style, 'horizontal', occupied, limit, textObstacles)
+      lines.push(...horizontal.lines)
+      texts.push(...horizontal.texts)
+      polygons.push(...horizontal.polygons)
+      reserveContent(horizontal)
+      const vertical = placeDimension(bounds, placement.offsetX, placement.offsetY, toleranceY, 'mm', style, 'vertical', occupied, limit, textObstacles)
+      lines.push(...vertical.lines)
+      texts.push(...vertical.texts)
+      polygons.push(...vertical.polygons)
+      reserveContent(vertical)
+    })
+  }
+
+  return { width: paper.width, height: paper.height, scale, lines, polygons, texts, logo: sheetLogo, bom: bomRows, revisions, title: options.title }
 }
 
 
@@ -635,11 +1560,21 @@ export function drawingToSvg(sheet: DrawingSheet): string {
     const y2 = sheet.height - line.y2
     return `<line x1="${line.x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${line.x2.toFixed(2)}" y2="${y2.toFixed(2)}" stroke="${stroke[line.layer]}" stroke-width="${width[line.layer]}"${dashed.has(line.layer) ? ' stroke-dasharray="2 1.4"' : ''} />`
   }).join('')
+  const polygons = sheet.polygons.map((polygon) => {
+    const points = polygon.points.map(([x, y]) => `${x.toFixed(2)},${(sheet.height - y).toFixed(2)}`).join(' ')
+    return `<polygon points="${points}" fill="${stroke[polygon.layer]}" stroke="none" />`
+  }).join('')
   const texts = sheet.texts.map((text) => {
     const anchor = text.align === 'center' ? 'middle' : text.align === 'right' ? 'end' : 'start'
-    return `<text x="${text.x.toFixed(2)}" y="${(sheet.height - text.y).toFixed(2)}" font-size="${text.size}" font-family="Arial, Helvetica, sans-serif" fill="${stroke[text.layer]}"${text.bold ? ' font-weight="700"' : ''} text-anchor="${anchor}">${escapeXml(text.text)}</text>`
+    const x = text.x.toFixed(2)
+    const y = (sheet.height - text.y).toFixed(2)
+    const rotate = text.rotate ? ` transform="rotate(${(-text.rotate).toFixed(2)} ${x} ${y})"` : ''
+    return `<text x="${x}" y="${y}" font-size="${text.size}" font-family="Arial, Helvetica, sans-serif" fill="${stroke[text.layer]}"${text.bold ? ' font-weight="700"' : ''} text-anchor="${anchor}"${rotate}>${escapeXml(text.text)}</text>`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheet.width} ${sheet.height}" width="${sheet.width}" height="${sheet.height}" style="background:#fff"><rect width="${sheet.width}" height="${sheet.height}" fill="#fff"/>${lines}${texts}</svg>`
+  const logo = sheet.logo
+    ? `<image x="${sheet.logo.x.toFixed(2)}" y="${(sheet.height - sheet.logo.y - sheet.logo.height).toFixed(2)}" width="${sheet.logo.width.toFixed(2)}" height="${sheet.logo.height.toFixed(2)}" preserveAspectRatio="xMidYMid meet" href="${sheet.logo.dataUrl}" />`
+    : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheet.width} ${sheet.height}" width="${sheet.width}" height="${sheet.height}" style="background:#fff"><rect width="${sheet.width}" height="${sheet.height}" fill="#fff"/>${lines}${polygons}${logo}${texts}</svg>`
 }
 
 const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -668,34 +1603,70 @@ export function drawingToDxf(sheet: DrawingSheet): string {
     push('0', 'LINE', '8', line.layer.toUpperCase(), '10', line.x1.toFixed(4), '20', line.y1.toFixed(4), '30', 0,
       '11', line.x2.toFixed(4), '21', line.y2.toFixed(4), '31', 0)
   }
+  for (const polygon of sheet.polygons) {
+    if (polygon.points.length < 3) continue
+    const [a, b, c] = polygon.points
+    push('0', 'SOLID', '8', polygon.layer.toUpperCase(),
+      '10', a[0].toFixed(4), '20', a[1].toFixed(4), '30', 0,
+      '11', b[0].toFixed(4), '21', b[1].toFixed(4), '31', 0,
+      '12', c[0].toFixed(4), '22', c[1].toFixed(4), '32', 0,
+      '13', c[0].toFixed(4), '23', c[1].toFixed(4), '33', 0)
+  }
   for (const text of sheet.texts) {
     push('0', 'TEXT', '8', text.layer.toUpperCase(), '10', text.x.toFixed(4), '20', text.y.toFixed(4), '30', 0,
       '40', text.size, '1', text.text, '7', 'STANDARD', '72', text.align === 'center' ? 1 : text.align === 'right' ? 2 : 0,
       '11', text.x.toFixed(4), '21', text.y.toFixed(4), '31', 0)
+    if (text.rotate) push('50', text.rotate.toFixed(3))
   }
   push('0', 'ENDSEC', '0', 'EOF')
   return `${parts.join('\n')}\n`
 }
 
-/** PDF-safe text: the fourteen standard fonts carry WinAnsi, not full Unicode. */
-function pdfText(text: string): string {
-  const map: Record<string, string> = {
-    ā: 'a', č: 'c', ē: 'e', ģ: 'g', ī: 'i', ķ: 'k', ļ: 'l', ņ: 'n', š: 's', ū: 'u', ž: 'z',
-    Ā: 'A', Č: 'C', Ē: 'E', Ģ: 'G', Ī: 'I', Ķ: 'K', Ļ: 'L', Ņ: 'N', Š: 'S', Ū: 'U', Ž: 'Z',
-    ą: 'a', ć: 'c', ę: 'e', ł: 'l', ń: 'n', ó: 'o', ś: 's', ź: 'z', ż: 'z',
-    ė: 'e', ų: 'u', į: 'i',
-    ә: 'a', ғ: 'g', қ: 'k', ң: 'n', ө: 'o', ұ: 'u', ү: 'u', һ: 'h', і: 'i',
-    Ә: 'A', Ғ: 'G', Қ: 'K', Ң: 'N', Ө: 'O', Ұ: 'U', Ү: 'U', Һ: 'H', І: 'I',
-    '–': '-', '—': '-', '·': '.', '⊥': '|', '⌀': 'O', '±': '+/-',
-  }
-  return [...text].map((character) => map[character] ?? (character.charCodeAt(0) < 256 ? character : '?')).join('')
-    .replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
-}
-
 const mmToPt = 2.834645669
 
-/** Vector PDF (one page) with Helvetica text, built without a PDF library. */
-export function drawingToPdf(sheet: DrawingSheet): Uint8Array {
+/** CMap so viewers can copy and search the embedded Unicode text. */
+function toUnicodeCmap(used: Map<number, number>): string {
+  const entries = [...used.entries()].sort((a, b) => a[0] - b[0])
+  const lines = [
+    '/CIDInit /ProcSet findresource begin',
+    '12 dict begin',
+    'begincmap',
+    '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def',
+    '/CMapName /Adobe-Identity-UCS def',
+    '/CMapType 2 def',
+    '1 begincodespacerange',
+    '<0000> <FFFF>',
+    'endcodespacerange',
+  ]
+  for (let start = 0; start < entries.length; start += 100) {
+    const chunk = entries.slice(start, start + 100)
+    lines.push(`${chunk.length} beginbfchar`)
+    for (const [glyphId, codePoint] of chunk) {
+      lines.push(`<${glyphId.toString(16).padStart(4, '0').toUpperCase()}> <${codePoint.toString(16).padStart(4, '0').toUpperCase()}>`)
+    }
+    lines.push('endbfchar')
+  }
+  lines.push('endcmap', 'CMapName currentdict /CMap defineresource pop', 'end', 'end')
+  return lines.join('\n')
+}
+
+/** Decode a JPEG data URL into raw bytes for a PDF image stream. */
+function jpegBytesFromDataUrl(dataUrl: string): Uint8Array | null {
+  const match = /^data:image\/jpe?g;base64,(.+)$/i.exec(dataUrl)
+  if (!match) return null
+  try {
+    const binary = atob(match[1])
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+    return bytes
+  } catch {
+    return null
+  }
+}
+
+/** Content stream for one sheet; collects the glyphs used by all pages. */
+function sheetContent(sheet: DrawingSheet, usedGlyphs: Map<number, number>, drawLogo = false): string {
+  const font = pdfFont()
   const content: string[] = []
   const layers = new Map<DrawingLayer, string[]>()
   const put = (layer: DrawingLayer, text: string) => {
@@ -712,35 +1683,149 @@ export function drawingToPdf(sheet: DrawingSheet): Uint8Array {
   for (const [layer, list] of layers) {
     content.push(`q 0 ${widths[layer]} ${layer === 'dim' ? '0 0.1 0.7' : '0 0 0'} RG ${list.join(' ')} Q`)
   }
+  const polygonLayers = new Map<DrawingLayer, SheetPolygon[]>()
+  for (const polygon of sheet.polygons) {
+    const list = polygonLayers.get(polygon.layer) ?? []
+    list.push(polygon)
+    polygonLayers.set(polygon.layer, list)
+  }
+  for (const [layer, list] of polygonLayers) {
+    const fill = layer === 'dim' ? '0 0.1 0.7' : '0 0 0'
+    const paths = list.map((polygon) => polygon.points
+      .map(([x, y], index) => `${(x * mmToPt).toFixed(2)} ${(y * mmToPt).toFixed(2)} ${index === 0 ? 'm' : 'l'}`)
+      .join(' ') + ' h').join(' ')
+    content.push(`q ${fill} rg ${paths} f Q`)
+  }
+  if (drawLogo && sheet.logo) {
+    const x = (sheet.logo.x * mmToPt).toFixed(2)
+    const y = (sheet.logo.y * mmToPt).toFixed(2)
+    const width = (sheet.logo.width * mmToPt).toFixed(2)
+    const height = (sheet.logo.height * mmToPt).toFixed(2)
+    content.push(`q ${width} 0 0 ${height} ${x} ${y} cm /Im1 Do Q`)
+  }
   for (const text of sheet.texts) {
     const size = text.size * mmToPt
-    const estimated = pdfText(text.text).length * size * 0.52
-    const x = (text.align === 'center' ? text.x * mmToPt - estimated / 2 : text.align === 'right' ? text.x * mmToPt - estimated : text.x * mmToPt).toFixed(2)
-    const y = (text.y * mmToPt).toFixed(2)
-    content.push(`BT /${text.bold ? 'F2' : 'F1'} ${size.toFixed(2)} Tf ${x} ${y} Td (${pdfText(text.text)}) Tj ET`)
+    const run = encodePdfText(font, text.text)
+    for (let index = 0; index < run.glyphs.length; index += 1) {
+      if (run.glyphs[index] !== 0 && !usedGlyphs.has(run.glyphs[index])) usedGlyphs.set(run.glyphs[index], run.chars[index])
+    }
+    const widthPt = (run.width / font.unitsPerEm) * size
+    const shift = text.align === 'center' ? widthPt / 2 : text.align === 'right' ? widthPt : 0
+    const runText = text.rotate
+      ? (() => {
+        const angle = (text.rotate * Math.PI) / 180
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        const x = (text.x * mmToPt - cos * shift).toFixed(2)
+        const y = (text.y * mmToPt - sin * shift).toFixed(2)
+        return `BT /F1 ${size.toFixed(2)} Tf ${cos.toFixed(5)} ${sin.toFixed(5)} ${(-sin).toFixed(5)} ${cos.toFixed(5)} ${x} ${y} Tm <${run.hex}> Tj ET`
+      })()
+      : (() => {
+        const x = (text.x * mmToPt - shift).toFixed(2)
+        const y = (text.y * mmToPt).toFixed(2)
+        return `BT /F1 ${size.toFixed(2)} Tf ${x} ${y} Td <${run.hex}> Tj ET`
+      })()
+    // The bundled subset has one weight; bold text is filled and stroked.
+    content.push(text.bold ? `q 0 0 0 RG ${(size * 0.03).toFixed(2)} w 2 Tr ${runText} Q` : runText)
   }
-  const stream = content.join('\n')
+  return content.join('\n')
+}
+
+/** Vector PDF with an embedded Unicode font and one page per drawing sheet. */
+export function drawingToPdfPages(sheets: DrawingSheet[]): Uint8Array {
+  if (!sheets.length) throw new Error('A PDF needs at least one drawing sheet')
+  const font = pdfFont()
+  const encoder = new TextEncoder()
+  const usedGlyphs = new Map<number, number>()
+  const logoImages = sheets.map((sheet) => (sheet.logo ? jpegBytesFromDataUrl(sheet.logo.dataUrl) : null))
+  const streams = sheets.map((sheet, index) => sheetContent(sheet, usedGlyphs, Boolean(logoImages[index])))
+  const scale = 1000 / font.unitsPerEm
+  const glyphWidths = [...usedGlyphs.keys()].sort((a, b) => a - b)
+    .map((glyphId) => `${glyphId} [${Math.round(font.advance(glyphId) * scale)}]`).join(' ')
+  const cmap = toUnicodeCmap(usedGlyphs)
+  const fontName = 'SYMCAD+DejaVuSans'
+  const pageCount = sheets.length
+  let nextObject = 3 + pageCount * 2
+  const logoObjectIds = sheets.map((sheet, index) => {
+    if (!sheet.logo || !logoImages[index]) return null
+    const id = nextObject
+    nextObject += 1
+    return id
+  })
+  const fontObject = nextObject
+  const cidFontObject = fontObject + 1
+  const descriptorObject = fontObject + 2
+  const fontFileObject = fontObject + 3
+  const toUnicodeObject = fontObject + 4
   const objects: string[] = []
+  const binaryStreams = new Map<number, { dict: string; bytes: Uint8Array }>()
   objects[1] = '<< /Type /Catalog /Pages 2 0 R >>'
-  objects[2] = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'
-  objects[3] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${(sheet.width * mmToPt).toFixed(2)} ${(sheet.height * mmToPt).toFixed(2)}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>`
-  objects[4] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
-  objects[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
-  objects[6] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'
-  const header = '%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n'
-  let body = header
+  objects[2] = `<< /Type /Pages /Kids [${sheets.map((_, index) => `${3 + index * 2} 0 R`).join(' ')}] /Count ${pageCount} >>`
+  sheets.forEach((sheet, index) => {
+    const pageObject = 3 + index * 2
+    const contentObject = pageObject + 1
+    const xObject = logoObjectIds[index] !== null ? ` /XObject << /Im1 ${logoObjectIds[index]} 0 R >>` : ''
+    objects[pageObject] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${(sheet.width * mmToPt).toFixed(2)} ${(sheet.height * mmToPt).toFixed(2)}] /Resources << /Font << /F1 ${fontObject} 0 R >>${xObject} >> /Contents ${contentObject} 0 R >>`
+    objects[contentObject] = `<< /Length ${encoder.encode(streams[index]).length} >>\nstream\n${streams[index]}\nendstream`
+  })
+  sheets.forEach((sheet, index) => {
+    const objectId = logoObjectIds[index]
+    const bytes = logoImages[index]
+    if (objectId === null || !bytes || !sheet.logo) return
+    binaryStreams.set(objectId, {
+      dict: `<< /Type /XObject /Subtype /Image /Width ${sheet.logo.pixelWidth} /Height ${sheet.logo.pixelHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>`,
+      bytes,
+    })
+  })
+  objects[fontObject] = `<< /Type /Font /Subtype /Type0 /BaseFont /${fontName} /Encoding /Identity-H /DescendantFonts [${cidFontObject} 0 R] /ToUnicode ${toUnicodeObject} 0 R >>`
+  objects[cidFontObject] = `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${fontName} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorObject} 0 R /CIDToGIDMap /Identity /DW 1000 /W [${glyphWidths}] >>`
+  objects[descriptorObject] = `<< /Type /FontDescriptor /FontName /${fontName} /Flags 32 /FontBBox [${font.bbox.map((value) => Math.round(value * scale)).join(' ')}] /ItalicAngle 0 /Ascent ${Math.round(font.ascent * scale)} /Descent ${Math.round(font.descent * scale)} /CapHeight ${Math.round(font.capHeight * scale)} /StemV 80 /FontFile2 ${fontFileObject} 0 R >>`
+  binaryStreams.set(fontFileObject, { dict: `<< /Length ${font.data.length} /Length1 ${font.data.length} >>`, bytes: font.data })
+  objects[toUnicodeObject] = `<< /Length ${encoder.encode(cmap).length} >>\nstream\n${cmap}\nendstream`
+
+  const chunks: Uint8Array[] = []
+  let total = 0
+  const pushText = (value: string) => {
+    const bytes = encoder.encode(value)
+    chunks.push(bytes)
+    total += bytes.length
+  }
+  const pushBytes = (bytes: Uint8Array) => {
+    chunks.push(bytes)
+    total += bytes.length
+  }
+  pushBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]))
   const offsets: number[] = []
-  for (let index = 1; index < objects.length; index += 1) {
-    offsets[index] = body.length
-    body += `${index} 0 obj\n${objects[index]}\nendobj\n`
+  for (let index = 1; index <= toUnicodeObject; index += 1) {
+    offsets[index] = total
+    const binary = binaryStreams.get(index)
+    if (binary) {
+      pushText(`${index} 0 obj\n${binary.dict}\nstream\n`)
+      pushBytes(binary.bytes)
+      pushText('\nendstream\nendobj\n')
+    } else {
+      pushText(`${index} 0 obj\n${objects[index]}\nendobj\n`)
+    }
   }
-  const xrefStart = body.length
-  body += `xref\n0 ${objects.length}\n0000000000 65535 f \n`
-  for (let index = 1; index < objects.length; index += 1) {
-    body += `${String(offsets[index]).padStart(10, '0')} 00000 n \n`
+  const xrefStart = total
+  let trailer = `xref\n0 ${toUnicodeObject + 1}\n0000000000 65535 f \n`
+  for (let index = 1; index <= toUnicodeObject; index += 1) {
+    trailer += `${String(offsets[index]).padStart(10, '0')} 00000 n \n`
   }
-  body += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`
-  return new TextEncoder().encode(body)
+  trailer += `trailer\n<< /Size ${toUnicodeObject + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`
+  pushText(trailer)
+  const output = new Uint8Array(total)
+  let cursor = 0
+  for (const chunk of chunks) {
+    output.set(chunk, cursor)
+    cursor += chunk.length
+  }
+  return output
+}
+
+/** Single-page vector PDF; kept for callers that export one sheet. */
+export function drawingToPdf(sheet: DrawingSheet): Uint8Array {
+  return drawingToPdfPages([sheet])
 }
 
 export interface BomCsvHeaders {

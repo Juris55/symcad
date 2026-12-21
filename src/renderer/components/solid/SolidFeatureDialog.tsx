@@ -8,6 +8,7 @@ import { evaluateExpression } from '../../features/sketch/expression'
 import { useMeshStore } from '../../store/useToolStore'
 import { useSketchStore } from '../../store/useSketchStore'
 import { useSolidFeatureStore, rimOffFor } from '../../store/useSolidFeatureStore'
+import { cancelEdgePreview } from '../../features/solid/edgePreviewClient'
 
 interface SolidFeatureDialogProps {
   kind: SolidFeatureKind
@@ -15,7 +16,7 @@ interface SolidFeatureDialogProps {
   /** Generated part kind, so edge options only appear where they rebuild geometry. */
   partKind?: string
   /** Live result the viewport shows while the dialog is open. */
-  previewFor: (options: SolidFeatureOptions) => BufferGeometry | null
+  previewFor: (options: SolidFeatureOptions) => BufferGeometry | null | Promise<BufferGeometry | null>
   /** Changes whenever the target solid is rebuilt, so the preview follows it. */
   refreshKey?: string
   /** Values of an already applied feature, so it can be edited. */
@@ -139,6 +140,9 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
   // busy flag painted one tick before the build keeps the window from looking
   // hung while the preview/apply runs.
   const [busy, setBusy] = useState(false)
+  // Preview for a large edge selection runs only when asked, with its own
+  // busy flag so the button shows progress while the boolean works.
+  const [previewing, setPreviewing] = useState(false)
   const edges = useSolidFeatureStore((state) => state.edges)
   const selected = useSolidFeatureStore((state) => state.selected)
   const toggleSelected = useSolidFeatureStore((state) => state.toggleSelected)
@@ -623,8 +627,14 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
   // Live preview: rebuild the solid whenever a value or edge changes, so the
   // rounding, chamfer or draft is visible before it is applied.
   const previewTimer = useRef<number | null>(null)
+  const previewRun = useRef(0)
   const previewForRef = useRef(previewFor)
   previewForRef.current = previewFor
+  useEffect(() => () => {
+    previewRun.current += 1
+    if (previewTimer.current) window.clearTimeout(previewTimer.current)
+    cancelEdgePreview()
+  }, [])
   // Reopening an applied feature already shows its result in the viewport. A
   // fresh preview used to re-cut every restored edge synchronously and could
   // freeze the window for half a minute on a dense saved part; wait for the
@@ -653,15 +663,44 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
     lastRequest.current = previewRequest
     if (skipFirstPreview.current) { skipFirstPreview.current = false; return }
     if (selectionOnly && options.holeRim && !forced) return
+    // Picking many edges at once must stay instant: automatic previews are
+    // paused for a large selection and run only from the Preview button, so
+    // each click cannot trigger a multi-second boolean.
+    if (isEdge && selected.length > 6 && !forced) {
+      previewRun.current += 1
+      if (previewTimer.current) window.clearTimeout(previewTimer.current)
+      cancelEdgePreview()
+      setPreviewing(false)
+      return
+    }
     if (previewTimer.current) window.clearTimeout(previewTimer.current)
+    const runId = previewRun.current + 1
+    previewRun.current = runId
+    cancelEdgePreview()
     previewTimer.current = window.setTimeout(() => {
       const withHoles = kind === 'hole'
         ? { ...options, holes: activeHole === null && pendingHole ? [...effectiveHoles, currentHole()] : effectiveHoles }
         : options
-      setPreview(previewForRef.current(withHoles))
+      // Paint the busy label before the build. Edge previews finish in a Web
+      // Worker, so the window stays responsive while the geometry is made.
+      setPreviewing(true)
+      previewTimer.current = window.setTimeout(() => {
+        if (runId !== previewRun.current) return
+        void Promise.resolve()
+          .then(() => previewForRef.current(withHoles))
+          .then((geometry) => {
+            if (runId !== previewRun.current) return
+            setPreview(geometry ?? null)
+            setPreviewing(false)
+          })
+          .catch(() => {
+            if (runId !== previewRun.current) return
+            setPreviewing(false)
+          })
+      }, 24)
     }, 220)
     return () => { if (previewTimer.current) window.clearTimeout(previewTimer.current) }
-  }, [options, selected, setPreview, refreshKey, draftFaces, draftAngles, edgeSides, edgeSizes, rimSizes, rimOff, previewRequest, kind, holes, activeHole, pendingHole])
+  }, [options, selected, setPreview, refreshKey, draftFaces, draftAngles, edgeSides, edgeSizes, rimSizes, rimOff, previewRequest, kind, holes, activeHole, pendingHole, isEdge])
   // Once specific edges are picked they carry their own outer/inner nature, so
   // the legacy whole-rim controls stay out of the way.
   const rimMode = edges.length === 0
@@ -869,7 +908,15 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
                     {t('ui.solid_edges_clear', { defaultValue: 'Clear' })}
                   </button>
                 )}
+                {isEdge && selected.length > 6 && (
+                  <button type="button" className="preview" onClick={() => requestPreview()} disabled={previewing} data-edge-preview>
+                    {previewing ? t('ui.solid_calculating', { defaultValue: 'Aprēķina…' }) : t('ui.solid_preview', { defaultValue: 'Priekšskatīt' })}
+                  </button>
+                )}
               </div>
+              {isEdge && selected.length > 6 && (
+                <p className="su-help solid-feature-edge-hint" data-edge-preview-hint>{t('ui.solid_preview_many', { defaultValue: 'Many edges: preview is paused so the app stays responsive. Click Preview.' })}</p>
+              )}
               <div className="solid-feature-edge-list" onWheel={(event) => event.stopPropagation()}>
                 {edges.map((edge) => {
                   const hole = edgeHole(edge)
@@ -1814,7 +1861,7 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
             onClick={apply}
             disabled={isEdge && edges.length > 0 && selected.length === 0 && !options.holeRim}
             title={isEdge && edges.length > 0 && selected.length === 0 && !options.holeRim ? t('ui.solid_pick_an_edge') : undefined}
-          ><Check size={14} />{busy ? t('ui.solid_calculating', { defaultValue: 'Aprēķina…' }) : t('ui.solid_apply')}</button>
+          ><Check size={14} />{busy || previewing ? t('ui.solid_calculating', { defaultValue: 'Aprēķina…' }) : t('ui.solid_apply')}</button>
         </footer>
       </section>
     </div>

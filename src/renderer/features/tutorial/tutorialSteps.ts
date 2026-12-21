@@ -2,7 +2,7 @@ import type { TutorialKind } from './topics'
 
 /** Step keys for every tutorial kind; strings come from tutorialResources. */
 export const STEP_KEYS: Record<TutorialKind, string[]> = {
-  first: Array.from({ length: 25 }, (_, index) => `st_first_${index + 1}`),
+  first: Array.from({ length: 43 }, (_, index) => `st_first_${index + 1}`),
   start: ['st_choose', 'st_back', 'st_language'],
   view: ['st_view', 'st_fit'],
   create: ['st_tab', 'st_press', 'st_params', 'st_apply', 'st_undo'],
@@ -30,6 +30,8 @@ export const STEP_KEYS: Record<TutorialKind, string[]> = {
   search: ['st_search_all', 'st_search_choose'],
   reference: ['st_ref_1', 'st_ref_2', 'st_ref_3', 'st_ref_4', 'st_ref_5', 'st_ref_6', 'st_ref_7'],
   whatsNew: Array.from({ length: 24 }, (_, index) => `st_whats_${index + 1}`),
+  whatsNew1376: Array.from({ length: 16 }, (_, index) => `st_pro_${index + 1}`),
+  new1376: Array.from({ length: 6 }, (_, index) => `st_new_${index + 1}`),
   mfgImage: ['st_img_1', 'st_img_2', 'st_img_3'],
   hinge: ['st_hinge_1', 'st_hinge_2', 'st_hinge_3', 'st_hinge_4', 'st_hinge_5'],
   holeMark: ['st_mark_1', 'st_mark_2', 'st_mark_3', 'st_mark_4', 'st_mark_5'],

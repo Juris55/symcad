@@ -28,7 +28,7 @@ interface PartBuilderDialogProps {
   onCreate: (spec: GeneratedSpec) => void
 }
 
-const COUNT_PARAMS = ['teeth', 'sides', 'grooves', 'planets', 'holeCount', 'wheelTeeth', 'ringTeeth', 'sunTeeth', 'pinionTeeth', 'probeCount', 'flutes', 'slotCount', 'capRibs', 'capSupportSlots']
+const COUNT_PARAMS = ['teeth', 'sides', 'turns', 'splineTeeth', 'grooves', 'planets', 'holeCount', 'wheelTeeth', 'ringTeeth', 'sunTeeth', 'pinionTeeth', 'probeCount', 'flutes', 'slotCount', 'capRibs', 'capSupportSlots']
 const ANGLE_PARAMS = ['pressureAngle', 'helixAngle']
 
 function stepFor(key: string): number {
@@ -42,6 +42,9 @@ function stepFor(key: string): number {
 function minFor(key: string): number {
   if (key === 'teeth') return 3
   if (key === 'sides') return 3
+  if (key === 'turns') return 1
+  if (key === 'splineTeeth') return 1
+  if (key === 'wire') return 0.2
   if (['lobeWidth', 'lobeDepth', 'lipHeight', 'knobHole', 'probeCount', 'probeDiameter', 'wireHole', 'powerHole', 'flutes', 'fluteDepth', 'recessDiameter', 'recessDepth',
     'boxLobeExtra', 'boxProbeWidth', 'boxProbeHeight', 'boxWireHole', 'boxPowerHole', 'boxScrewHole', 'boxLipInset', 'boxLipThickness', 'boxClipHole', 'boxButtonHole'].includes(key)) return 0
   if (key === 'grooves') return 1
@@ -86,6 +89,10 @@ const FAMILIES: { id: string; labelKey: string; icon: typeof Box; kinds: { kind:
       { kind: 'cone', labelKey: 'cone', icon: Cone },
       { kind: 'torus', labelKey: 'torus', icon: Disc },
       { kind: 'prism', labelKey: 'prism', icon: Hexagon },
+      { kind: 'coil', labelKey: 'coil', icon: Cog },
+      { kind: 'splineShaft', labelKey: 'splineShaft', icon: Wrench },
+      { kind: 'rib', labelKey: 'rib', icon: Layers3 },
+      { kind: 'pipe', labelKey: 'pipe', icon: Circle },
     ],
   },
   {

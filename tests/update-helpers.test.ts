@@ -15,6 +15,15 @@ describe('versionNewer', () => {
     expect(versionNewer('v0.13.71', '0.13.70')).toBe(true)
     expect(versionNewer('1.0', '0.99.99')).toBe(true)
   })
+
+  it('sorts a pre-release before its final release', () => {
+    expect(versionNewer('0.14.0', '0.14.0-beta.2')).toBe(true)
+    expect(versionNewer('0.14.0-beta.2', '0.14.0')).toBe(false)
+    expect(versionNewer('0.14.0-beta.10', '0.14.0-beta.2')).toBe(true)
+    expect(versionNewer('0.14.0-beta.2', '0.14.0-beta.10')).toBe(false)
+    expect(versionNewer('0.14.0-beta.2', '0.14.0-beta.2')).toBe(false)
+    expect(versionNewer('0.14.0-beta.2', '0.13.99')).toBe(true)
+  })
 })
 
 describe('pickUpdateAsset', () => {

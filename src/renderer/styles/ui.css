@@ -210,17 +210,16 @@
   outline: none;
 }
 
-/* The dropdown list is a native popup with its own light background, so its
-   entries need their own colours; inherited light text was invisible there.
-   This is the fallback for every select; styled selects override it. */
+/* The dropdown list is a native popup; keep its entries on the active theme
+   like the closed select. Styled selects can still override this. */
 option {
-  background-color: #ffffff;
-  color: #17202b;
+  background-color: var(--panel-raised);
+  color: var(--text);
 }
 
 .su-select option {
-  background: #ffffff;
-  color: #17202b;
+  background: var(--panel-raised);
+  color: var(--text);
 }
 
 .su-select:focus,
@@ -354,7 +353,7 @@ option {
 .su-order-row:hover { border-color: var(--border); background: color-mix(in srgb, var(--panel-raised, #1d2026) 60%, transparent); }
 .su-order-row.hidden .su-order-label { color: var(--text-muted); text-decoration: line-through; }
 .su-order-glyph { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; flex: none; }
-.su-order-label { flex: 1; font-size: 10.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.su-order-label { flex: 1; min-width: 0; font-size: 10.5px; color: var(--text); white-space: normal; line-height: 1.25; overflow-wrap: anywhere; }
 .su-order-moves { display: inline-flex; align-items: center; gap: 1px; flex: none; }
 
 .su-order-moves button,

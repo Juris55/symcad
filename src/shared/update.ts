@@ -14,17 +14,59 @@ export interface UpdateAsset {
   size?: number
 }
 
-/** True when `latest` is a newer dotted version than `current`. */
-export function versionNewer(latest: string, current: string): boolean {
-  const parse = (value: string) => value.replace(/^v/i, '').split(/[.+-]/).map((part) => Number.parseInt(part, 10) || 0)
-  const a = parse(latest)
-  const b = parse(current)
+/** Update channel: released versions only, or pre-releases too. */
+export type UpdateChannel = 'stable' | 'beta'
+
+/**
+ * Placeholder notes returned when the feed only exposes the release tag.
+ * The renderer recognises this exact value and shows its own localized line.
+ */
+export const RELEASE_PAGE_NOTES_FALLBACK = 'Release notes are on the release page.'
+
+/** Normalise an untrusted value from IPC or the prefs file. */
+export function asUpdateChannel(value: unknown): UpdateChannel {
+  return value === 'beta' ? 'beta' : 'stable'
+}
+
+/** Split `v0.14.0-beta.2+build` into numeric core and the pre-release part. */
+function parseVersion(value: string) {
+  const clean = value.trim().replace(/^v/i, '').split('+')[0]
+  const dash = clean.indexOf('-')
+  const core = dash >= 0 ? clean.slice(0, dash) : clean
+  const prerelease = dash >= 0 ? clean.slice(dash + 1) : null
+  return { core: core.split('.').map((part) => Number.parseInt(part, 10) || 0), prerelease }
+}
+
+function comparePrerelease(left: string, right: string): number {
+  const a = left.split('.')
+  const b = right.split('.')
   for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const left = a[index] ?? 0
-    const right = b[index] ?? 0
+    if (a[index] === undefined) return -1
+    if (b[index] === undefined) return 1
+    const leftNumber = /^\d+$/.test(a[index]) ? Number(a[index]) : null
+    const rightNumber = /^\d+$/.test(b[index]) ? Number(b[index]) : null
+    if (leftNumber !== null && rightNumber !== null) {
+      if (leftNumber !== rightNumber) return leftNumber > rightNumber ? 1 : -1
+    } else if (a[index] !== b[index]) {
+      return a[index] > b[index] ? 1 : -1
+    }
+  }
+  return 0
+}
+
+/** True when `latest` is a newer version than `current`; a pre-release sorts before its final release. */
+export function versionNewer(latest: string, current: string): boolean {
+  const a = parseVersion(latest)
+  const b = parseVersion(current)
+  for (let index = 0; index < Math.max(a.core.length, b.core.length); index += 1) {
+    const left = a.core[index] ?? 0
+    const right = b.core[index] ?? 0
     if (left !== right) return left > right
   }
-  return false
+  if (a.prerelease === b.prerelease) return false
+  if (a.prerelease === null) return true
+  if (b.prerelease === null) return false
+  return comparePrerelease(a.prerelease, b.prerelease) > 0
 }
 
 const BINARY = /\.(exe|zip|appimage|deb|dmg|tar\.gz|tgz)$/i

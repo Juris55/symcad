@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { launch, waitFor, waitDialog, exitChild, killApp, fillDialog, log, ps, root, outDir, scriptDir } from './lib.mjs'
+import { launch, waitFor, exitChild, killApp, fillDialog, log, hasDialog, root, outDir, scriptDir } from './lib.mjs'
 
 const port = Number(process.argv[2] ?? 9389)
 const shotsDir = join(root, 'docs', 'screenshots')
@@ -172,16 +172,20 @@ try {
     try { return readdirSync(dir).filter((name) => name.toLowerCase().endsWith('.stl')).map((name) => join(dir, name)) } catch { return [] }
   }
   const clearStl = (dir) => { for (const file of listStl(dir)) rmSync(file, { force: true }) }
-  const dialogShown = async (title) => {
-    try { return String(ps(['-List'])).includes(title) } catch { return false }
-  }
   /** Export to a folder (the export command now asks for a folder, not a file). */
   const exportTo = async (folderPath) => {
     const startedAt = Date.now()
     const clicked = await clickCommand('Eksportēt STL')
     log('export click', JSON.stringify(clicked).slice(0, 260))
-    await sleep(1200)
-    if (await dialogShown('Export STL')) {
+    await sleep(400)
+    // The STL command first asks which face rests on the printer bed; keep the default.
+    const planeDialog = await client.evaluate("Boolean(document.querySelector('.export-plane-modal'))")
+    if (planeDialog) {
+      await client.evaluate("document.querySelector('[data-export-plane-go]')?.click()")
+      log('export plane confirmed', planeDialog)
+    }
+    const dialogOpen = await waitFor(async () => hasDialog('Export STL'), 'export folder dialog', 12000).catch(() => false)
+    if (dialogOpen) {
       fillDialog('Export STL', folderPath)
     }
     const deliveredPath = await waitFor(() => {
@@ -191,7 +195,7 @@ try {
       return delivered.length ? delivered[0] : false
     }, 'stl delivered', 30000).catch(() => false)
     const toastText = await client.evaluate("[...document.querySelectorAll('.toast-message')].map((e) => e.innerText.trim()).slice(-1)[0] ?? ''")
-    return { deliveredPath, chosen: deliveredPath?.startsWith(folderPath) ?? false, toastText }
+    return { deliveredPath, chosen: typeof deliveredPath === 'string' && deliveredPath.startsWith(folderPath), toastText }
   }
 
   try {

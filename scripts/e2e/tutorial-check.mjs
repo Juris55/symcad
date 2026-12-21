@@ -64,11 +64,11 @@ try {
     groups: document.querySelectorAll('.tutorial-group-title').length,
     title: document.querySelector('.tutorial-brand strong')?.innerText ?? '',
   }))()`)
-  check('117 tēmas vienpadsmit grupās', base.topics === 117 && base.groups === 11, base)
+  check('118 tēmas vienpadsmit grupās', base.topics === 118 && base.groups === 11, base)
 
   // The manual also covers the Advanced tools tabs and the new production
   // chapters; each must open with its own localized picture.
-  const newTopics = ['adv-overview', 'adv-exchange', 'adv-fea', 'adv-tnp', 'mfg-materials', 'mfg-catalog', 'mfg-cutlayout', 'mfg-part-ops', 'mfg-fittings', 'settings-updates']
+  const newTopics = ['whats-new-01376', 'adv-overview', 'adv-exchange', 'adv-fea', 'adv-tnp', 'mfg-materials', 'mfg-catalog', 'mfg-cutlayout', 'mfg-part-ops', 'mfg-fittings', 'settings-updates']
   const present = await client.evaluate(`(() => ${JSON.stringify(newTopics)}.map((id) => Boolean(document.querySelector('[data-topic="' + id + '"]'))))()`)
   check('Pamācībā ir jaunās Paplašināto rīku un Ražošanas nodaļas', present.every(Boolean), present)
   for (const id of newTopics) {
@@ -113,7 +113,7 @@ try {
       }
     })()`)
     const localized = state.images.some((image) => image.src.includes(`/loc-${language}-sketch`))
-    check(`${language}: virsraksts, apraksts un lokalizēts attēls`, state.title === expectedTitle && state.detail.length > 60 && localized && state.images.every((image) => image.width > 0) && state.nav === 117, state)
+    check(`${language}: virsraksts, apraksts un lokalizēts attēls`, state.title === expectedTitle && state.detail.length > 60 && localized && state.images.every((image) => image.width > 0) && state.nav === 118, state)
     await shot(`69-pamaciba-${language}.png`)
   }
 
