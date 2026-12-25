@@ -60,15 +60,18 @@ SymCad dabar yra beta versijoje. Jis tinka realiam darbui, bet vis dar yra beta:
 - **Kalbos** — latvių, rusų, anglų, ukrainiečių, vokiečių, lietuvių, estų ir
   kazachų.
 
-## Kas nauja 0.13.76
+## Kas nauja 0.13.77
 
-- **16 profesionalių funkcijų.** Vardiniai parametrai, parametrų perrinkimas ir variantų palyginimas, vardiniai vaizdai, nustatymų profiliai, vaizdo nustatymai, pjūvio plokštuma ir permatomumas, vietinė medžiagų biblioteka, matavimai ir masė, lygčių kreivės, eskizų DXF/SVG importas ir eksportas, „AutoTrace“ valdymas, perskiriami sparčiojo klavišai, dizaino savybės, eksporto failo vardo šablonas ir išversti piktogramų pavadinimai.
-- **Simuliacija.** Detalės stiprumas (tiesinis tamprusis FEA), mazgo judėjimas su jungtimis ir susikirtimų tikrinimu, veikimo patikra ir HTML ataskaita.
-- **Šeši nauji įrankiai.** Briauna ir vamzdis dalių redaktoriuje, skirtukas „Inspect“ (patikra), URDF eksportas, konstrukcinės geometrijos matomumas ir daugiasluoksnių briaunų apvalinimo peržiūra.
-- **Beta kanalas ir lokalizacija.** Beta atnaujinimų kanalas, pagrindinio proceso dialogai ir meniu 8 kalbomis, Unicode ir kelių puslapių PDF brėžiniai, 3MF eksportas ir STL matavimo vienetų mastelis.
-- **Patikros.** Išlaikyta 825 testų (4 praleisti), 8 kalbų auditai ir 200 komandų auditas be klaidų.
+- **Rust/WASM FEA branduolys.** Detalės stiprumo skaičiavimas dabar atliekamas Rust branduolyje, sukompiliuotame į WebAssembly modulį: vokselizacija, standumo matricos surinkimas ir sistemos sprendimas. TypeScript sprendiklis lieka atsarginiu keliu, ir abu keliai duoda tuos pačius skaičius.
+- **Rust/WASM tinklelio branduolys.** Modulis `rust/mesh-core` atlieka viršūnių suvirinimą, T-junction skaidymą, trikampių orientavimą, švarumo patikrą `isClean`, pasikartojančių briaunų (skaldų) atšaukimą `cancelDuplicateFaces`, mažų skylių užpildymą `fillSmallHoles` ir dviejų briaunų plyšių uždarymą `closeTwoEdgeSlits` eksporto taisyme. `isClean` yra 10–13,5× spartesnis, o rezultatas identiškas. Visas `repairForExport` yra 2–4× spartesnis.
+- **Spartesnis skaičiavimas.** Demo detalėse su didžiausia raiška 16 Rust/WASM FEA yra 3–4× spartesnė už TypeScript (pavyzdžiui, dėžutės korpusas 66,7 ms → 16,8 ms).
+- **Patikros.** Nauji testai lygina abu kelius ir tikrina, ar sugeneruoti WASM failai atitinka Rust šaltinį. CI nebeignoruoja typecheck ir testų klaidų.
+- **Surinkimo medžio skydelis.** Kairiojo skydelio viršuje rodomas surinkimo medis su šaknimi, komponentais ir įdėtais surenkamaisiais mazgais. Surenkamuosius mazgus galima sulankstyti, pervadinti pieštuko mygtuku ir perkelti vilkimu: komponentą į kitą grupę arba šaknį, grupę į kitą grupę arba šaknį.
+- **Mažesnis paketas ir atsisiuntimas.** Mokymo modelio STL failai (~37 MB) nebėra įtraukti į paketą. Jie atsisiunčiami pagal poreikį po vieną dalį įkėlimo lange su eigos juosta ir procentais bei saugomi vietinėje talpykloje. Jei atsisiuntimas nepavyksta, lange yra mygtukas **„Bandyti dar kartą“**.
+- **Tikslesnis AutoTrace.** Pridėjus eskizo ar brėžinio vaizdą, AutoTrace automatiškai atpažįsta tieses (taip pat pasvirusias), apvalias angas, kampų sankirtas, galinius taškus ir apskritimų centrus, sukuria eskizo geometriją, svarbiuosius taškus ir pagrindinius matmenis. Skydelyje rodoma rastų taškų, linijų ir apskritimų suvestinė. Nauji tekstai išversti į visas 8 kalbas.
+- **STEP/IGES ir naršyklės versija.** STEP ir IGES eksportui/importui yra testai. `npm run build:web` sukompiliuoja naršyklės versiją į `out/web/` su vietiniu failų pasirinkimu, atsisiuntimais ir `localStorage` saugykla. Patikrinta Chrome su `out/web/`: `.symcad` atidarymas su tikru failų pasirinkimu, `Ctrl+S` atsisiuntimas, bibliotekos išsaugojimas ir automatinio išsaugojimo atkūrimas po perkrovimo.
 
-Visas sąrašas: `docs/release-0.13.76.md`.
+Visas sąrašas: `docs/release-0.13.77.md`.
 
 ## Atsisiuntimas
 
@@ -83,6 +86,28 @@ Kai versijos bus paskelbtos, jos bus **[GitHub Releases](https://github.com/Juri
 Windows portable EXE nereikia įdiegti. Linux paketai yra vienas AppImage arba
 įprastas DEB. macOS versijos nepasirašytos, todėl pirmą kartą paleidus naudok
 right-click → **Open** → **Open**.
+
+## MCP serveris DI agentams
+
+SymCad turi vietinį MCP serverį (Model Context Protocol), veikiantį tik skaitymo režimu. Jis naudoja tik įtaisytus Node modulius ir nereikalauja papildomų paketų:
+
+```bash
+npm run mcp
+```
+
+Serveris veikia per standartinę įvestį ir išvestį (JSON-RPC 2.0, vienas pranešimas eilutėje) ir siūlo tris įrankius:
+
+- `list_designs` — išvardija `.symcad` failus aplanke `demo/` su tinklelių pavadinimais;
+- `inspect_design` — parodo dokumento pavadinimą, versiją, eskizų ir tinklelių dydžius;
+- `check_mesh` — patikrina tinklelį eksportui: atviras briaunas, nemanifoldines briaunas, išsigimusius trikampius, matmenis milimetrais ir tūrį.
+
+MCP kliento konfigūracijos pavyzdys:
+
+```json
+{ "mcpServers": { "symcad": { "command": "node", "args": ["scripts/symcad-mcp.mjs"] } } }
+```
+
+Serveris skaito tik `.symcad` failus projekto aplanke ir nevykdo tinklo ryšių.
 
 ## Kūrimas iš šaltinio
 
@@ -99,6 +124,12 @@ npm run build:mac:both # macOS DMG arm64 ir x64 (macOS arba CI)
 GitHub Actions workflow `.github/workflows/release.yml` sukompiliuoja visas tris
 sistemas ir įkelia diegėjus kaip artefaktus. Versijos žyma taip pat sukuria GitHub
 Release.
+
+Abu Rust/WASM branduoliai jau įrašyti `src/renderer/features/analysis/feaCoreBinary.ts` ir
+`src/renderer/features/mesh/meshCoreBinary.ts`, todėl įprastam kompiliavimui Rust nereikia.
+Jei keiti `rust/fea-core` ar `rust/mesh-core` šaltinį, paleisk `npm run build:fea-wasm` ar
+`npm run build:mesh-wasm` (reikia `rustup target add wasm32-unknown-unknown`).
+`npm run check:fea-wasm`, `npm run check:mesh-wasm` ir testai tikrina, ar sugeneruoti failai yra nauji.
 
 ## Kalbos
 
@@ -123,4 +154,4 @@ licencijos išvardytos [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.76** · vietinė CAD aplinka
+**SymCad 0.13.77** · vietinė CAD aplinka

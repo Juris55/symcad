@@ -56,15 +56,18 @@ SymCad is now in beta. It is usable for real work, but it is still a beta:
 - **Languages** — Latvian, Russian, English, Ukrainian, German, Lithuanian,
   Estonian and Kazakh.
 
-## What's new in 0.13.76
+## What's new in 0.13.77
 
-- **16 professional features.** Named parameters, parameter sweep and variant compare, named views, settings profiles, view settings, section plane and opacity, local material library, measurements and mass, equation curves, sketch DXF/SVG import and export, AutoTrace controls, rebindable shortcuts, design properties, export file name template and localized icon names.
-- **Simulation.** Part strength (linear-elastic FEA), assembly motion with joints and interference checks, operation check and an HTML report.
-- **Six new tools.** Rib and Pipe in the part builder, the Inspect tab, URDF export, construction geometry visibility and the many-edge fillet preview.
-- **Beta channel and localization.** Beta update channel, main-process dialogs and menus in 8 languages, Unicode and multi-page PDF drawings, 3MF export and STL unit scaling.
-- **Checks.** 825 tests pass (4 skipped), 8-language audits and a 200-command button audit pass.
+- **Rust/WASM FEA kernel.** Part strength analysis now runs in a Rust kernel compiled to a WebAssembly module: voxelization, stiffness-matrix assembly and the system solve. The TypeScript solver stays as a fallback path, and both paths return the same numbers.
+- **Rust/WASM mesh kernel.** The `rust/mesh-core` module performs vertex welding, T-junction splitting, triangle orientation, the `isClean` check, duplicate-face cancellation (`cancelDuplicateFaces`), small-hole filling (`fillSmallHoles`) and two-edge slit closing (`closeTwoEdgeSlits`) in export repair. `isClean` is 10–13.5× faster, and the result is identical. Full `repairForExport` is 2–4× faster.
+- **Faster computation.** On demo parts at the highest resolution 16, Rust/WASM FEA is 3–4× faster than TypeScript (for example, the box body 66.7 ms → 16.8 ms).
+- **Checks.** New tests compare both paths and verify that the generated WASM files match the Rust source. CI no longer ignores typecheck and test failures.
+- **Assembly tree panel.** The top of the left panel shows the assembly tree with the root, components and nested subassemblies. Subassemblies can be collapsed, renamed with the pencil button and moved by dragging: a component onto another group or the root, a group onto another group or the root.
+- **Smaller bundle and download.** The tutorial model's STL files (~37 MB) are no longer included in the bundle. They are downloaded on demand one part at a time in a loading dialog with a progress bar and percentages, and kept in a local cache. If a download fails, the dialog shows a **Try again** button.
+- **Precise AutoTrace.** When you add a sketch or drawing image, AutoTrace automatically recognises lines (including slanted ones), circular holes, corner intersections, endpoints and circle centres, and creates sketch geometry, key points and main dimensions. The panel shows a summary of the points, lines and circles found. The new texts are in all 8 languages.
+- **STEP/IGES and the browser build.** STEP and IGES export/import have tests. `npm run build:web` builds a browser version into `out/web/` with a local file picker, downloads and `localStorage` storage. Checked in Chrome against `out/web/`: opening a `.symcad` file with a real file picker, `Ctrl+S` download, saving the library and restoring autosave after a reload.
 
-Full list in `docs/release-0.13.76.md`.
+Full list in `docs/release-0.13.77.md`.
 
 ## Download
 
@@ -79,6 +82,28 @@ When builds are published, they are attached to **[GitHub Releases](https://gith
 The portable Windows EXE needs no installation. Linux packages are a single
 AppImage or a normal DEB. macOS builds are unsigned, so on the first launch use
 right-click → **Open** → **Open**.
+
+## MCP server for AI agents
+
+SymCad has a local MCP server (Model Context Protocol) in read-only mode. It uses only Node built-in modules and needs no extra packages:
+
+```bash
+npm run mcp
+```
+
+The server runs over standard input and output (JSON-RPC 2.0, one message per line) and offers three tools:
+
+- `list_designs` — lists `.symcad` files in the `demo/` folder with their mesh names;
+- `inspect_design` — shows the document name, version, sketch and mesh sizes;
+- `check_mesh` — checks a mesh for export: open edges, non-manifold edges, degenerate triangles, dimensions in millimetres and volume.
+
+Example MCP client configuration:
+
+```json
+{ "mcpServers": { "symcad": { "command": "node", "args": ["scripts/symcad-mcp.mjs"] } } }
+```
+
+The server reads only `.symcad` files in the project folder and makes no network connections.
 
 ## Build from source
 
@@ -95,6 +120,12 @@ npm run build:mac:both # macOS DMG for arm64 and x64 (on macOS or CI)
 The GitHub Actions workflow in `.github/workflows/release.yml` builds all three
 systems and uploads the installers as artefacts. A version tag also creates a
 GitHub Release.
+
+Both Rust/WASM kernels are already embedded in `src/renderer/features/analysis/feaCoreBinary.ts` and
+`src/renderer/features/mesh/meshCoreBinary.ts`, so a normal build does not need Rust.
+If you change the `rust/fea-core` or `rust/mesh-core` source, run `npm run build:fea-wasm` or
+`npm run build:mesh-wasm` (requires `rustup target add wasm32-unknown-unknown`).
+`npm run check:fea-wasm`, `npm run check:mesh-wasm` and the tests verify that the generated files are fresh.
 
 ## Languages
 
@@ -119,4 +150,4 @@ licences are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.76** · local-first CAD for the desktop
+**SymCad 0.13.77** · local-first CAD for the desktop

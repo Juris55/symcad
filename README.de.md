@@ -59,15 +59,18 @@ SymCad ist jetzt in der Beta-Phase. Es ist für echte Arbeit nutzbar, aber noch 
 - **Sprachen** — Lettisch, Russisch, Englisch, Ukrainisch, Deutsch, Litauisch,
   Estnisch und Kasachisch.
 
-## Neu in 0.13.76
+## Neu in 0.13.77
 
-- **16 professionelle Funktionen.** Benannte Parameter, Parameter-Sweep und Variantenvergleich, benannte Ansichten, Einstellungsprofile, Ansichtseinstellungen, Schnittebene und Deckkraft, lokale Materialbibliothek, Messungen und Masse, Gleichungskurven, Skizzen-Import und -Export DXF/SVG, AutoTrace-Steuerung, umbelegbare Tastenkürzel, Design-Eigenschaften, Vorlage für Exportdateinamen und lokalisierte Icon-Namen.
-- **Simulation.** Bauteilfestigkeit (linear-elastische FEA), Baugruppenbewegung mit Gelenken und Kollisionsprüfung, Funktionsprüfung und HTML-Bericht.
-- **Sechs neue Werkzeuge.** Rippe und Rohr im Teile-Editor, die Registerkarte „Prüfen“ (Inspect), URDF-Export, Sichtbarkeit der Konstruktionsgeometrie und die Vorschau für Rundungen mit vielen Kanten.
-- **Beta-Kanal und Lokalisierung.** Beta-Update-Kanal, Dialoge und Menüs des Hauptprozesses in 8 Sprachen, Unicode- und mehrseitige PDF-Zeichnungen, 3MF-Export und STL-Einheitenskalierung.
-- **Prüfungen.** 825 Tests bestanden (4 übersprungen), Audits in 8 Sprachen und ein 200-Befehle-Audit ohne Fehler.
+- **Rust/WASM-FEA-Kernel.** Die Festigkeitsanalyse von Bauteilen läuft jetzt in einem nach WebAssembly kompilierten Rust-Kernel: Voxelisierung, Aufbau der Steifigkeitsmatrix und Lösung des Gleichungssystems. Der TypeScript-Solver bleibt als Rückfallweg erhalten, und beide Wege liefern dieselben Zahlen.
+- **Rust/WASM-Netzkernel.** Das Modul `rust/mesh-core` übernimmt beim Export-Reparaturlauf das Verschweißen von Eckpunkten, das Teilen von T-Verbindungen (T-Junctions), die Dreiecksorientierung, die Reinheitsprüfung `isClean`, das Aufheben doppelter Flächen `cancelDuplicateFaces`, das Füllen kleiner Löcher `fillSmallHoles` und das Schließen von Zwei-Kanten-Schlitzen `closeTwoEdgeSlits`. `isClean` ist 10–13,5× schneller, das Ergebnis ist identisch. Das vollständige `repairForExport` ist 2–4× schneller.
+- **Schnellere Berechnung.** Bei Demo-Teilen in der höchsten Auflösung 16 ist die Rust/WASM-FEA 3–4× schneller als TypeScript (zum Beispiel Gehäusekörper 66,7 ms → 16,8 ms).
+- **Prüfungen.** Neue Tests vergleichen beide Wege und prüfen, ob die erzeugten WASM-Dateien zum Rust-Quellcode passen. CI ignoriert Typecheck- und Testfehler nicht mehr.
+- **Montagebaum-Panel.** Oben im linken Panel erscheint der Montagebaum mit Wurzel, Komponenten und verschachtelten Unterbaugruppen. Unterbaugruppen lassen sich einklappen, mit der Stift-Schaltfläche umbenennen und per Drag-and-drop verschieben: eine Komponente in eine andere Gruppe oder an die Wurzel, eine Gruppe in eine andere Gruppe oder an die Wurzel.
+- **Kleineres Paket und Download.** Die STL-Dateien des Lernmodells (~37 MB) sind nicht mehr im Paket enthalten. Sie werden bei Bedarf Teil für Teil in einem Ladedialog mit Fortschrittsbalken und Prozenten heruntergeladen und im lokalen Cache gespeichert. Schlägt ein Download fehl, zeigt der Dialog die Schaltfläche **Erneut versuchen**.
+- **Präzises AutoTrace.** Beim Hinzufügen eines Skizzen- oder Zeichnungsbildes erkennt AutoTrace automatisch Linien (auch schräge), runde Bohrungen, Eckenschnittpunkte, Endpunkte und Kreismittelpunkte und erzeugt daraus Skizzengeometrie, Schlüsselpunkte und Hauptmaße. Das Panel zeigt eine Zusammenfassung der gefundenen Punkte, Linien und Kreise. Die neuen Texte sind in allen 8 Sprachen verfügbar.
+- **STEP/IGES und Browser-Build.** STEP- und IGES-Export/Import sind durch Tests abgesichert. `npm run build:web` baut eine Browser-Version nach `out/web/` mit lokalem Dateiauswähler, Downloads und `localStorage`-Speicher. In Chrome gegen `out/web/` geprüft: Öffnen einer `.symcad`-Datei mit echtem Dateiauswähler, `Ctrl+S`-Download, Speichern der Bibliothek und Wiederherstellung des Autosaves nach einem Neuladen.
 
-Vollständige Liste in `docs/release-0.13.76.md`.
+Vollständige Liste in `docs/release-0.13.77.md`.
 
 ## Download
 
@@ -82,6 +85,28 @@ Sobald Builds veröffentlicht sind, findest du sie unter **[GitHub Releases](htt
 Die portable Windows-EXE muss nicht installiert werden. Linux-Pakete sind ein
 einzelnes AppImage oder ein normales DEB. macOS-Builds sind nicht signiert; beim
 ersten Start right-click → **Open** → **Open** verwenden.
+
+## MCP-Server für KI-Agenten
+
+SymCad hat einen lokalen MCP-Server (Model Context Protocol) im Nur-Lese-Modus. Er nutzt nur die eingebauten Node-Module und benötigt keine zusätzlichen Pakete:
+
+```bash
+npm run mcp
+```
+
+Der Server läuft über Standardein- und -ausgabe (JSON-RPC 2.0, eine Nachricht pro Zeile) und bietet drei Werkzeuge:
+
+- `list_designs` — listet `.symcad`-Dateien im Ordner `demo/` mit ihren Netznamen auf;
+- `inspect_design` — zeigt Dokumentname, Version sowie Skizzen- und Netzgrößen;
+- `check_mesh` — prüft ein Netz für den Export: offene Kanten, Nicht-Mannigfaltigkeitskanten, entartete Dreiecke, Abmessungen in Millimetern und Volumen.
+
+Beispiel für die MCP-Client-Konfiguration:
+
+```json
+{ "mcpServers": { "symcad": { "command": "node", "args": ["scripts/symcad-mcp.mjs"] } } }
+```
+
+Der Server liest nur `.symcad`-Dateien im Projektordner und stellt keine Netzwerkverbindungen her.
 
 ## Aus dem Quellcode bauen
 
@@ -98,6 +123,12 @@ npm run build:mac:both # macOS DMG für arm64 und x64 (unter macOS oder CI)
 Der GitHub-Actions-Workflow in `.github/workflows/release.yml` baut alle drei
 Systeme und lädt die Installer als Artefakte hoch. Ein Versions-Tag erstellt
 zusätzlich ein GitHub Release.
+
+Beide Rust/WASM-Kernel sind bereits in `src/renderer/features/analysis/feaCoreBinary.ts` und
+`src/renderer/features/mesh/meshCoreBinary.ts` eingebettet, daher braucht ein normaler Build kein Rust.
+Wenn du den Quellcode von `rust/fea-core` oder `rust/mesh-core` änderst, führe `npm run build:fea-wasm` oder
+`npm run build:mesh-wasm` aus (erfordert `rustup target add wasm32-unknown-unknown`).
+`npm run check:fea-wasm`, `npm run check:mesh-wasm` und die Tests prüfen, ob die erzeugten Dateien aktuell sind.
 
 ## Sprachen
 
@@ -122,4 +153,4 @@ Ihre Lizenzen stehen in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.76** · lokale CAD-Umgebung
+**SymCad 0.13.77** · lokale CAD-Umgebung
