@@ -11,7 +11,7 @@ Oberflächensprachen — ein Desktop-Programm, keine Cloud und kein Abonnement.
 
 [English](README.md) | [Latviešu](README.lv.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | **Deutsch** | [Lietuvių](README.lt.md) | [Eesti](README.et.md) | [Қазақша](README.kk.md)
 
-<img src="SymCad-1.png" width="900" alt="SymCad mit importiertem Oshkosh-M-ATV-Modell">
+<img src="SymCad-1.png" width="800" alt="SymCad mit importiertem Oshkosh-M-ATV-Modell">
 
 <a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="SymCad-Demovideo: von der Skizze zum präzisen 3D-Modell, Parameter, die das Modell neu aufbauen, und ein fertiges Bauteil für den Export"></a>
 

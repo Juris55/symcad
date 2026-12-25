@@ -11,7 +11,7 @@
 
 [English](README.md) | [Latviešu](README.lv.md) | [Русский](README.ru.md) | **Українська** | [Deutsch](README.de.md) | [Lietuvių](README.lt.md) | [Eesti](README.et.md) | [Қазақша](README.kk.md)
 
-<img src="SymCad-1.png" width="900" alt="SymCad з імпортованою моделлю Oshkosh M-ATV">
+<img src="SymCad-1.png" width="800" alt="SymCad з імпортованою моделлю Oshkosh M-ATV">
 
 <a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="Демонстраційне відео SymCad: від ескізу до точної 3D-моделі, параметри, що перебудовують модель, і готова деталь для експорту"></a>
 

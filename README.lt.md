@@ -12,7 +12,7 @@ prenumeratos.
 
 [English](README.md) | [Latviešu](README.lv.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Deutsch](README.de.md) | **Lietuvių** | [Eesti](README.et.md) | [Қазақша](README.kk.md)
 
-<img src="SymCad-1.png" width="900" alt="SymCad su importuotu Oshkosh M-ATV modeliu">
+<img src="SymCad-1.png" width="800" alt="SymCad su importuotu Oshkosh M-ATV modeliu">
 
 <a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="SymCad demonstracinis vaizdo įrašas: nuo eskizo iki tikslaus 3D modelio, parametrai, perstatantys modelį, ir paruošta dalis eksportui"></a>
 

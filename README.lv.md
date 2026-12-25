@@ -11,7 +11,7 @@ saskarnes valodas — viena datorprogramma bez mākoņa un bez abonementa.
 
 [English](README.md) | **Latviešu** | [Русский](README.ru.md) | [Українська](README.uk.md) | [Deutsch](README.de.md) | [Lietuvių](README.lt.md) | [Eesti](README.et.md) | [Қазақша](README.kk.md)
 
-<img src="SymCad-1.png" width="900" alt="SymCad ar importētu Oshkosh M-ATV modeli">
+<img src="SymCad-1.png" width="800" alt="SymCad ar importētu Oshkosh M-ATV modeli">
 
 <a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="SymCad demonstrācijas video: no skices līdz precīzam 3D modelim, parametri, kas pārbūvē modeli, un gatava detaļa eksportam"></a>
 
