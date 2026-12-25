@@ -1,4 +1,8 @@
 # Count the Rust/WASM kernels in GitHub language statistics.
+*.rs linguist-detectable=true
+*.rs linguist-language=Rust
+*.rs linguist-vendored=false
+*.rs linguist-generated=false
 rust/** linguist-detectable=true
 rust/** linguist-vendored=false
 rust/** linguist-generated=false
