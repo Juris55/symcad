@@ -1,6 +1,8 @@
 import {
   BufferGeometry, Euler, Float32BufferAttribute, Matrix4, Mesh, Object3D, Quaternion, ShapeUtils, Vector2, Vector3,
 } from 'three'
+import { APP_VERSION } from '../../utils/appVersion'
+import { fileError } from '../../i18n/fileErrors'
 
 /**
  * STEP (ISO 10303-21) exchange.
@@ -121,7 +123,7 @@ export function exportStep(meshes: ExchangeMesh[], options: StepExportOptions = 
     if (!triangles.length) continue
     trianglesByMesh.push(triangles.map((points) => ({ points })))
   }
-  if (!trianglesByMesh.length) throw new Error('There is no solid geometry to export.')
+  if (!trianglesByMesh.length) throw fileError('file_err_no_solid_to_export')
 
   let nextId = 1
   const lines: string[] = []
@@ -213,7 +215,7 @@ export function exportStep(meshes: ExchangeMesh[], options: StepExportOptions = 
       : add(`FACETED_BREP('${stepName('Body')}',#${shell})`)
     brepIds.push(brep)
   }
-  if (!brepIds.length) throw new Error('There is no solid geometry to export.')
+  if (!brepIds.length) throw fileError('file_err_no_solid_to_export')
 
   const unit = add("(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.))")
   const angle = add('(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.))')
@@ -247,7 +249,7 @@ export function exportStep(meshes: ExchangeMesh[], options: StepExportOptions = 
     'ISO-10303-21;',
     'HEADER;',
     `FILE_DESCRIPTION(('SymCad faceted B-Rep exchange'),'2;1');`,
-    `FILE_NAME('${stepName(options.name ?? 'symcad')}','${timestamp}',('${author}'),('${organization}'),'SymCad 0.13.76','SymCad','');`,
+    `FILE_NAME('${stepName(options.name ?? 'symcad')}','${timestamp}',('${author}'),('${organization}'),'SymCad ${APP_VERSION}','SymCad','');`,
     "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
     'ENDSEC;',
     'DATA;',
@@ -301,7 +303,7 @@ function parseStep(text: string): StepModel {
   const headerMatch = /FILE_NAME\s*\(\s*'([^']*)'/.exec(text)
   const dataStart = text.indexOf('DATA;')
   const dataEnd = text.lastIndexOf('ENDSEC;')
-  if (dataStart < 0) throw new Error('The STEP file has no DATA section.')
+  if (dataStart < 0) throw fileError('file_err_step_no_data')
   const data = text.slice(dataStart + 5, dataEnd > dataStart ? dataEnd : undefined)
   const entities = new Map<number, StepEntity>()
   for (const statement of statements(data)) {
@@ -502,7 +504,7 @@ export function importStep(text: string): StepImportResult {
   // A shell whose faces are only POLY_LOOPs is already covered; a file that
   // only carries loops is fine. Nothing found means unsupported geometry.
   if (!triangles.length) {
-    throw new Error('The STEP file contains no readable planar or faceted B-Rep geometry.')
+    throw fileError('file_err_step_no_geometry')
   }
   const positions = new Float32Array(triangles.length * 9)
   let cursor = 0

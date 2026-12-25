@@ -3,6 +3,7 @@ import {
   type CamStock, type PostKind,
 } from './cam'
 import type { SheetStock } from './nestPro'
+import { gcodeT } from './gcodeText'
 
 /**
  * Read and write CNC milling programs.
@@ -74,7 +75,7 @@ export function parseCncGcode(text: string, options: CncGcodeOptions = {}): Pars
 
   const flush = () => {
     if (moves.length >= 2) {
-      ops.push({ kind: 'contour', label: `G-code ${ops.length + 1}`, layer: 'CUT', moves })
+      ops.push({ kind: 'contour', label: `${gcodeT('ui.man_gcode')} ${ops.length + 1}`, layer: 'CUT', moves })
     }
     moves = []
   }
@@ -216,7 +217,7 @@ export function nestContourJob(
     moves.push({ x: corners[0][0], y: corners[0][1], z: safeZ, rapid: true })
     ops.push({
       kind: 'contour',
-      label: placement.name ?? `part ${index + 1}`,
+      label: placement.name ?? gcodeT('ui.gcode_part', { number: index + 1 }),
       layer: 'CUT',
       moves,
     })

@@ -182,6 +182,7 @@ try {
   check(!info.dimensions[0]?.orientLock && Math.abs(parseFloat(labelUnlocked.replace(',', '.')) - valueBefore) < 0.2, 'Unlock restores the diagonal measurement', { dim: info.dimensions[0], labelUnlocked, labelBefore })
 
   // ── 3. Sketch Picture AutoTrace ──────────────────────────────────────────
+  const beforeTrace = (await sketchInfo()).entities
   const png = await client.evaluate(`(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 32
@@ -214,30 +215,87 @@ try {
   })()`)
   check(picture.href.startsWith('data:image/png') && picture.width === '80', 'Picture preview and width field show on the sketch', picture)
 
-  const beforeTrace = (await sketchInfo()).entities
-  await client.evaluate("(() => { document.querySelector('[data-sketch-autotrace]')?.click(); return true })()")
-  await waitFor(async () => ((await sketchInfo())?.traceLines ?? 0) > 0, 'AutoTrace lines')
-  await sleep(300)
+  // Attaching a picture starts precise AutoTrace straight away.
+  await waitFor(async () => {
+    const current = await sketchInfo()
+    return (current?.traceLines ?? 0) > 0 && (await client.evaluate("Boolean(document.querySelector('[data-sketch-trace-summary]')) && !document.querySelector('[data-sketch-autotrace]')?.disabled"))
+  }, 'AutoTrace after picture load')
+  await sleep(250)
   info = await sketchInfo()
-  check(info.traceLines >= 8 && info.entities === beforeTrace + info.traceLines, 'AutoTrace adds outline lines to the sketch', { beforeTrace, ...info })
-  const toastText = await client.evaluate("document.querySelector('.toast')?.textContent || document.body.innerText.match(/Atzīmētas līnijas:[^\\n]*/)?.[0] || ''")
-  check(/Atzīmētas līnijas/.test(toastText), 'AutoTrace reports the number of traced lines', { toastText })
+  check(info.traceLines >= 4 && info.entities === beforeTrace + info.traceLines, 'AutoTrace adds outline geometry right after the picture loads', { beforeTrace, ...info })
+  const toastText = await client.evaluate("[...document.querySelectorAll('.toast-message, .toast')].map((el) => el.textContent || '').join(' ') || (document.body.innerText.match(/Atpazīti punkti:[^\\n]*/) || [''])[0]")
+  check(/Atpazīti punkti/.test(toastText), 'AutoTrace reports the detected points, lines and circles', { toastText })
   const traceIds = info.entityIds || []
-  check(traceIds.length === info.entities && new Set(traceIds).size === traceIds.length, 'AutoTrace line ids are unique', { entities: info.entities, ids: new Set(traceIds).size })
-  await waitFor(async () => await client.evaluate("!document.querySelector('[data-sketch-autotrace]')?.disabled"), 'AutoTrace ready again')
+  check(traceIds.length === info.entities && new Set(traceIds).size === traceIds.length, 'AutoTrace entity ids are unique', { entities: info.entities, ids: new Set(traceIds).size })
+  const summaryText = await client.evaluate("document.querySelector('[data-sketch-trace-summary]')?.textContent || ''")
+  check(/Svarīgie punkti: \d+ · līnijas: \d+ · riņķi: \d+ · izmēri: \d+/.test(summaryText), 'AutoTrace summary shows points, lines, circles and dimensions', { summaryText })
   const toggleOn = await client.evaluate("document.querySelector('[data-sketch-autotrace]')?.getAttribute('aria-pressed')")
   check(toggleOn === 'true', 'AutoTrace button shows the on state', { toggleOn })
+  const panelLayout = await client.evaluate(`(() => {
+    const panel = document.querySelector('[data-sketch-picture]')
+    const summary = document.querySelector('[data-sketch-trace-summary]')
+    const hint = document.querySelector('.sketch-hint')
+    const container = panel?.parentElement
+    const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom } }
+    const p = rect(panel); const h = rect(hint); const c = rect(container)
+    const icons = [...(panel?.querySelectorAll('svg') ?? [])].map(rect)
+    const controls = [...(panel?.querySelectorAll('button, label, input:not([type=file])') ?? [])]
+    return {
+      inside: !!(p && c && p.x >= c.x && p.right <= c.right + 0.5 && p.y >= c.y && p.bottom <= c.bottom + 0.5),
+      overlapsHint: !!(p && h && !(p.bottom <= h.y || h.bottom <= p.y || p.right <= h.x || h.right <= p.x)),
+      icons, clipped: controls.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).length,
+      summaryClipped: Boolean(summary && (summary.scrollWidth > summary.clientWidth + 1 || summary.scrollHeight > summary.clientHeight + 1)),
+    }
+  })()`)
+  check(panelLayout.inside && !panelLayout.overlapsHint && panelLayout.icons.length >= 2 && panelLayout.icons.every((icon) => icon.w <= 16 && icon.h <= 16) && panelLayout.clipped === 0 && !panelLayout.summaryClipped, 'AutoTrace panel, summary and button fit without clipping', panelLayout)
   await client.evaluate("(() => { document.querySelector('[data-sketch-autotrace]')?.click(); return true })()")
   await waitFor(async () => ((await sketchInfo())?.traceLines ?? 0) === 0, 'AutoTrace off removes lines')
   await sleep(250)
   const offInfo = await sketchInfo()
   const toggleOff = await client.evaluate("document.querySelector('[data-sketch-autotrace]')?.getAttribute('aria-pressed')")
-  check(offInfo.entities === beforeTrace && toggleOff === 'false', 'AutoTrace button turns off and removes traced lines', { beforeTrace, entities: offInfo.entities, toggleOff })
+  const summaryOff = await client.evaluate("Boolean(document.querySelector('[data-sketch-trace-summary]'))")
+  check(offInfo.entities === beforeTrace && toggleOff === 'false' && !summaryOff, 'AutoTrace button turns off and removes traced geometry and summary', { beforeTrace, entities: offInfo.entities, toggleOff, summaryOff })
   await client.evaluate("(() => { document.querySelector('[data-sketch-autotrace]')?.click(); return true })()")
   await waitFor(async () => ((await sketchInfo())?.traceLines ?? 0) > 0, 'AutoTrace on again')
   await sleep(300)
   const repeated = await sketchInfo()
-  check(repeated.entities === beforeTrace + repeated.traceLines && repeated.traceLines === info.traceLines, 'Turning AutoTrace on again adds no duplicate lines', { before: info.entities, after: repeated.entities })
+  check(repeated.entities === beforeTrace + repeated.traceLines && repeated.traceLines === info.traceLines, 'Turning AutoTrace on again adds no duplicate geometry', { before: info.entities, after: repeated.entities })
+
+  // ── 3b. AutoTrace calibration by a known drawing size ───────────────────
+  const calibTarget = repeated.dimensions?.find((dimension) => dimension.kind === 'linear' && dimension.orientLock === 'horizontal')
+  const calibExpected = calibTarget ? repeated.pictureWidth * 100 / calibTarget.value : 0
+  const calibSet = await client.evaluate(`(() => {
+    const select = document.querySelector('[data-sketch-calibrate-dim]')
+    const input = document.querySelector('[data-sketch-calibrate-value]')
+    if (!select || !input) return 'no-controls'
+    const setSelect = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
+    setSelect.call(select, ${JSON.stringify(calibTarget?.id ?? '')})
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    const setInput = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+    setInput.call(input, '100')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    document.querySelector('[data-sketch-calibrate-apply]')?.click()
+    return 'ok'
+  })()`)
+  check(calibSet === 'ok' && Boolean(calibTarget), 'Calibration row selects a traced dimension and applies a known size', { calibSet, target: calibTarget })
+  await waitFor(async () => {
+    const current = await sketchInfo()
+    const width = current?.dimensions?.find((dimension) => dimension.kind === 'linear' && dimension.orientLock === 'horizontal')
+    return Boolean(width && Math.abs(width.value - 100) < 0.5 && current.traceLines > 0)
+  }, 'calibrated geometry 1:1')
+  await sleep(250)
+  const calibrated = await sketchInfo()
+  const calibratedWidth = calibrated.dimensions?.find((dimension) => dimension.kind === 'linear' && dimension.orientLock === 'horizontal')
+  const calibratedHeight = calibrated.dimensions?.find((dimension) => dimension.kind === 'linear' && dimension.orientLock === 'vertical')
+  const calibratedLabels = await labels()
+  check(
+    Boolean(calibratedWidth) && Math.abs(calibratedWidth.value - 100) < 0.5 && Math.abs(calibrated.pictureWidth - calibExpected) < 0.5
+      && Boolean(calibratedHeight) && Math.abs(calibratedHeight.value - calibratedWidth.value) < 0.5
+      && calibratedLabels.some((text) => /100[.,]00/.test(text)),
+    'Calibration rescales picture and all AutoTrace geometry proportionally',
+    { expectedWidth: calibExpected, pictureWidth: calibrated.pictureWidth, calibratedWidth, calibratedHeight, calibratedLabels },
+  )
 
   // Turning AutoTrace off while a width re-trace is pending must stay off.
   await client.evaluate(`(() => {
@@ -313,10 +371,10 @@ try {
   await client.evaluate("(() => { document.querySelector('.sketch-head-actions button:last-child')?.click(); return true })()")
   await waitFor(async () => await client.evaluate("!document.querySelector('.sketch-canvas svg')"), 'sketch closed after picture')
   const savedWithPicture = await client.evaluate("(() => { const s = window.symcadDebugState().sketches || []; return s.find((entry) => entry.hasPicture) || null })()")
-  check(Boolean(savedWithPicture) && savedWithPicture.pictureWidth === 55, 'Closing the sketch saves the picture in the document tree', savedWithPicture)
+  check(Boolean(savedWithPicture) && savedWithPicture.pictureWidth === 55, 'Closing the sketch saves the picture with AutoTrace dimensions in the document tree', { savedWithPicture: savedWithPicture ? { width: savedWithPicture.pictureWidth, dimensions: savedWithPicture.dimensions?.length ?? 0 } : null })
 
   // Reopen the saved sketch from the tree.
-  await client.evaluate("(() => { document.querySelector('.tree-row.tree-child .tree-mesh-name')?.click(); return true })()")
+  await client.evaluate("(() => { document.querySelector('.tree-row.tree-child.tree-mesh .tree-mesh-name')?.click(); return true })()")
   await waitFor(async () => await client.evaluate("Boolean(document.querySelector('[data-sketch-picture-image]'))"), 'picture restored on reopen')
   const reopenedPicture = await client.evaluate("(() => ({ href: document.querySelector('[data-sketch-picture-image]')?.getAttribute('href') || '', width: document.querySelector('[data-sketch-picture-width]')?.value, active: window.symcadDebugState().activeSketch }))()")
   check(reopenedPicture.href === savedHref && savedHref.startsWith('data:image/png') && reopenedPicture.width === '55' && reopenedPicture.active?.hasPicture === true, 'Reopening the sketch restores the picture and its width', { width: reopenedPicture.width, hasPicture: reopenedPicture.active?.hasPicture, hrefLength: reopenedPicture.href.length })

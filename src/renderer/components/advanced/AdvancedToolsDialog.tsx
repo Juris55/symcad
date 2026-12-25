@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { fileErrorMessage } from '../../i18n/fileErrors'
 import type { BufferGeometry } from 'three'
 import type { ImportedMesh } from '../../store/useToolStore'
 import type { FeatureOp } from '../../features/geometry/featureTree'
@@ -555,7 +556,7 @@ function ExchangeTab({ meshes, onExport, onImportExchange, onToast }: AdvancedTo
       onToast(tx('adv_export_done'))
     } catch (error) {
       console.error('SymCad exchange export failed', error)
-      onToast(`${tx('adv_export_failed')}: ${error instanceof Error ? error.message : ''}`)
+      onToast(`${tx('adv_export_failed')}: ${fileErrorMessage(error, t)}`)
     }
   }
   return (
@@ -1174,7 +1175,7 @@ function FeaTab({ meshes, selectedId, onToast }: AdvancedToolsDialogProps) {
       } catch (error) {
         console.error('SymCad FEA failed', error)
         const thin = error instanceof Error && (error as { code?: string }).code === 'too-thin'
-        onToast(`${tx('adv_fea_failed')}: ${thin ? tx('adv_fea_thin') : error instanceof Error ? error.message : ''}`)
+        onToast(`${tx('adv_fea_failed')}: ${thin ? tx('adv_fea_thin') : fileErrorMessage(error, t)}`)
       } finally {
         setBusy(false)
       }
@@ -1510,14 +1511,22 @@ function ScriptTab({ onAddGeometry, onExport, onToast }: AdvancedToolsDialogProp
   const [code, setCode] = useState(EXAMPLE_SCRIPT)
   const [result, setResult] = useState<ScriptResult | null>(null)
 
+  const scriptErrorDetail = (raw: string) => {
+    const over = /^The script tried to create more than (\d+) bodies\.$/.exec(raw)
+    if (over) return t('ui.adv_script_err_max_bodies', { max: over[1] })
+    return t('ui.adv_script_err_runtime')
+  }
   const run = () => {
     try {
       const output = runScript(code)
       setResult(output)
-      if (output.error) onToast(`${tx('adv_script_error')}: ${output.error}`)
-      else onToast(tx('adv_script_done'))
+      if (output.error) {
+        console.warn('Script failed', output.error)
+        onToast(`${tx('adv_script_error')}: ${scriptErrorDetail(output.error)}`)
+      } else onToast(tx('adv_script_done'))
     } catch (error) {
-      onToast(`${tx('adv_script_error')}: ${error instanceof Error ? error.message : ''}`)
+      console.warn('Script failed', error)
+      onToast(`${tx('adv_script_error')}: ${tx('adv_script_err_runtime')}`)
     }
   }
 

@@ -41,6 +41,10 @@ define('lv', {
   asm_sub_none: 'Montāžā nav apakšmontāžu',
   asm_sub_select: 'Izvēlieties vismaz vienu komponentu',
   asm_sub_label: 'Apakšmontāža',
+  asm_tree_title: 'Montāžas koks',
+  asm_tree_root: 'Montāža',
+  asm_tree_empty: 'Montāžā vēl nav komponentu',
+  asm_tree_rename: 'Pārdēvēt apakšmontāžu',
 })
 
 define('en', {
@@ -75,6 +79,10 @@ define('en', {
   asm_sub_none: 'There are no subassemblies in the assembly',
   asm_sub_select: 'Select at least one component',
   asm_sub_label: 'Subassembly',
+  asm_tree_title: 'Assembly tree',
+  asm_tree_root: 'Assembly',
+  asm_tree_empty: 'The assembly has no components yet',
+  asm_tree_rename: 'Rename subassembly',
 })
 
 define('ru', {
@@ -109,6 +117,10 @@ define('ru', {
   asm_sub_none: 'В сборке нет подсборок',
   asm_sub_select: 'Выберите хотя бы один компонент',
   asm_sub_label: 'Подсборка',
+  asm_tree_title: 'Дерево сборки',
+  asm_tree_root: 'Сборка',
+  asm_tree_empty: 'В сборке ещё нет компонентов',
+  asm_tree_rename: 'Переименовать подсборку',
 })
 
 define('de', {
@@ -143,6 +155,10 @@ define('de', {
   asm_sub_none: 'Keine Unterbaugruppen in der Baugruppe',
   asm_sub_select: 'Mindestens eine Komponente wählen',
   asm_sub_label: 'Unterbaugruppe',
+  asm_tree_title: 'Baugruppenbaum',
+  asm_tree_root: 'Baugruppe',
+  asm_tree_empty: 'Die Baugruppe hat noch keine Komponenten',
+  asm_tree_rename: 'Unterbaugruppe umbenennen',
 })
 
 define('uk', {
@@ -177,6 +193,10 @@ define('uk', {
   asm_sub_none: 'У складанні немає підскладань',
   asm_sub_select: 'Виберіть принаймні один компонент',
   asm_sub_label: 'Підскладання',
+  asm_tree_title: 'Дерево складання',
+  asm_tree_root: 'Складання',
+  asm_tree_empty: 'У складанні ще немає компонентів',
+  asm_tree_rename: 'Перейменувати підскладання',
 })
 
 define('lt', {
@@ -211,6 +231,10 @@ define('lt', {
   asm_sub_none: 'Mazge nėra subkomplektų',
   asm_sub_select: 'Pasirinkite bent vieną komponentą',
   asm_sub_label: 'Subkomplektas',
+  asm_tree_title: 'Mazgo medis',
+  asm_tree_root: 'Mazgas',
+  asm_tree_empty: 'Mazge dar nėra komponentų',
+  asm_tree_rename: 'Pervadinti subkomplektą',
 })
 
 define('et', {
@@ -245,6 +269,10 @@ define('et', {
   asm_sub_none: 'Koostus pole alakooste',
   asm_sub_select: 'Vali vähemalt üks komponent',
   asm_sub_label: 'Alakoost',
+  asm_tree_title: 'Koostu puu',
+  asm_tree_root: 'Koost',
+  asm_tree_empty: 'Koostus pole veel komponente',
+  asm_tree_rename: 'Nimeta alakoost ümber',
 })
 
 define('kk', {
@@ -279,6 +307,10 @@ define('kk', {
   asm_sub_none: 'Құрастыруда ішкі жиынтықтар жоқ',
   asm_sub_select: 'Кемінде бір компонентті таңдаңыз',
   asm_sub_label: 'Ішкі жиынтық',
+  asm_tree_title: 'Құрастыру ағашы',
+  asm_tree_root: 'Құрастыру',
+  asm_tree_empty: 'Құрастыруда әлі компоненттер жоқ',
+  asm_tree_rename: 'Ішкі жиынтықтың атауын өзгерту',
 })
 
 export const assemblyToolResources = dictionaries as Record<SupportedLanguage, Dict>

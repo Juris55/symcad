@@ -3258,25 +3258,46 @@ select.material-select:focus {
 
 .sketch-picture-panel {
   position: absolute;
-  left: 10px;
+  left: 8px;
   bottom: 34px;
   z-index: 4;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  max-width: calc(100% - 24px);
-  padding: 5px 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 228px;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 44px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 5px 7px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel-raised);
   color: var(--text);
-  font-size: 11px;
+  font-size: 10px;
+  box-shadow: 0 8px 22px #0005;
+  scrollbar-width: thin;
 }
-.sketch-picture-panel strong { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
-.sketch-picture-panel label { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
+.sketch-picture-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.sketch-picture-head button { width: 22px; height: 22px; padding: 0; justify-content: center; }
+.sketch-picture-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.sketch-picture-panel > label { justify-content: space-between; }
+.sketch-picture-panel > button { justify-content: center; }
+.sketch-picture-panel .sketch-picture-calibrate select { max-width: 100%; }
+/* The sketch canvas makes its drawing SVG fill the area; panel icons must keep
+   their own small size and must not catch the crosshair cursor. */
+.sketch-picture-panel svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  cursor: inherit;
+  touch-action: auto;
+}
+.sketch-picture-panel strong { display: inline-flex; align-items: center; gap: 4px; color: var(--text); white-space: nowrap; }
+.sketch-picture-panel label { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); white-space: nowrap; }
 .sketch-picture-panel input[type='number'] {
-  width: 56px;
+  width: 72px;
   height: 24px;
   padding: 0 6px;
   border: 1px solid var(--border);
@@ -3293,19 +3314,63 @@ select.material-select:focus {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
-  padding: 0 8px;
+  height: 23px;
+  padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--panel-bg);
   color: var(--text);
   font: inherit;
-  font-size: 10px;
+  font-size: 9.5px;
+  white-space: nowrap;
   cursor: pointer;
+}
+.sketch-picture-panel button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .sketch-picture-panel button:hover:not(:disabled),
 .sketch-picture-choose:hover { border-color: var(--accent); color: var(--accent); }
 .sketch-picture-panel button:disabled { opacity: 0.45; cursor: default; }
+.sketch-picture-summary,
+.sketch-picture-hint {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 9px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sketch-picture-calibrate {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.sketch-picture-calibrate select {
+  height: 24px;
+  max-width: 190px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.sketch-picture-calibrate select:focus { border-color: var(--accent); }
+.sketch-picture-calibrate input[type='number'] { width: 64px; }
+.sketch-picture-calibrate-error {
+  flex: 1 1 100%;
+  color: var(--danger, #e05a5a);
+  font-size: 9.5px;
+  line-height: 1.35;
+}
 .sketch-picture-toggle::before {
   content: '';
   flex: none;
@@ -5406,21 +5471,6 @@ textarea:focus {
   border-color: var(--accent);
 }
 
-/* Part-tree search and colour filter. */
-.tree-filter input,
-.tree-filter select {
-  min-height: 24px;
-  border-radius: 6px;
-  background: var(--panel-raised);
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-.tree-filter input:focus,
-.tree-filter select:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 /* SolidCraft-level viewport readouts and appearance controls */
 .view-angle-readout{position:absolute;z-index:3;right:18px;bottom:31px;display:flex;gap:10px;align-items:center;padding:3px 8px;border:1px solid var(--border);border-radius:5px;background:var(--panel-raised);color:var(--text-muted);font:9px var(--font-mono);pointer-events:none}
 .scale-bar{position:absolute;z-index:3;left:14px;bottom:44px;display:flex;flex-direction:column;gap:3px;align-items:flex-start;color:var(--text-muted);font:9px var(--font-mono);pointer-events:none}
@@ -5576,7 +5626,6 @@ textarea:focus {
 .donate-body { padding: 14px 22px 8px; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center; }
 .donate-body p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-muted); }
 .donate-body .donate-lead { color: var(--text); }
-.donate-body .donate-voluntary { font-weight: 600; color: var(--text); }
 .donate-qr-grid { display: flex; justify-content: center; gap: 12px; width: 100%; flex-wrap: wrap; }
 .donate-qr-card { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .donate-qr-card strong { font-size: 11px; font-weight: 600; color: var(--text); }

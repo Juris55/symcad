@@ -124,7 +124,7 @@ try {
   const [partA, partB] = built
 
   // B must not inherit the sketch of A.
-  await click(`.tree-row[data-mesh-id="${partB.id}"] .tree-mesh-name`)
+  await click(`.tree-mesh[data-mesh-id="${partB.id}"] .tree-mesh-name`)
   await sleep(700)
   await openHoleDialog()
   const foreignRows = Number(await rows())
@@ -137,7 +137,7 @@ try {
 
   // A part built from its sketch never drills its own profile: the Ø80 circle
   // of a cylinder is its outline, and cutting it turned the part into a ring.
-  await click(`.tree-row[data-mesh-id="${partA.id}"] .tree-mesh-name`)
+  await click(`.tree-mesh[data-mesh-id="${partA.id}"] .tree-mesh-name`)
   await sleep(700)
   const beforeA = (await meshes()).find((mesh) => mesh.id === partA.id)
   await openHoleDialog()
@@ -168,7 +168,7 @@ try {
   await waitFor(async () => !(await exists('.sketch-canvas')), 'hole sketch closed', 15000)
   await sleep(800)
 
-  await click(`.tree-row[data-mesh-id="${partB.id}"] .tree-mesh-name`)
+  await click(`.tree-mesh[data-mesh-id="${partB.id}"] .tree-mesh-name`)
   await sleep(700)
   await openHoleDialog()
   const ownRows = Number(await rows())

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { updateErrorText } from '../../i18n/updateErrors'
 import {
   Activity, Cpu, Eye, FolderOpen, Gauge, Grid2X2, History, Languages, Monitor, MousePointer2, Palette,
   PanelLeftClose, Rocket, Ruler, Search, Settings2, Sparkles, SquareStack, Trash2, X, Download,
@@ -26,6 +27,7 @@ import { customMaterialsToJson, parseCustomMaterialsJson } from '../../features/
 import { formatExportName, type DocumentMetadata } from '../../features/export/documentMeta'
 import { parseSymCadDocument } from '../../features/geometry/model'
 import { usePartStore } from '../../features/geometry/partStore'
+import { isWebBuild } from '../../utils/platform'
 import IconSettings from './IconSettings'
 import SelfTestPanel from './SelfTestPanel'
 import {
@@ -123,6 +125,7 @@ export interface SettingsDialogProps {
 export default function SettingsDialog({ section, onSectionChange, onClose, onNotify, iconThemes, onReloadIconThemes, version, metadata = {}, onMetadataChange, onOpenDonate }: SettingsDialogProps) {
   const { t, i18n } = useTranslation()
   const store = useAppStore()
+  const web = isWebBuild()
   const documentNameFallback = usePartStore((state) => state.documentName) || 'SymCad'
   const [busy, setBusy] = useState('')
   const [sectionQuery, setSectionQuery] = useState('')
@@ -142,7 +145,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
   const [updateCheck, setUpdateCheck] = useState<{ kind: 'idle' | 'checking' | 'done' | 'error'; result?: UpdateCheckResult }>({ kind: 'idle' })
   const [diagCopied, setDiagCopied] = useState(false)
   /** Settings → Reports: a real test message through the configured address. */
-  const [reportTest, setReportTest] = useState<{ kind: 'idle' | 'testing' | 'ok' | 'failed'; delivery?: string; detail?: string }>({ kind: 'idle' })
+  const [reportTest, setReportTest] = useState<{ kind: 'idle' | 'testing' | 'ok' | 'failed'; delivery?: string }>({ kind: 'idle' })
   /** Settings → Reports: the support group link was copied. */
   const [groupCopied, setGroupCopied] = useState(false)
   const supportGroup = reportGroupUrl(store.supportWhatsapp, SUPPORT_WHATSAPP_URL)
@@ -179,9 +182,10 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
       const result = await window.symcad.testProblemReport(store.reportEndpoint)
       setReportTest(result.delivery === 'sent'
         ? { kind: 'ok' }
-        : { kind: 'failed', delivery: result.delivery, detail: result.detail })
+        : { kind: 'failed', delivery: result.delivery })
     } catch (error) {
-      setReportTest({ kind: 'failed', delivery: 'rejected', detail: String((error as Error)?.message ?? error) })
+      console.error('Testing the problem report delivery failed', error)
+      setReportTest({ kind: 'failed', delivery: 'rejected' })
     }
   }
   const checkUpdates = async () => {
@@ -200,16 +204,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
       setUpdateCheck({ kind: 'error', result: { ok: false, current: version, error: String((error as Error)?.message ?? error) } })
     }
   }
-  /** Readable reason for a failed check instead of a raw code like `no-feed`. */
-  const updateErrorText = (error?: string) => {
-    if (!error) return t('app.error')
-    if (error === 'no-feed') return t('ui.upd_error_no_feed')
-    if (error === 'invalid-feed' || error === 'invalid-json' || error === 'no-version') return t('ui.upd_error_invalid_feed')
-    if (error === 'file-missing') return t('ui.upd_error_file_missing')
-    if (error === 'timeout' || error === 'The operation was aborted.') return t('ui.upd_error_timeout')
-    if (/^http-\d{3}$/.test(error)) return t('ui.upd_error_http', { status: error.slice(5) })
-    return error
-  }
+
   const needSection = sectionQuery.trim().toLowerCase()
   const visibleSections = SECTIONS.filter(({ id, labelKey }) => !needSection || `${t(labelKey)} ${sectionKeywords[id]}`.toLowerCase().includes(needSection))
 
@@ -1067,8 +1062,8 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
 
                 <SettingsCard title={t('ui.files_default_folder')} icon={<FolderOpen size={15} />} wide>
                   <p className="su-help">{t('ui.files_default_folder_help')}</p>
-                  <SettingsRow label={t('ui.files_default_folder')} help={defaultFolder || '…'}>
-                    <ActionButton onClick={() => void chooseDefaultFolder()}><FolderOpen size={13} />{t('ui.files_choose_folder')}</ActionButton>
+                  <SettingsRow label={t('ui.files_default_folder')} help={web ? t('ui.web_desktop_only') : defaultFolder || '…'}>
+                    {!web && <ActionButton data-files-choose-folder onClick={() => void chooseDefaultFolder()}><FolderOpen size={13} />{t('ui.files_choose_folder')}</ActionButton>}
                   </SettingsRow>
                 </SettingsCard>
 
@@ -1101,10 +1096,10 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                     : (
                       <ul className="su-history-list">
                         {autosaves.slice(0, 6).map((entry) => (
-                          <li key={entry.file}>
-                            <span className="su-history-date">{formatStamp(entry.savedAt)}</span>
-                            <span className="su-history-size">{Math.max(1, Math.round(entry.size / 1024))} KB</span>
-                            <ActionButton onClick={() => void restoreAutosave(entry.file)}>
+                          <li key={entry.file} data-autosave-file={entry.file}>
+                            <span className="su-history-date" data-autosave-date>{formatStamp(entry.savedAt)}</span>
+                            <span className="su-history-size" data-autosave-size>{Math.max(1, Math.round(entry.size / 1024))} KB</span>
+                            <ActionButton data-autosave-restore onClick={() => void restoreAutosave(entry.file)}>
                               {restoring === entry.file ? '…' : t('ui.files_restore')}
                             </ActionButton>
                           </li>
@@ -1113,7 +1108,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                     )}
                   <div className="su-inline-actions">
                     <ActionButton onClick={() => void restoreAutosave('')}><RotateCcw size={13} />{t('ui.files_restore')}</ActionButton>
-                    <ActionButton onClick={() => void window.symcad.openAppFolder('userData')}><FolderOpen size={13} />{t('ui.files_open_folder')}</ActionButton>
+                    {!web && <ActionButton data-files-open-folder onClick={() => void window.symcad.openAppFolder('userData')}><FolderOpen size={13} />{t('ui.files_open_folder')}</ActionButton>}
                   </div>
                 </SettingsCard>
 
@@ -1140,6 +1135,11 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
             )}
 
             {section === 'integration' && (
+              web ? (
+                <SettingsCard title={t('ui.integration_shortcuts')} icon={<Monitor size={15} />}>
+                  <p className="su-note" data-web-note>{t('ui.web_desktop_only')}</p>
+                </SettingsCard>
+              ) : (
               <>
                 <SettingsCard title={t('ui.integration_shortcuts')} icon={<Monitor size={15} />}>
                   <p className="su-help">{t('ui.integration_shortcuts_help')}</p>
@@ -1150,7 +1150,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                   </SettingsRow>
                   <SettingsRow label={t('ui.integration_startmenu')} help={t('ui.integration_startmenu_help')}>
                     <ActionButton onClick={() => void createShortcut('startmenu')} title={t('ui.integration_startmenu')}>
-                      {busy === 'startmenu' ? '…' : 'Start → SymCad'}
+                      {busy === 'startmenu' ? '…' : t('ui.integration_startmenu_shortcut')}
                     </ActionButton>
                   </SettingsRow>
                 </SettingsCard>
@@ -1175,6 +1175,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                   <p className="su-note">{t('ui.integration_launcher_note')}</p>
                 </SettingsCard>
               </>
+              )
             )}
 
             {section === 'reports' && (
@@ -1215,10 +1216,11 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                     />
                   </SettingsRow>
                   <div className="su-inline-actions">
-                    <ActionButton tone="accent" data-report-test-button disabled={reportTest.kind === 'testing'} onClick={() => void testReport()}>
+                    {!web && <ActionButton tone="accent" data-report-test-button disabled={reportTest.kind === 'testing'} onClick={() => void testReport()}>
                       {reportTest.kind === 'testing' ? t('ui.report_settings_testing') : t('ui.report_settings_test')}
-                    </ActionButton>
+                    </ActionButton>}
                   </div>
+                  {web && <p className="su-note" data-web-note>{t('ui.web_desktop_only')}</p>}
                   {reportTest.kind === 'ok' && (
                     <p className="su-ok-text" data-report-test="sent">{t('ui.report_settings_ok')}</p>
                   )}
@@ -1227,7 +1229,6 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                       {t('ui.report_settings_fail', { reason: reportReason(reportTest.delivery) })}
                     </p>
                   )}
-                  {reportTest.detail && <p className="su-note" data-report-test-detail>{reportTest.detail}</p>}
                   <p className="su-note">{t('ui.report_settings_note')}</p>
                 </SettingsCard>
               </>
@@ -1259,6 +1260,10 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                 <p className="su-help" data-build-stamp={buildStamp}>
                   {t('ui.upd_build', { date: buildStamp ? new Date(buildStamp).toLocaleString() : '—' })}
                 </p>
+                {web ? (
+                  <p className="su-note" data-web-note>{t('ui.web_desktop_only')}</p>
+                ) : (
+                <>
                 <SettingsRow label={t('ui.upd_auto')} help={t('ui.upd_auto_help')}>
                   <Switch label={t('ui.upd_auto')} checked={store.autoUpdate} onChange={(value) => store.set('autoUpdate', value)} />
                 </SettingsRow>
@@ -1288,7 +1293,7 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                 {updateCheck.kind === 'idle' && <p className="su-help">{t('ui.upd_never')}</p>}
                 {updateCheck.kind === 'checking' && <p className="su-help">{t('ui.upd_checking')}</p>}
                 {updateCheck.kind === 'error' && (
-                  <p className="su-error-text" data-update-status="error">{t('ui.upd_error', { error: updateErrorText(updateCheck.result?.error) })}</p>
+                  <p className="su-error-text" data-update-status="error">{t('ui.upd_error', { error: updateErrorText(t, updateCheck.result?.error) })}</p>
                 )}
                 {updateCheck.kind === 'done' && updateCheck.result?.checkedAt && (
                   <p className="su-help" data-update-checked>{formatStamp(updateCheck.result.checkedAt)}</p>
@@ -1312,8 +1317,10 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                       </>
                     ) : <p className="su-ok-text" data-update-status="current">{t('ui.upd_up_to_date')}</p>
                   ) : (
-                    <p className="su-error-text" data-update-status="error">{t('ui.upd_error', { error: updateErrorText(updateCheck.result.error) })}</p>
+                    <p className="su-error-text" data-update-status="error">{t('ui.upd_error', { error: updateErrorText(t, updateCheck.result.error) })}</p>
                   )
+                )}
+                </>
                 )}
               </SettingsCard>
             )}
@@ -1321,7 +1328,6 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
             {section === 'donate' && (
               <SettingsCard title={t('ui.donate_title')} icon={<HandHeart size={15} />}>
                 <p className="su-help">{t('ui.donate_intro')}</p>
-                <p className="su-help">{t('ui.donate_voluntary')}</p>
                 <p className="su-help">{t('ui.donate_how')}</p>
                 <div className="donate-settings-actions">
                   <ActionButton tone="accent" onClick={onOpenDonate}>{t('ui.donate_open')}</ActionButton>
@@ -1363,9 +1369,9 @@ export default function SettingsDialog({ section, onSectionChange, onClose, onNo
                     <ActionButton onClick={copyDiagnostics}>
                       {diagCopied ? t('ui.crash_copied') : t('ui.diag_copy')}
                     </ActionButton>
-                    <ActionButton onClick={() => void window.symcad.openAppFolder('userData')}>
+                    {!web && <ActionButton onClick={() => void window.symcad.openAppFolder('userData')}>
                       {t('ui.crash_open_logs')}
-                    </ActionButton>
+                    </ActionButton>}
                   </div>
                 </SettingsCard>
 

@@ -3,6 +3,7 @@ import i18n from '../../i18n'
 import { allFeatureOps, type FurniturePart } from './furniture'
 import { formatDimension } from './furnitureDimensions'
 import { edgeThicknessFor, type FurnitureProject, type PartEdge, type ProjectPart } from './furnitureProjects'
+import { APP_VERSION } from '../../utils/appVersion'
 
 /**
  * Printed part labels for the shop floor.
@@ -137,7 +138,7 @@ export function labelHtml(part: ProjectPart, name: string, texts: LabelTexts, qr
       ${options.showEdges ? `<div class="diagram">${edgeDiagram(part, texts)}</div>` : ''}
       ${options.showQr ? `<div class="qr">${qr}</div>` : ''}
     </div>
-    <footer><span>SymCad 0.13.76</span><span>${escapeHtml(texts.qrHint)}</span></footer>
+    <footer><span>SymCad ${APP_VERSION}</span><span>${escapeHtml(texts.qrHint)}</span></footer>
   </article>`
 }
 

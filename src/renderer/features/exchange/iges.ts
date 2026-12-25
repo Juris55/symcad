@@ -1,5 +1,7 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
 import type { ExchangeMesh } from './step'
+import { APP_VERSION } from '../../utils/appVersion'
+import { fileError } from '../../i18n/fileErrors'
 
 /**
  * IGES 5.3 exchange.
@@ -43,14 +45,14 @@ function sectionLine(text: string, letter: string, counter: { value: number }): 
 export function exportIges(meshes: ExchangeMesh[], options: IgesExportOptions = {}): string {
   const triangles: number[][] = []
   for (const mesh of meshes) triangles.push(...trianglesOf(mesh.geometry))
-  if (!triangles.length) throw new Error('There is no solid geometry to export.')
+  if (!triangles.length) throw fileError('file_err_no_solid_to_export')
 
   const timestamp = (options.timestamp ?? new Date().toISOString()).replace(/\D/g, '').slice(0, 14)
   const date = `${timestamp.slice(0, 8)}.${timestamp.slice(8, 14)}`
   const product = hollerith((options.name ?? 'SymCad part').slice(0, 40).replace(/[,;]/g, ' '))
   const fileName = hollerith(`${(options.name ?? 'symcad').replace(/[,;]/g, ' ').slice(0, 40)}.igs`)
   const globalFields = [
-    '1H,,1H;', product, fileName, '6HSymCad', '14HSymCad 0.13.76', '32', '38', '6', '308', '15',
+    '1H,,1H;', product, fileName, '6HSymCad', `14HSymCad ${APP_VERSION}`, '32', '38', '6', '308', '15',
     date, '1.0E-06', '1.0', '2HMM', '1', '1.0', hollerith((options.author ?? 'SymCad').slice(0, 30)),
     hollerith((options.organization ?? 'SymCad').slice(0, 30)), '11', '0', date, '6HSymCad', '1.0',
     '15H20260101.000000', '1',
@@ -121,14 +123,14 @@ export interface IgesImportResult {
 
 export function importIges(text: string): IgesImportResult {
   const lines = text.split(/\r?\n/).filter((line) => line.length >= 73)
-  if (!lines.length) throw new Error('The IGES file is empty or not an IGES file.')
+  if (!lines.length) throw fileError('file_err_iges_empty')
   const parameters: string[] = []
   for (const line of lines) {
     const section = line[72]?.toUpperCase()
     if (section !== 'P') continue
     parameters.push(line.slice(0, 64))
   }
-  if (!parameters.length) throw new Error('The IGES file has no parameter data.')
+  if (!parameters.length) throw fileError('file_err_iges_no_params')
   const records = parameters.join('').split(';').map((record) => record.trim()).filter(Boolean)
   const triangles: number[][] = []
   const segments: Array<[IgesPoint, IgesPoint]> = []
@@ -186,7 +188,7 @@ export function importIges(text: string): IgesImportResult {
       }
     }
   }
-  if (!triangles.length) throw new Error('The IGES file contains no linear paths that can be rebuilt into faces.')
+  if (!triangles.length) throw fileError('file_err_iges_no_paths')
   const positions = new Float32Array(triangles.length * 9)
   let cursor = 0
   for (const triangle of triangles) for (const value of triangle) { positions[cursor] = value; cursor += 1 }

@@ -1,4 +1,5 @@
 import { newId } from './geometry'
+import { fileError } from '../../i18n/fileErrors'
 import type { Pt, SketchEntity } from './types'
 
 export interface SketchImportResult {
@@ -362,5 +363,5 @@ export function importSketchFile(fileName: string, text: string, options: Airfoi
   if (extension === 'dxf') return parseDxfSketch(text)
   if (extension === 'svg') return parseSvgSketch(text)
   if (extension === 'dat' || extension === 'airfoil' || extension === 'txt') return parseAirfoilFile(text, options)
-  throw new Error('unsupported sketch file')
+  throw fileError('file_err_unsupported_sketch')
 }

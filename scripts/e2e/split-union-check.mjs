@@ -77,7 +77,7 @@ const openTab = async (client, tab, command) => {
 }
 
 const createBox = async (client) => {
-  const before = await client.evaluate("document.querySelectorAll('.tree-row.tree-mesh[data-mesh-id]').length")
+  const before = await client.evaluate("document.querySelectorAll('.tree-mesh[data-mesh-id]').length")
   await openTab(client, 'solid', 'primitiveBox')
   const opened = await client.evaluate(`(() => {
     const button = document.querySelector('[data-command=primitiveBox]')
@@ -95,7 +95,7 @@ const createBox = async (client) => {
   })()`)
   if (!created) throw new Error('Create part button not found')
   await waitFor(() => client.evaluate("!document.querySelector('.part-builder-modal')"), 'part builder closed')
-  await waitFor(() => client.evaluate(`document.querySelectorAll('.tree-row.tree-mesh[data-mesh-id]').length > ${before}`), 'new box in tree')
+  await waitFor(() => client.evaluate(`document.querySelectorAll('.tree-mesh[data-mesh-id]').length > ${before}`), 'new box in tree')
 }
 
 let client
@@ -161,7 +161,7 @@ try {
   const unionId = await client.evaluate('window.symcadDebugState?.()?.[0]?.id ?? null')
   const unionToast = await client.evaluate("[...document.querySelectorAll('.toast-message')].map((e) => e.innerText.trim()).slice(-1)[0] ?? ''")
   check(unionToast === 'Ģeometrija apvienota: Apvienot', 'union reports the exact success message', unionToast)
-  const unionTree = await client.evaluate("[...document.querySelectorAll('.tree-row.tree-mesh[data-mesh-id]')].map((row) => row.dataset.meshId)")
+  const unionTree = await client.evaluate("[...document.querySelectorAll('.tree-mesh[data-mesh-id]')].map((row) => row.dataset.meshId)")
   check(unionTree.length === 1 && unionTree[0] === unionId, 'union leaves one mesh row in the tree', unionTree)
   const unionShot = await client.send('Page.captureScreenshot', { format: 'png' })
   writeFileSync(join(outDir, 'split-union-before.png'), Buffer.from(unionShot.data, 'base64'))
@@ -175,7 +175,7 @@ try {
     120000,
   ).catch(() => false)
   check(split, 'Split into parts creates three shells')
-  await waitFor(() => client.evaluate("document.querySelectorAll('.tree-row.tree-mesh[data-mesh-id]').length === 3"), 'three tree rows')
+  await waitFor(() => client.evaluate("document.querySelectorAll('.tree-mesh[data-mesh-id]').length === 3"), 'three tree rows')
 
   const result = await client.evaluate(`(() => {
     const rows = window.symcadDebugState?.() ?? []
@@ -187,7 +187,7 @@ try {
     return {
       names: parts.map((part) => part.name),
       parts,
-      tree: [...document.querySelectorAll('.tree-row.tree-mesh[data-mesh-id]')].map((row) => ({
+      tree: [...document.querySelectorAll('.tree-mesh[data-mesh-id]')].map((row) => ({
         id: row.dataset.meshId ?? '',
         name: row.querySelector('.tree-mesh-name')?.innerText.trim() ?? '',
       })),
@@ -297,7 +297,7 @@ try {
   check(rotatedA && Boolean(stateRotA), 'first part can be rotated', stateRotA?.find((row) => row.id === parts[0].id)?.rotation)
   check(Boolean(stateRotA), 'other part rotations stay unchanged', stateRotA?.filter((row) => row.id !== parts[0].id).map((row) => row.rotation))
 
-  const treeRows = await client.evaluate("[...document.querySelectorAll('.tree-row.tree-mesh[data-mesh-id]')].map((row) => ({ id: row.dataset.meshId, name: row.querySelector('.tree-mesh-name')?.innerText.trim() ?? '' }))")
+  const treeRows = await client.evaluate("[...document.querySelectorAll('.tree-mesh[data-mesh-id]')].map((row) => ({ id: row.dataset.meshId, name: row.querySelector('.tree-mesh-name')?.innerText.trim() ?? '' }))")
   check(treeRows.length === 3 && editedNames.every((name) => treeRows.some((row) => row.name === name)), 'tree shows all three edited parts', treeRows)
   check(treeRows.every((row) => parts.some((part) => part.id === row.id)), 'tree still has only the three split parts', treeRows)
 

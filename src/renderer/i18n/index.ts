@@ -42,12 +42,14 @@ import { manufacturing16Resources } from './manufacturing16'
 import { manufacturing17Resources } from './manufacturing17'
 import { manufacturing18Resources } from './manufacturing18'
 import { manufacturing19Resources } from './manufacturing19'
+import { manufacturing20Resources } from './manufacturing20'
 import { woodColorResources } from './woodColors'
 import { sketchVideoResources } from './sketchVideo'
 import { solidColorResources } from './solidColors'
 import { assemblyToolResources } from './assemblyTools'
 import { surfaceToolResources } from './surfaceTools'
 import { sheetBomResources } from './sheetBom'
+import { fileErrorResources } from './fileErrors'
 import { sketchExtrasResources } from './sketchExtras'
 import { advancedCommandResources } from './advancedCommands'
 import { simulationResources } from './simulation'
@@ -113,12 +115,14 @@ for (const language of supported) {
         ...(manufacturing17Resources[language] ?? manufacturing17Resources.en),
         ...(manufacturing18Resources[language] ?? manufacturing18Resources.en),
         ...(manufacturing19Resources[language] ?? manufacturing19Resources.en),
+        ...(manufacturing20Resources[language] ?? manufacturing20Resources.en),
         ...(woodColorResources[language] ?? woodColorResources.en),
         ...(sketchVideoResources[language] ?? sketchVideoResources.en),
         ...(solidColorResources[language] ?? solidColorResources.en),
         ...(assemblyToolResources[language] ?? assemblyToolResources.en),
         ...(surfaceToolResources[language] ?? surfaceToolResources.en),
         ...(sheetBomResources[language] ?? sheetBomResources.en),
+        ...(fileErrorResources[language] ?? fileErrorResources.en),
         ...(sketchExtrasResources[language] ?? sketchExtrasResources.en),
         ...(simulationResources[language] ?? simulationResources.en),
         ...(proToolResources[language] ?? proToolResources.en),

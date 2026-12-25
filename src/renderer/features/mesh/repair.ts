@@ -1,4 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { getMeshKernel, resetMeshKernel, type MeshKernel } from './meshKernel'
 
 /**
  * Make a mesh safe to export as a solid.
@@ -23,6 +24,19 @@ export interface RepairReport {
 }
 
 type Tri = [number, number, number]
+
+/** Run one WASM kernel call; on failure drop the kernel and return null for the TypeScript fallback. */
+function withMeshKernel<T>(label: string, use: (kernel: MeshKernel) => T): T | null {
+  const kernel = getMeshKernel()
+  if (!kernel) return null
+  try {
+    return use(kernel)
+  } catch (error) {
+    console.warn(`SymCad mesh WASM ${label} failed; falling back to the TypeScript path.`, error)
+    resetMeshKernel()
+    return null
+  }
+}
 
 const areaOf = (coords: ArrayLike<number>, a: number, b: number, c: number): number => {
   const ux = coords[b * 3] - coords[a * 3]
@@ -50,6 +64,14 @@ function weldByPosition(source: BufferGeometry, weld: number, areaFloor: number)
   const position = source.getAttribute('position')
   if (!position || position.count === 0) return null
   const count = position.count
+  const raw = (position as { array?: unknown }).array
+  if (raw instanceof Float32Array && position.itemSize === 3 && raw.length === count * 3) {
+    const welded = withMeshKernel('weld', (kernel) => {
+      const result = kernel.weldVertices(raw, count, weld)
+      return finishWeld(source, result.coords, result.remap, areaFloor)
+    })
+    if (welded) return welded
+  }
   const cell = Math.max(weld, 1e-9)
   const grid = new Map<string, number[]>()
   const reps: number[] = []
@@ -93,7 +115,12 @@ function weldByPosition(source: BufferGeometry, weld: number, areaFloor: number)
     remap[i] = found
   }
 
-  const coords = new Float32Array(reps)
+  return finishWeld(source, new Float32Array(reps), remap, areaFloor)
+}
+
+/** Shared tail of both weld paths: drop degenerate/duplicate faces and compact vertices. */
+function finishWeld(source: BufferGeometry, coords: Float32Array, remap: Int32Array, areaFloor: number): WeldResult {
+  const count = remap.length
   const index = source.getIndex()
   const slots = index ? index.count : count
   const triangles: Tri[] = []
@@ -173,8 +200,35 @@ function createUnionFind(count: number): UnionFind {
   return { find, union }
 }
 
+type PlainAttribute = {
+  count: number
+  itemSize: number
+  array?: unknown
+  isInterleavedBufferAttribute?: boolean
+}
+
+/** Positions and indices in the flat form the WASM clean check reads; null otherwise. */
+function cleanCheckInput(source: BufferGeometry): { positions: Float32Array; indices: Uint32Array | null } | null {
+  const position = source.getAttribute('position') as PlainAttribute | undefined
+  if (!position || position.isInterleavedBufferAttribute || position.itemSize !== 3 || position.count === 0) return null
+  const positions = position.array
+  if (!(positions instanceof Float32Array) || positions.length !== position.count * 3) return null
+  const index = source.getIndex() as PlainAttribute | null
+  if (!index) return { positions, indices: null }
+  if (index.isInterleavedBufferAttribute || index.itemSize !== 1) return null
+  const raw = index.array
+  if (raw instanceof Uint32Array) return { positions, indices: raw }
+  if (raw instanceof Uint16Array) return { positions, indices: Uint32Array.from(raw) }
+  return null
+}
+
 /** Fast check for an already clean mesh: exact position keys, no repair needed. */
-function isClean(source: BufferGeometry): boolean {
+export function isClean(source: BufferGeometry): boolean {
+  const input = cleanCheckInput(source)
+  const viaKernel = input
+    ? withMeshKernel('clean check', (kernel) => kernel.isClean(input.positions, input.indices))
+    : null
+  if (viaKernel !== null) return viaKernel
   const indexed = source.getIndex() !== null
   const raw = indexed ? source.toNonIndexed() : source
   try {
@@ -451,7 +505,10 @@ function windingSign(sorted: readonly number[], tri: Tri): number {
 }
 
 /** Cancel coincident duplicate faces: opposite-winding copies annihilate, same-winding leaves one. */
-function cancelDuplicateFaces(triangles: Tri[]): Tri[] {
+export function cancelDuplicateFaces(triangles: Tri[]): Tri[] {
+  const viaKernel = withMeshKernel('duplicate-face cancel', (kernel) =>
+    unflattenTriangles(kernel.cancelDuplicateFaces(flattenTriangles(triangles))))
+  if (viaKernel) return viaKernel
   const groups = new Map<string, { triangles: Tri[]; net: number }>()
   for (const tri of triangles) {
     const [a, b, c] = tri
@@ -482,9 +539,30 @@ function cancelDuplicateFaces(triangles: Tri[]): Tri[] {
   return kept
 }
 
+function flattenTriangles(triangles: Tri[]): Int32Array {
+  const flat = new Int32Array(triangles.length * 3)
+  for (let index = 0; index < triangles.length; index += 1) {
+    const tri = triangles[index]
+    flat[index * 3] = tri[0]
+    flat[index * 3 + 1] = tri[1]
+    flat[index * 3 + 2] = tri[2]
+  }
+  return flat
+}
+
+function unflattenTriangles(flat: Int32Array): Tri[] {
+  const triangles: Tri[] = []
+  for (let index = 0; index < flat.length; index += 3) triangles.push([flat[index], flat[index + 1], flat[index + 2]])
+  return triangles
+}
+
 /** Split every boundary long edge at the vertices that sit on it. */
-function splitTJunctions(coords: Float32Array, triangles: Tri[], weld: number, grid: VertexGrid): Tri[] {
+function splitTJunctions(coords: Float32Array, triangles: Tri[], weld: number): Tri[] {
+  const viaKernel = withMeshKernel('T-junction split', (kernel) =>
+    unflattenTriangles(kernel.splitTJunctions(coords, flattenTriangles(triangles), weld)))
+  if (viaKernel) return viaKernel
   const count = coords.length / 3
+  const grid = buildVertexGrid(coords, weld)
   let current = triangles
   for (let pass = 0; pass < 6; pass += 1) {
     const uses = edgeUses(current, count)
@@ -600,7 +678,14 @@ function triangulateLoop(coords: Float32Array, loop: number[]): Tri[] {
 }
 
 /** Close small boundary loops left behind; the fill uses the opposite winding. */
-function fillSmallHoles(coords: Float32Array, triangles: Tri[]): number {
+export function fillSmallHoles(coords: Float32Array, triangles: Tri[]): number {
+  const viaKernel = withMeshKernel('hole fill', (kernel) => {
+    const result = kernel.fillSmallHoles(coords, flattenTriangles(triangles))
+    const added = unflattenTriangles(result.slice(triangles.length * 3))
+    if (added.length) triangles.push(...added)
+    return added.length
+  })
+  if (viaKernel !== null) return viaKernel
   const count = coords.length / 3
   const uses = edgeUses(triangles, count)
   const outgoing = new Map<number, number[]>()
@@ -673,7 +758,14 @@ function fillSmallHoles(coords: Float32Array, triangles: Tri[]): number {
  * missing triangle with the winding opposite to both boundary edges closes it
  * without touching neighbouring faces.
  */
-function closeTwoEdgeSlits(coords: Float32Array, triangles: Tri[]): number {
+export function closeTwoEdgeSlits(coords: Float32Array, triangles: Tri[]): number {
+  const viaKernel = withMeshKernel('slit close', (kernel) => {
+    const result = kernel.closeTwoEdgeSlits(coords, flattenTriangles(triangles))
+    const added = unflattenTriangles(result.slice(triangles.length * 3))
+    if (added.length) triangles.push(...added)
+    return added.length
+  })
+  if (viaKernel !== null) return viaKernel
   const count = coords.length / 3
   const uses = edgeUses(triangles, count)
   const boundary: Array<{ a: number; b: number }> = []
@@ -772,6 +864,11 @@ function geometryFromTriangles(coords: ArrayLike<number>, triangles: Iterable<Tr
  * and other slicers even when the edge count is watertight.
  */
 function orientTrianglesConsistently(coords: ArrayLike<number>, triangles: Tri[]): Tri[] {
+  const viaKernel = coords instanceof Float32Array
+    ? withMeshKernel('orientation', (kernel) =>
+      unflattenTriangles(kernel.orientTriangles(coords, flattenTriangles(triangles))))
+    : null
+  if (viaKernel) return viaKernel
   const count = coords.length / 3
   const oriented = triangles.map((tri) => [...tri] as Tri)
   const edges = new Map<number, Array<{ tri: number; forward: boolean }>>()
@@ -843,8 +940,7 @@ export function repairForExport(source: BufferGeometry, tolerance?: number, forc
     let uses = edgeUses(triangles, coords.length / 3)
     if (isManifold(uses)) break
     for (let round = 0; round < 8; round += 1) {
-      const grid = buildVertexGrid(coords, weld)
-      const split = splitTJunctions(coords, triangles, weld, grid)
+      const split = splitTJunctions(coords, triangles, weld)
       const didSplit = split !== triangles
       triangles = split
       uses = edgeUses(triangles, coords.length / 3)

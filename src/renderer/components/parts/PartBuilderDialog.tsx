@@ -9,7 +9,7 @@ import {
   type GeneratedPartKind, type GeneratedSpec,
 } from '../../features/geometry/standardParts'
 import { DRAWING_PARTS } from '../../features/geometry/drawingParts'
-import { buildSteps, stepTab } from '../../features/geometry/buildSteps'
+import { buildSteps, stepNoteKey, stepTab } from '../../features/geometry/buildSteps'
 import {
   GEAR_MODULES, GEAR_TEETH_PRESETS, GEAR_TYPES, METRIC_THREADS, PULLEY_TYPES, SKETCH_PROFILES,
   TIMING_PITCHES, V_PROFILES, type GearType, type PulleyType, type SketchPlane, type SketchProfile,
@@ -318,7 +318,8 @@ export default function PartBuilderDialog({ initialKind, editing, baseHeight, on
       setError('')
       onCreate({ kind, params, meta })
     } catch (buildError) {
-      setError(buildError instanceof Error ? buildError.message : 'invalid')
+      console.error('Building the generated part failed', buildError)
+      setError(t('ui.pb_build_failed'))
     }
   }
 
@@ -374,7 +375,7 @@ export default function PartBuilderDialog({ initialKind, editing, baseHeight, on
                       <span className="pb-step-index">{index + 1}</span>
                       <span className="pb-step-name">{t(step.key)}</span>
                       <span className="pb-step-tab">{t(`app.${stepTab(step)}`)}</span>
-                      {step.note ? <small>{step.note}</small> : null}
+                      {step.note ? <small>{stepNoteKey(step.note) ? t(stepNoteKey(step.note)!) : step.note}</small> : null}
                     </li>
                   ))}
                 </ol>
@@ -632,7 +633,7 @@ export default function PartBuilderDialog({ initialKind, editing, baseHeight, on
               </section>
             ) : null}
 
-            {error ? <p className="pb-error">{t('ui.toast_import_failed')}: {error}</p> : null}
+            {error ? <p className="pb-error">{error}</p> : null}
           </div>
         </div>
 

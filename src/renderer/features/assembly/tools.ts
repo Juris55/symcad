@@ -11,6 +11,8 @@ export type Vec3 = [number, number, number]
 export interface AssemblySubassembly {
   id: string
   name: string
+  /** Parent subassembly id for nested subassemblies; absent at the top level. */
+  parentId?: string
 }
 
 export interface AssemblyInfo {

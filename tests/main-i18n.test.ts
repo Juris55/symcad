@@ -53,7 +53,7 @@ describe('main process localization', () => {
   })
 
   it('fills placeholders and falls back to English for unknown languages', () => {
-    expect(mainText('lv', 'save.failed', { reason: 'EPERM' })).toContain('EPERM')
+    expect(mainText('lv', 'image.savedInClipboard', { path: 'C:\\Temp\\x.png' })).toContain('C:\\Temp\\x.png')
     expect(mainText('ru', 'blocked.whereFolder', { folder: 'C:\\Temp' })).toContain('C:\\Temp')
     expect(mainText('en', 'missing.key')).toBe('missing.key')
     expect(mainText('kk', 'about.detail')).not.toBe(MAIN_I18N_DICTIONARIES.en['about.detail'])

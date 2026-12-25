@@ -9,14 +9,15 @@ import { STEP_KEYS } from '../src/renderer/features/tutorial/tutorialSteps'
 import firstTutorial from '../src/shared/tutorial/firstTutorial.json'
 import whatsNew1375 from '../src/shared/tutorial/whatsNew1375.json'
 import whatsNew1376 from '../src/shared/tutorial/whatsNew1376.json'
+import whatsNew1377 from '../src/shared/tutorial/whatsNew1377.json'
 import new1376 from '../src/shared/tutorial/new1376.json'
 import { partResources } from '../src/renderer/i18n/parts'
 
 const languages = ['en', 'lv', 'ru', 'de', 'uk', 'lt', 'et', 'kk'] as const
 
 describe('illustrated manual', () => {
-  it('has 119 topics in eleven groups, each with a gallery', () => {
-    expect(TUTORIAL_TOPICS).toHaveLength(119)
+  it('has 120 topics in eleven groups, each with a gallery', () => {
+    expect(TUTORIAL_TOPICS).toHaveLength(120)
     expect(TUTORIAL_GROUPS).toHaveLength(11)
     for (const topic of TUTORIAL_TOPICS) {
       expect(TUTORIAL_GALLERY[topic.id]?.length, topic.id).toBeGreaterThan(0)
@@ -94,6 +95,51 @@ describe('illustrated manual', () => {
     }
   })
 
+  it('has the shared 9-step 0.13.77 chapter in all eight languages with localized pictures', () => {
+    const expected = ['t_whats_new_01377', 's_whatsNew_01377', 'detail_whats_new_01377', ...Array.from({ length: 9 }, (_, i) => `st_v77_${i + 1}`)].sort()
+    for (const language of languages) {
+      const shared = (whatsNew1377 as Record<string, Record<string, string>>)[language]
+      expect(Object.keys(shared).sort(), language).toEqual(expected)
+      for (const key of expected) {
+        expect(shared[key].trim().length, `${language}.${key}`).toBeGreaterThan(3)
+        expect(tutorialResources[language][key], `${language}.${key}`).toBe(shared[key])
+      }
+    }
+    expect(STEP_KEYS.whatsNew1377, 'whats-new-01377 steps').toHaveLength(9)
+    const topic = TUTORIAL_TOPICS.find((entry) => entry.id === 'whats-new-01377')
+    expect(topic?.kind).toBe('whatsNew1377')
+    expect(topic?.detailKey).toBe('detail_whats_new_01377')
+    expect(TUTORIAL_GALLERY['whats-new-01377']).toHaveLength(6)
+    for (const key of ['v77-assembly-tree.png', 'v77-model-download.png', 'v77-fea.png', 'v77-mesh.png', 'v77-autotrace-ocr.png', 'v77-browser.png']) {
+      expect(TUTORIAL_IMAGE_KEYS[key], key).toBe(key.replace(/\.png$/, ''))
+      expect(TUTORIAL_GALLERY['whats-new-01377'], key).toContain(key)
+    }
+    // AutoTrace OCR reads labels but does not change the scale; 1:1 is manual.
+    const ocr = {
+      en: { noChange: 'not change', manual: /manual/i, cal: 'Calibration', known: 'Known (mm)' },
+      lv: { noChange: 'nemaina', manual: /manuāl/i, cal: 'Kalibrēšana', known: 'Zināmais (mm)' },
+      ru: { noChange: 'не мен', manual: /ручн/i, cal: 'Калибровка', known: 'Известный (мм)' },
+      de: { noChange: 'ändert', manual: /manuell/i, cal: 'Kalibrierung', known: 'Bekannt (mm)' },
+      uk: { noChange: 'не змін', manual: /ручн/i, cal: 'Калібрування', known: 'Відомий (мм)' },
+      lt: { noChange: 'nekeičia', manual: /rank/i, cal: 'Kalibravimas', known: 'Žinomas (mm)' },
+      et: { noChange: 'ei muuda', manual: /käsitsi/i, cal: 'Kalibreerimine', known: 'Teadaolev (mm)' },
+      kk: { noChange: 'өзгертпейді', manual: /қолмен/i, cal: 'Калибрлеу', known: 'Белгілі (мм)' },
+    }
+    for (const language of languages) {
+      const shared = (whatsNew1377 as Record<string, Record<string, string>>)[language]
+      const markers = ocr[language]
+      for (const key of ['s_whatsNew_01377', 'detail_whats_new_01377', 'st_v77_5']) {
+        expect(shared[key], `${language}.${key} 1:1`).toContain('1:1')
+        expect(shared[key], `${language}.${key} manual`).toMatch(markers.manual)
+      }
+      for (const key of ['detail_whats_new_01377', 'st_v77_5']) {
+        expect(shared[key], `${language}.${key} no scale change`).toContain(markers.noChange)
+      }
+      expect(shared.st_v77_5, `${language}.st_v77_5 calibration`).toContain(markers.cal)
+      expect(shared.st_v77_5, `${language}.st_v77_5 known size`).toContain(markers.known)
+    }
+  })
+
   it('has the shared 6-step new-tools 0.13.76 chapter in all eight languages with localized pictures', () => {
     const expected = ['t_new_1376', 's_new_1376', 'detail_new_01376', ...Array.from({ length: 6 }, (_, i) => `st_new_${i + 1}`)].sort()
     for (const language of languages) {
@@ -144,7 +190,7 @@ describe('illustrated manual', () => {
       expect(dictionary.zoom_hint.length, language).toBeGreaterThan(3)
       expect(dictionary.zoom_hint, language).not.toContain('?')
       const details = Object.keys(dictionary).filter((key) => key.startsWith('detail_'))
-      expect(details.length, language).toBe(91)
+      expect(details.length, language).toBe(94)
       for (const key of details) expect(dictionary[key].length, `${language}.${key}`).toBeGreaterThan(60)
     }
   })

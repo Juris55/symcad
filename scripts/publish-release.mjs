@@ -81,7 +81,18 @@ const candidates = [
   join(root, 'dist', `SymCad-${VERSION}-arm64.dmg`),
   join(root, 'dist', `SymCad-${VERSION}-x64.dmg`),
 ]
-const assets = candidates.filter((file) => existsSync(file) && statSync(file).isFile())
+// Tutorial model files are downloadable content: they are uploaded next to the
+// installers with a `model-` prefix, and the app fetches them on first use.
+const modelCandidates = ['body', 'wheel-0', 'wheel-1', 'wheel-2', 'wheel-3', 'antennas']
+  .map((file) => ({
+    file: join(root, 'content', 'models', 'truck', `${file}.stl`),
+    name: `model-truck-${file}.stl`,
+  }))
+const assets = [
+  ...candidates.filter((file) => existsSync(file) && statSync(file).isFile())
+    .map((file) => ({ file, name: basename(file) })),
+  ...modelCandidates.filter((entry) => existsSync(entry.file) && statSync(entry.file).isFile()),
+]
 
 let release
 try {
@@ -111,8 +122,7 @@ try {
 
 const existing = new Map((release.assets ?? []).map((asset) => [asset.name, asset.id]))
 
-for (const file of assets) {
-  const name = basename(file)
+for (const { file, name } of assets) {
   const bytes = readFileSync(file)
   if (existing.has(name)) {
     console.log(`Replacing ${name}…`)

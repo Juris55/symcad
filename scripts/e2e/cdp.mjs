@@ -10,7 +10,7 @@ export async function waitTargets(port, timeoutMs = 40000) {
       // Skip the splash window: it is a data: URL and closes itself once the
       // editor renderer is ready, taking any pending CDP call with it.
       const pages = targets.filter((target) => target.type === 'page' && target.webSocketDebuggerUrl)
-      const page = pages.find((target) => /index\.html$/.test(target.url) || target.url.startsWith('http://localhost'))
+      const page = pages.find((target) => /index\.html$/.test(target.url) || target.url.startsWith('http://localhost') || target.url.startsWith('http://127.0.0.1'))
       if (page) return page
       lastError = `targets: ${pages.map((target) => target.url.slice(0, 40)).join(',') || targets.map((target) => target.type).join(',')}`
     } catch (error) {

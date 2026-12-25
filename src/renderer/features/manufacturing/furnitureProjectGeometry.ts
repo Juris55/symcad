@@ -8,6 +8,7 @@ import { PROFILE_REVEAL, profileById, type ProfileHandleSpec } from './furniture
 import { compositionUnitProjects } from './furnitureComposition'
 import { projectGroupStyle } from './furniturePreview'
 import { partWoodColor } from './furnitureColors'
+import { APP_VERSION } from '../../utils/appVersion'
 
 /**
  * From a furniture project to bodies and programs.
@@ -1156,7 +1157,7 @@ export function combinedProjectGcode(project: FurnitureProject, machine: Machine
   const lines: string[] = [
     `; SymCad ${projectName}`,
     `; ${project.parts.length} ${partsWord}, ${programs.length} ${programsWord}, ABS ${project.edgeThickness} mm`,
-    `; SymCad 0.13.76`,
+    `; SymCad ${APP_VERSION}`,
   ]
   for (const [index, entry] of programs.entries()) {
     const { part, result } = entry

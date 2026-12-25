@@ -240,6 +240,33 @@ export interface MeshOpenResult {
   dataBase64?: string
 }
 
+/** Parts of the downloadable tutorial truck model, in load order. */
+export const TRUCK_MODEL_FILES = ['body', 'wheel-0', 'wheel-1', 'wheel-2', 'wheel-3', 'antennas'] as const
+export const TRUCK_RELEASE_REPO = 'Juris55/symcad-downloads'
+
+/** Result of loading one part of the downloadable tutorial model. */
+export interface TutorialModelResult {
+  ok: boolean
+  /** STL bytes, base64-encoded. */
+  dataBase64?: string
+  /** Where the bytes came from: local cache, dev files or the download. */
+  source?: 'cache' | 'local' | 'download'
+  error?: string
+}
+
+/** Release asset name on the download repository, e.g. `model-truck-body.stl`. */
+export function tutorialModelAssetName(file: string): string {
+  return `model-truck-${file}.stl`
+}
+
+/** Release URL for one tutorial model part. */
+export function tutorialModelUrl(file: string, version: string, baseUrl?: string): string {
+  const base = baseUrl?.trim()
+    ? baseUrl.trim().replace(/\/+$/, '')
+    : `https://github.com/${TRUCK_RELEASE_REPO}/releases/download/v${version}`
+  return `${base}/${tutorialModelAssetName(file)}`
+}
+
 export interface LibraryCategory {
   id: string
   name: string
@@ -310,6 +337,8 @@ export interface UpdateCheckResult {
 }
 
 export interface SymCadBridge {
+  /** True only in the browser build, where webBridge.ts replaces the preload. */
+  isWeb?: boolean
   getAppVersion(): Promise<string>
   /** Read the newest version from a JSON manifest or a `github:owner/repo` feed. */
   checkForUpdates(feed: string, channel?: UpdateChannel): Promise<UpdateCheckResult>
@@ -363,6 +392,8 @@ export interface SymCadBridge {
   captureWindowShot(): Promise<SaveFileResult>
   openImage(): Promise<ImageOpenResult>
   openMeshFile(): Promise<MeshOpenResult>
+  /** Load one part of the tutorial truck model (cached, or downloaded on demand). */
+  loadTutorialModel(file: string): Promise<TutorialModelResult>
   loadLibrary(): Promise<LibraryData>
   saveLibrary(data: LibraryData): Promise<{ success: boolean; message?: string }>
   libraryStatus(): Promise<{ file: string; exists: boolean; size: number }>

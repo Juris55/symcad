@@ -1,4 +1,6 @@
 import { BufferGeometry } from 'three'
+import { getFeaKernel, resetFeaKernel, type FeaKernel, type FeaVoxelGrid } from './feaKernel'
+import { fileError } from '../../i18n/fileErrors'
 
 /**
  * Simplified linear-elastic FEA on a voxel mesh.
@@ -72,8 +74,6 @@ export interface FeaResult {
   load: number
 }
 
-interface Triangle { a: number[]; b: number[]; c: number[] }
-
 /** Thrown when the part is thinner than the voxel budget can resolve. */
 export class FeaTooThinError extends Error {
   readonly code = 'too-thin'
@@ -83,44 +83,40 @@ export class FeaTooThinError extends Error {
   }
 }
 
-function triangleList(geometry: BufferGeometry): Triangle[] {
-  const source = geometry.getIndex() ? geometry.toNonIndexed() : geometry
-  const attribute = source.getAttribute('position')
-  const triangles: Triangle[] = []
-  for (let index = 0; index + 2 < attribute.count; index += 3) {
-    triangles.push({
-      a: [attribute.getX(index), attribute.getY(index), attribute.getZ(index)],
-      b: [attribute.getX(index + 1), attribute.getY(index + 1), attribute.getZ(index + 1)],
-      c: [attribute.getX(index + 2), attribute.getY(index + 2), attribute.getZ(index + 2)],
-    })
+/** Flat triangle list (9 floats per triangle) used by both the Rust and TypeScript path. */
+function triangleData(geometry: BufferGeometry): Float64Array {
+  const attribute = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  if (!attribute) return new Float64Array(0)
+  const triangles = Math.floor((index ? index.count : attribute.count) / 3)
+  const data = new Float64Array(triangles * 9)
+  let cursor = 0
+  for (let corner = 0; corner < triangles * 3; corner += 1) {
+    const vertex = index ? index.getX(corner) : corner
+    data[cursor] = attribute.getX(vertex)
+    data[cursor + 1] = attribute.getY(vertex)
+    data[cursor + 2] = attribute.getZ(vertex)
+    cursor += 3
   }
-  if (source !== geometry) source.dispose()
-  return triangles
+  return data
 }
 
-interface VoxelGrid {
-  cells: [number, number, number]
-  /** Size of one voxel (mm) and the grid origin. */
-  size: number
-  origin: number[]
-  occupied: Uint8Array
-  /** Lowest and highest occupied layer along Y. */
-  minLayer: number
-  maxLayer: number
-}
-
-function voxelize(triangles: Triangle[], resolution: number): VoxelGrid {
+function voxelize(data: Float64Array, resolution: number): FeaVoxelGrid {
+  const triangleCount = Math.floor(data.length / 9)
   const min = [Infinity, Infinity, Infinity]
   const max = [-Infinity, -Infinity, -Infinity]
-  for (const triangle of triangles) {
-    for (const point of [triangle.a, triangle.b, triangle.c]) {
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    const base = triangle * 9
+    for (let corner = 0; corner < 3; corner += 1) {
+      const offset = base + corner * 3
       for (let axis = 0; axis < 3; axis += 1) {
-        min[axis] = Math.min(min[axis], point[axis])
-        max[axis] = Math.max(max[axis], point[axis])
+        const value = data[offset + axis]
+        min[axis] = Math.min(min[axis], value)
+        max[axis] = Math.max(max[axis], value)
       }
     }
   }
-  if (!Number.isFinite(min[0])) throw new Error('The selected body has no geometry.')
+  if (!Number.isFinite(min[0])) throw fileError('fea_err_no_geometry')
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]]
   const longest = Math.max(size[0], size[1], size[2], 0.001)
   const steps = Math.max(6, Math.min(16, Math.round(resolution)))
@@ -145,17 +141,21 @@ function voxelize(triangles: Triangle[], resolution: number): VoxelGrid {
   const origin = [min[0] - 0.001, min[1] - 0.001, min[2] - 0.001]
   const occupied = new Uint8Array(cells[0] * cells[1] * cells[2])
   const crossings: number[][] = Array.from({ length: cells[0] * cells[2] }, () => [])
-  for (const triangle of triangles) {
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    const base = triangle * 9
+    const ax = data[base], ay = data[base + 1], az = data[base + 2]
+    const bx = data[base + 3], by = data[base + 4], bz = data[base + 5]
+    const cx = data[base + 6], cy = data[base + 7], cz = data[base + 8]
     const normal = [
-      (triangle.b[1] - triangle.a[1]) * (triangle.c[2] - triangle.a[2]) - (triangle.b[2] - triangle.a[2]) * (triangle.c[1] - triangle.a[1]),
-      (triangle.b[2] - triangle.a[2]) * (triangle.c[0] - triangle.a[0]) - (triangle.b[0] - triangle.a[0]) * (triangle.c[2] - triangle.a[2]),
-      (triangle.b[0] - triangle.a[0]) * (triangle.c[1] - triangle.a[1]) - (triangle.b[1] - triangle.a[1]) * (triangle.c[0] - triangle.a[0]),
+      (by - ay) * (cz - az) - (bz - az) * (cy - ay),
+      (bz - az) * (cx - ax) - (bx - ax) * (cz - az),
+      (bx - ax) * (cy - ay) - (by - ay) * (cx - ax),
     ]
     if (Math.abs(normal[1]) < 1e-9) continue
-    const minX = Math.min(triangle.a[0], triangle.b[0], triangle.c[0])
-    const maxX = Math.max(triangle.a[0], triangle.b[0], triangle.c[0])
-    const minZ = Math.min(triangle.a[2], triangle.b[2], triangle.c[2])
-    const maxZ = Math.max(triangle.a[2], triangle.b[2], triangle.c[2])
+    const minX = Math.min(ax, bx, cx)
+    const maxX = Math.max(ax, bx, cx)
+    const minZ = Math.min(az, bz, cz)
+    const maxZ = Math.max(az, bz, cz)
     const fromX = Math.max(0, Math.floor((minX - origin[0]) / cell))
     const toX = Math.min(cells[0] - 1, Math.floor((maxX - origin[0]) / cell))
     const fromZ = Math.max(0, Math.floor((minZ - origin[2]) / cell))
@@ -165,16 +165,13 @@ function voxelize(triangles: Triangle[], resolution: number): VoxelGrid {
         const x = origin[0] + (ix + 0.5) * cell
         const z = origin[2] + (iz + 0.5) * cell
         // Barycentric test in the XZ projection.
-        const ax = triangle.a[0], az = triangle.a[2]
-        const bx = triangle.b[0], bz = triangle.b[2]
-        const cx = triangle.c[0], cz = triangle.c[2]
         const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
         if (Math.abs(det) < 1e-12) continue
         const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det
         const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det
         const l3 = 1 - l1 - l2
         if (l1 < 0 || l2 < 0 || l3 < 0) continue
-        const y = triangle.a[1] - (normal[0] * (x - triangle.a[0]) + normal[2] * (z - triangle.a[2])) / normal[1]
+        const y = ay - (normal[0] * (x - ax) + normal[2] * (z - az)) / normal[1]
         crossings[ix * cells[2] + iz].push(y)
       }
     }
@@ -207,6 +204,12 @@ function voxelize(triangles: Triangle[], resolution: number): VoxelGrid {
   return { cells, size: cell, origin, occupied, minLayer: Math.max(0, minLayer), maxLayer: Math.max(0, maxLayer) }
 }
 
+function voxelizeWithKernel(kernel: FeaKernel, geometry: BufferGeometry, resolution: number): FeaVoxelGrid {
+  const data = triangleData(geometry)
+  if (!data.length) throw fileError('fea_err_no_triangles')
+  return kernel.voxelize(data, Math.floor(data.length / 9), resolution)
+}
+
 interface SparseMatrix { values: Float64Array; columns: Int32Array; rowStart: Int32Array }
 
 function buildMatrix(elements: number[][], nodeCount: number, hx: number, hy: number, hz: number, material: FeaMaterial): SparseMatrix {
@@ -228,47 +231,49 @@ function buildMatrix(elements: number[][], nodeCount: number, hx: number, hy: nu
   ]
   const detJ = (hx * hy * hz) / 8
   const gauss = [-1 / Math.sqrt(3), 1 / Math.sqrt(3)]
-  for (const element of elements) {
-    const Ke = new Float64Array(24 * 24)
-    for (const xi of gauss) {
-      for (const eta of gauss) {
-        for (const zeta of gauss) {
-          const B: number[][] = Array.from({ length: 6 }, () => new Array(24).fill(0))
-          for (let node = 0; node < 8; node += 1) {
-            const [sx, sy, sz] = signs[node]
-            const dXi = (sx * (1 + sy * eta) * (1 + sz * zeta)) / 8
-            const dEta = (sy * (1 + sx * xi) * (1 + sz * zeta)) / 8
-            const dZeta = (sz * (1 + sx * xi) * (1 + sy * eta)) / 8
-            const dx = dXi * (2 / hx)
-            const dy = dEta * (2 / hy)
-            const dz = dZeta * (2 / hz)
-            const column = node * 3
-            B[0][column] = dx
-            B[1][column + 1] = dy
-            B[2][column + 2] = dz
-            B[3][column] = dy; B[3][column + 1] = dx
-            B[4][column + 1] = dz; B[4][column + 2] = dy
-            B[5][column] = dz; B[5][column + 2] = dx
+  // Every voxel element has the same size and the same material, so the
+  // element stiffness matrix is the same for all of them: build it once.
+  const Ke = new Float64Array(24 * 24)
+  for (const xi of gauss) {
+    for (const eta of gauss) {
+      for (const zeta of gauss) {
+        const B: number[][] = Array.from({ length: 6 }, () => new Array(24).fill(0))
+        for (let node = 0; node < 8; node += 1) {
+          const [sx, sy, sz] = signs[node]
+          const dXi = (sx * (1 + sy * eta) * (1 + sz * zeta)) / 8
+          const dEta = (sy * (1 + sx * xi) * (1 + sz * zeta)) / 8
+          const dZeta = (sz * (1 + sx * xi) * (1 + sy * eta)) / 8
+          const dx = dXi * (2 / hx)
+          const dy = dEta * (2 / hy)
+          const dz = dZeta * (2 / hz)
+          const column = node * 3
+          B[0][column] = dx
+          B[1][column + 1] = dy
+          B[2][column + 2] = dz
+          B[3][column] = dy; B[3][column + 1] = dx
+          B[4][column + 1] = dz; B[4][column + 2] = dy
+          B[5][column] = dz; B[5][column + 2] = dx
+        }
+        // DB = D · B, then Ke += Bᵀ · DB · detJ
+        const DB: number[][] = Array.from({ length: 6 }, () => new Array(24).fill(0))
+        for (let row = 0; row < 6; row += 1) {
+          for (let column = 0; column < 24; column += 1) {
+            let sum = 0
+            for (let inner = 0; inner < 6; inner += 1) sum += D[row][inner] * B[inner][column]
+            DB[row][column] = sum
           }
-          // DB = D · B, then Ke += Bᵀ · DB · detJ
-          const DB: number[][] = Array.from({ length: 6 }, () => new Array(24).fill(0))
-          for (let row = 0; row < 6; row += 1) {
-            for (let column = 0; column < 24; column += 1) {
-              let sum = 0
-              for (let inner = 0; inner < 6; inner += 1) sum += D[row][inner] * B[inner][column]
-              DB[row][column] = sum
-            }
-          }
-          for (let row = 0; row < 24; row += 1) {
-            for (let column = 0; column < 24; column += 1) {
-              let sum = 0
-              for (let inner = 0; inner < 6; inner += 1) sum += B[inner][row] * DB[inner][column]
-              Ke[row * 24 + column] += sum * detJ
-            }
+        }
+        for (let row = 0; row < 24; row += 1) {
+          for (let column = 0; column < 24; column += 1) {
+            let sum = 0
+            for (let inner = 0; inner < 6; inner += 1) sum += B[inner][row] * DB[inner][column]
+            Ke[row * 24 + column] += sum * detJ
           }
         }
       }
     }
+  }
+  for (const element of elements) {
     for (let row = 0; row < 24; row += 1) {
       const globalRow = element[Math.floor(row / 3)] * 3 + (row % 3)
       const target = rows[globalRow]
@@ -374,12 +379,64 @@ function conjugateGradient(
   return { displacement, iterations, converged }
 }
 
+/** Solve the assembled system: Rust/WASM when the kernel is loaded, TypeScript otherwise. */
+function solveSystem(
+  elementNodes: number[][],
+  nodeCount: number,
+  h: number,
+  material: FeaMaterial,
+  free: number[],
+  forces: Float64Array,
+  dof: number,
+): { displacement: Float64Array; iterations: number; converged: boolean } {
+  const kernel = getFeaKernel()
+  if (kernel) {
+    try {
+      const elements = new Int32Array(elementNodes.length * 8)
+      for (let index = 0; index < elementNodes.length; index += 1) {
+        const nodes = elementNodes[index]
+        for (let node = 0; node < 8; node += 1) elements[index * 8 + node] = nodes[node]
+      }
+      return kernel.solveStatic({
+        elements,
+        nodeCount,
+        h,
+        modulus: material.modulus,
+        poisson: material.poisson,
+        free: Int32Array.from(free),
+        forces,
+        dof,
+        tolerance: 1e-8,
+        maxIterations: 600,
+      })
+    } catch (error) {
+      console.warn('SymCad FEA WASM solve failed; falling back to the TypeScript solver.', error)
+      resetFeaKernel()
+    }
+  }
+  const matrix = buildMatrix(elementNodes, nodeCount, h, h, h, material)
+  return conjugateGradient(matrix, free, forces, dof)
+}
+
 /** Run a static linear analysis and report stress, deflection and safety. */
 export function analyzeStatic(geometry: BufferGeometry, options: FeaOptions = {}): FeaResult {
   const material = FEA_MATERIALS.find((entry) => entry.id === options.material) ?? FEA_MATERIALS[0]
-  const triangles = triangleList(geometry)
-  if (!triangles.length) throw new Error('The selected body has no triangles.')
-  const grid = voxelize(triangles, options.resolution ?? 10)
+  const resolution = options.resolution ?? 10
+  let grid: FeaVoxelGrid | null = null
+  const kernel = getFeaKernel()
+  if (kernel) {
+    try {
+      grid = voxelizeWithKernel(kernel, geometry, resolution)
+    } catch (error) {
+      console.warn('SymCad FEA WASM voxelizer failed; falling back to the TypeScript solver.', error)
+      resetFeaKernel()
+    }
+  }
+  if (!grid) {
+    const data = triangleData(geometry)
+    if (!data.length) throw fileError('fea_err_no_triangles')
+    grid = voxelize(data, resolution)
+  }
   // One occupied layer means the fixture and the load sit on the same nodes:
   // the solve would report 0 MPa and an infinite safety factor, which reads as
   // a working analysis.
@@ -417,7 +474,6 @@ export function analyzeStatic(geometry: BufferGeometry, options: FeaOptions = {}
   const nodeCount = nodeIndex.size
   const dof = nodeCount * 3
   const hx = grid.size, hy = grid.size, hz = grid.size
-  const matrix = buildMatrix(elementNodes, nodeCount, hx, hy, hz, material)
   const positions = [...nodeIndex.keys()].map(nodePosition)
   const fixture = options.fixture ?? 'bottom'
   const fixed: boolean[] = new Array(dof).fill(false)
@@ -457,7 +513,7 @@ export function analyzeStatic(geometry: BufferGeometry, options: FeaOptions = {}
   }
   const free: number[] = []
   for (let index = 0; index < dof; index += 1) if (!fixed[index]) free.push(index)
-  const solution = conjugateGradient(matrix, free, forces, dof)
+  const solution = solveSystem(elementNodes, nodeCount, grid.size, material, free, forces, dof)
   const displacement = solution.displacement
   let maxDisplacement = 0
   for (let node = 0; node < nodeCount; node += 1) {

@@ -12,6 +12,7 @@ import { importIconThemePack, scanIconThemes } from './iconThemes'
 import { DEFAULT_UPDATE_FEED, type AppFolder, type AutosaveEntry, type LibraryData, type LogLevelName, type SaveAutosaveRequest, type SaveFileRequest, type UpdateCheckResult } from '../shared/ipc'
 import { asUpdateChannel, pickUpdateAsset, updateFileName, versionNewer, type UpdateChannel, type UpdateEvent } from '../shared/update'
 import { readUpdateFeed } from './updateFeed'
+import { loadTutorialModel } from './tutorialModels'
 import { detectMainLanguage, isMainLanguage, mainExportFilterName, mainText as mt, type MainLanguage } from './i18n'
 import { buildMachineInfo, buildReportText, classifyDeliveryError, classifyDeliveryResponse, reportGroupUrl, reportStamp, safeReportFileName, SUPPORT_WHATSAPP_URL, type MachineInfoInput, type ProblemReportDelivery, type ProblemReportRequest, type ProblemReportResult } from '../shared/problemReport'
 
@@ -284,10 +285,17 @@ function setUiLanguage(language: unknown): void {
 function applyApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: mt(uiLanguage, 'menu.file'), submenu: [
-      { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'quit' },
+      { role: 'reload', label: mt(uiLanguage, 'menu.reload') },
+      { role: 'toggleDevTools', label: mt(uiLanguage, 'menu.toggleDevTools') },
+      { type: 'separator' },
+      { role: 'quit', label: mt(uiLanguage, 'menu.quit') },
     ] },
     { label: mt(uiLanguage, 'menu.view'), submenu: [
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' },
+      { role: 'resetZoom', label: mt(uiLanguage, 'menu.resetZoom') },
+      { role: 'zoomIn', label: mt(uiLanguage, 'menu.zoomIn') },
+      { role: 'zoomOut', label: mt(uiLanguage, 'menu.zoomOut') },
+      { type: 'separator' },
+      { role: 'togglefullscreen', label: mt(uiLanguage, 'menu.toggleFullscreen') },
     ] },
     { label: mt(uiLanguage, 'menu.help'), submenu: [{
       label: mt(uiLanguage, 'menu.about'),
@@ -1435,7 +1443,8 @@ ipcMain.handle('document:write-path', async (_event, filePath: unknown, contents
     await writeFile(filePath, contents, 'utf8')
     return { ok: true, message: filePath }
   } catch (error) {
-    return { ok: false, message: String((error as Error)?.message ?? error) }
+    logger.warn('Writing the headless document failed', error)
+    return { ok: false, message: mt(uiLanguage, 'save.failedGeneric') }
   }
 })
 
@@ -1509,7 +1518,7 @@ ipcMain.handle('document:save', async (_event, request: SaveFileRequest) => {
         return { canceled: false as const, filePath: saved.filePath, message: saved.message }
       } catch (second) {
         logger.error('Delivering the project into project data failed', second)
-        return { canceled: false as const, message: mt(uiLanguage, 'save.failed', { reason }) }
+        return { canceled: false as const, message: mt(uiLanguage, 'save.failedGeneric') }
       }
     }
   }
@@ -1682,7 +1691,7 @@ function writeShortcut(shortcutPath: string): { success: boolean; message: strin
     return { success, message: success ? shortcutPath : mt(uiLanguage, 'shortcut.createFailed') }
   } catch (error) {
     logger.error('Shortcut creation failed', error)
-    return { success: false, message: error instanceof Error ? error.message : mt(uiLanguage, 'shortcut.unknownError') }
+    return { success: false, message: mt(uiLanguage, 'shortcut.createFailed') }
   }
 }
 
@@ -1741,7 +1750,8 @@ async function writeImageWithFallback(target: string, png: Buffer): Promise<{ pa
         return { path: fallback, message: mt(uiLanguage, 'image.writeFallback', { path: fallback }) }
       } catch { /* try the next folder */ }
     }
-    return { message: error instanceof Error ? error.message : mt(uiLanguage, 'image.saveFailed') }
+    logger.warn('Saving the image failed', error)
+    return { message: mt(uiLanguage, 'image.saveFailed') }
   }
 }
 
@@ -1795,7 +1805,8 @@ ipcMain.handle('screenshot:window', async () => {
       try { clipboard.writeImage(image) } catch { /* ignore */ }
       return { canceled: false, filePath: fallback, message: mt(uiLanguage, 'image.savedInClipboard', { path: fallback }) }
     } catch (fallbackError) {
-      return { canceled: false, message: fallbackError instanceof Error ? fallbackError.message : mt(uiLanguage, 'image.saveFailed') }
+      logger.warn('Saving the window screenshot into the app folder failed', fallbackError)
+      return { canceled: false, message: mt(uiLanguage, 'image.saveFailed') }
     }
   }
   if (result.canceled || !result.filePath) return { canceled: true }
@@ -2367,7 +2378,7 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
         return await saveIntoProjectData(safeName, payload, { requestedFolder: dirname(target), reason })
       } catch (second) {
         logger.error('Delivering the export into project data failed', second)
-        return { canceled: false, message: mt(uiLanguage, 'save.failed', { reason }) }
+        return { canceled: false, message: mt(uiLanguage, 'save.failedGeneric') }
       }
     }
   }
@@ -2420,6 +2431,24 @@ ipcMain.handle('file:export', async (_event, request: { data: string; encoding?:
   const target = uniqueExportPath(folder, safeName)
   return await writeExport(target)
 })
+/**
+ * Tutorial truck model parts. The STL files are downloadable content: they are
+ * not packed into the app, but fetched from the release assets and cached in
+ * the user profile. In an unpackaged development run the source folder
+ * `content/models/truck` is used so the model works without a release.
+ */
+ipcMain.handle('models:truck', async (_event, file: unknown) => {
+  if (typeof file !== 'string') return { ok: false, error: 'unknown-model' }
+  return loadTutorialModel({
+    file,
+    version: app.getVersion(),
+    cacheDir: join(app.getPath('userData'), 'models', 'truck'),
+    localDir: app.isPackaged ? undefined : join(app.getAppPath(), 'content', 'models', 'truck'),
+    baseUrl: process.env.SYMCAD_MODELS_BASE_URL?.trim() || undefined,
+    fetchImpl: (url, init) => net.fetch(url, init) as unknown as Promise<Response>,
+  })
+})
+
 ipcMain.handle('mesh:open', async () => {
   const result = await dialog.showOpenDialog(currentWindow(), {
     title: mt(uiLanguage, 'dialog.importMeshTitle'),
@@ -2471,8 +2500,7 @@ ipcMain.handle('library:save', async (_event, data: LibraryData) => {
     return { success: true }
   } catch (error) {
     logger.error('Saving the part library failed', error)
-    const code = error instanceof Error && 'code' in error ? String((error as NodeJS.ErrnoException).code) : ''
-    return { success: false, message: `${code ? `${code}: ` : ''}${error instanceof Error ? error.message : String(error)}` }
+    return { success: false, message: mt(uiLanguage, 'library.saveFailed') }
   }
 })
 

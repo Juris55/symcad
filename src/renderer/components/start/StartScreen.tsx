@@ -154,7 +154,7 @@ export default function StartScreen(props: StartScreenActions) {
             <BookOpen size={15} />{t('start.tutorial', { defaultValue: 'Pirmā pamācība' })}
           </button>
           <button type="button" className="start-nav-item" data-action="nav-whats-new" onClick={props.onWhatsNew}>
-            <Sparkles size={15} />{t('tutorial.t_whats_new_01376', { defaultValue: 'Kas jauns 0.13.76' })}
+            <Sparkles size={15} />{t('tutorial.t_whats_new_01377', { defaultValue: 'Kas jauns 0.13.77' })}
           </button>
           <button type="button" className="start-nav-item" data-action="nav-donate" onClick={props.onDonate}>
             <HandHeart size={15} />{t('ui.donate_title', { defaultValue: 'Atbalstīt SymCad' })}
@@ -187,8 +187,8 @@ export default function StartScreen(props: StartScreenActions) {
         <button type="button" className="start-whats-new" data-action="card-whats-new" onClick={props.onWhatsNew}>
           <span className="start-whats-new-icon"><Sparkles size={22} /></span>
           <span className="start-whats-new-copy">
-            <strong>{t('tutorial.t_whats_new_01376', { defaultValue: 'Kas jauns 0.13.76' })}</strong>
-            <small>{t('start.whats_new_note', { defaultValue: '16 jaunās 0.13.76 funkcijas un iestatījumi' })}</small>
+            <strong>{t('tutorial.t_whats_new_01377', { defaultValue: 'Kas jauns 0.13.77' })}</strong>
+            <small>{t('start.whats_new_note', { defaultValue: '9 jaunās 0.13.77 funkcijas: montāžas koks, WASM kodoli, AutoTrace izmēri, pārlūka versija' })}</small>
           </span>
           <ChevronRight size={18} />
         </button>

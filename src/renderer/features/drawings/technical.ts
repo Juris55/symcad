@@ -1,6 +1,7 @@
 import { BufferGeometry, Vector2 } from 'three'
 import { iso2768 } from '../geometry/fits'
 import { encodePdfText, pdfFont } from './pdfFont'
+import { APP_VERSION } from '../../utils/appVersion'
 
 /**
  * Technical drawing generation (2D drafting).
@@ -1171,7 +1172,7 @@ export function buildDrawingSheet(parts: DrawingPart[], options: DrawingOptions)
     { x: titleX + 114, y: titleY + 13, text: `ISO 2768-${options.toleranceClass}`, size: 3, layer: 'table' },
     {
       x: titleX + 114, y: titleY + 6,
-      text: options.page ? `SymCad 0.13.76 · ${labels.page} ${options.page.index}/${options.page.total}` : 'SymCad 0.13.76',
+      text: options.page ? `SymCad ${APP_VERSION} · ${labels.page} ${options.page.index}/${options.page.total}` : `SymCad ${APP_VERSION}`,
       size: 3, layer: 'table',
     },
     { x: frame.left + 2, y: frame.bottom - 7, text: `Ra ${options.roughness} · ${labels.generalTolerance} ISO 2768-${options.toleranceClass}`, size: 2.8, layer: 'note' },

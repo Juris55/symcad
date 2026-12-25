@@ -204,7 +204,7 @@ try {
     await audit(language, 'statusbar', '.status-bar')
 
     // Select the box again; switching to the start screen can clear selection.
-    await ev("document.querySelector('.tree-mesh')?.click()")
+    await ev("document.querySelector('.tree-mesh .tree-mesh-name')?.click()")
     await sleep(200)
 
     // Part builder: every family tab text.
@@ -231,7 +231,7 @@ try {
       ['thread', '.solid-feature-layer', 'thread'],
       ['textOnBody', '.text-on-body-modal', 'text-on-body'],
     ]) {
-      await ev("document.querySelector('.tree-mesh')?.click()")
+      await ev("document.querySelector('.tree-mesh .tree-mesh-name')?.click()")
       await sleep(100)
       if (!(await openCommand('solid', command))) { issues.push(`${language}/${label}: command button missing`); continue }
       if (!(await waitFor(() => exists(selector), 4500))) {

@@ -19,7 +19,7 @@ const en: LibraryDict = {
   library_clear_all: 'Delete all',
   library_clear_confirm: 'Delete all sketches, solid trees and bodies in this file? This cannot be undone.',
   library_cleared: 'File cleared — all sketches and bodies deleted',
-  library_saved: 'Saved to library',
+  library_saved: 'Saved to library', library_save_failed: 'Could not save the library',
   library_no_selection: 'Select an imported part first.',
   drawing_parts: 'Parts from drawings',
   drawing_flywheelHousing: 'Flywheel housing FHA-4501',
@@ -45,6 +45,7 @@ const en: LibraryDict = {
   pulley_preset_timing40: 'Timing pulley 40T', pulley_preset_timing40_note: 'Ø27.5, 40 teeth, 7 mm belt, Ø8 bore',
   pulley_preset_v3: '3-groove pulley', pulley_preset_v3_note: 'Ø60, Ø28 bore, 20 mm hub',
   pulley_preset_v5: '5-groove pulley', pulley_preset_v5_note: 'Ø85, Ø18 bore, 56 mm face',
+  hinge: 'Hinge',
 }
 const lv: LibraryDict = {
   library_add_current: 'Pievienot bibliotēkai', library_no_category: 'Vispirms izveido bibliotēkas kategoriju',
@@ -62,7 +63,7 @@ const lv: LibraryDict = {
   library_clear_all: 'Dzēst visu',
   library_clear_confirm: 'Dzēst visas skices, cietvielu kokus un ķermeņus šajā failā? To nevar atcelt.',
   library_cleared: 'Fails notīrīts — visas skices un ķermeņi izdzēsti',
-  library_saved: 'Saglabāts bibliotēkā',
+  library_saved: 'Saglabāts bibliotēkā', library_save_failed: 'Neizdevās saglabāt bibliotēku',
   library_no_selection: 'Vispirms izvēlies importētu detaļu.',
   drawing_parts: 'Rasējumu detaļas',
   drawing_flywheelHousing: 'Skrējratu korpuss FHA-4501',
@@ -88,6 +89,7 @@ const lv: LibraryDict = {
   pulley_preset_timing40: 'Zobu skriemelis 40T', pulley_preset_timing40_note: 'Ø27,5, 40 zobi, 7 mm siksna, Ø8 urbums',
   pulley_preset_v3: '3 rievu skriemelis', pulley_preset_v3_note: 'Ø60, Ø28 urbums, 20 mm rumba',
   pulley_preset_v5: '5 rievu skriemelis', pulley_preset_v5_note: 'Ø85, Ø18 urbums, 56 mm platums',
+  hinge: 'Eņģe',
 }
 const ru: LibraryDict = {
   library_add_current: 'Добавить в библиотеку', library_no_category: 'Сначала создайте категорию библиотеки',
@@ -105,7 +107,7 @@ const ru: LibraryDict = {
   library_clear_all: 'Удалить всё',
   library_clear_confirm: 'Удалить все эскизы, деревья тел и тела в этом файле? Это нельзя отменить.',
   library_cleared: 'Файл очищен — все эскизы и тела удалены',
-  library_saved: 'Сохранено в библиотеке',
+  library_saved: 'Сохранено в библиотеке', library_save_failed: 'Не удалось сохранить библиотеку',
   library_no_selection: 'Сначала выберите импортированную деталь.',
   drawing_parts: 'Детали с чертежей',
   drawing_flywheelHousing: 'Корпус маховика FHA-4501',
@@ -131,6 +133,7 @@ const ru: LibraryDict = {
   pulley_preset_timing40: 'Зубчатый шкив 40T', pulley_preset_timing40_note: 'Ø27,5, 40 зубьев, ремень 7 мм, Ø8',
   pulley_preset_v3: 'Шкив с 3 канавками', pulley_preset_v3_note: 'Ø60, Ø28, ступица 20 мм',
   pulley_preset_v5: 'Шкив с 5 канавками', pulley_preset_v5_note: 'Ø85, Ø18, ширина 56 мм',
+  hinge: 'Петля',
 }
 const de: LibraryDict = {
   library_add_current: 'Zur Bibliothek hinzufügen', library_no_category: 'Zuerst eine Bibliothekskategorie anlegen',
@@ -148,7 +151,7 @@ const de: LibraryDict = {
   library_clear_all: 'Alles löschen',
   library_clear_confirm: 'Alle Skizzen, Körperbäume und Körper in dieser Datei löschen? Das kann nicht rückgängig gemacht werden.',
   library_cleared: 'Datei geleert — alle Skizzen und Körper gelöscht',
-  library_saved: 'In Bibliothek gespeichert',
+  library_saved: 'In Bibliothek gespeichert', library_save_failed: 'Bibliothek konnte nicht gespeichert werden',
   library_no_selection: 'Zuerst ein importiertes Teil wählen.',
   drawing_parts: 'Teile aus Zeichnungen',
   drawing_flywheelHousing: 'Schwungradgehäuse FHA-4501',
@@ -174,6 +177,7 @@ const de: LibraryDict = {
   pulley_preset_timing40: 'Zahnriemenscheibe 40T', pulley_preset_timing40_note: 'Ø27,5, 40 Zähne, 7 mm Riemen, Ø8',
   pulley_preset_v3: '3-Rillen-Scheibe', pulley_preset_v3_note: 'Ø60, Ø28, 20 mm Nabe',
   pulley_preset_v5: '5-Rillen-Scheibe', pulley_preset_v5_note: 'Ø85, Ø18, 56 mm Breite',
+  hinge: 'Scharnier',
 }
 const uk: LibraryDict = {
   library_add_current: 'Додати до бібліотеки', library_no_category: 'Спочатку створіть категорію бібліотеки',
@@ -191,7 +195,7 @@ const uk: LibraryDict = {
   library_clear_all: 'Видалити все',
   library_clear_confirm: 'Видалити всі ескізи, дерева тіл і тіла в цьому файлі? Це не можна скасувати.',
   library_cleared: 'Файл очищено — усі ескізи та тіла видалено',
-  library_saved: 'Збережено в бібліотеці',
+  library_saved: 'Збережено в бібліотеці', library_save_failed: 'Не вдалося зберегти бібліотеку',
   library_no_selection: 'Спочатку виберіть імпортовану деталь.',
   drawing_parts: 'Деталі з креслень',
   drawing_flywheelHousing: 'Корпус маховика FHA-4501',
@@ -217,6 +221,7 @@ const uk: LibraryDict = {
   pulley_preset_timing40: 'Зубчастий шків 40T', pulley_preset_timing40_note: 'Ø27,5, 40 зубів, ремінь 7 мм, Ø8',
   pulley_preset_v3: 'Шків з 3 канавками', pulley_preset_v3_note: 'Ø60, Ø28, маточина 20 мм',
   pulley_preset_v5: 'Шків з 5 канавками', pulley_preset_v5_note: 'Ø85, Ø18, ширина 56 мм',
+  hinge: 'Петля',
 }
 const lt: LibraryDict = {
   library_add_current: 'Pridėti į biblioteką', library_no_category: 'Pirmiausia sukurkite bibliotekos kategoriją',
@@ -234,7 +239,7 @@ const lt: LibraryDict = {
   library_clear_all: 'Ištrinti viską',
   library_clear_confirm: 'Ištrinti visus eskizus, kietųjų kūnų medžius ir kūnus šiame faile? To negalima atšaukti.',
   library_cleared: 'Failas išvalytas — visi eskizai ir kūnai ištrinti',
-  library_saved: 'Išsaugota bibliotekoje',
+  library_saved: 'Išsaugota bibliotekoje', library_save_failed: 'Nepavyko išsaugoti bibliotekos',
   library_no_selection: 'Pirmiausia pasirinkite importuotą dalį.',
   drawing_parts: 'Dalys iš brėžinių',
   drawing_flywheelHousing: 'Smagračio korpusas FHA-4501',
@@ -260,6 +265,7 @@ const lt: LibraryDict = {
   pulley_preset_timing40: 'Dantytas skriemulys 40T', pulley_preset_timing40_note: 'Ø27,5, 40 dantų, 7 mm diržas, Ø8',
   pulley_preset_v3: '3 griovelių skriemulys', pulley_preset_v3_note: 'Ø60, Ø28, 20 mm stebulė',
   pulley_preset_v5: '5 griovelių skriemulys', pulley_preset_v5_note: 'Ø85, Ø18, 56 mm plotis',
+  hinge: 'Vyris',
 }
 const et: LibraryDict = {
   library_add_current: 'Lisa teeki', library_no_category: 'Loo esmalt teegi kategooria',
@@ -277,7 +283,7 @@ const et: LibraryDict = {
   library_clear_all: 'Kustuta kõik',
   library_clear_confirm: 'Kustutada kõik visandid, tahkete kehade puud ja kehad selles failis? Seda ei saa tagasi võtta.',
   library_cleared: 'Fail on tühjendatud — kõik visandid ja kehad on kustutatud',
-  library_saved: 'Teeki salvestatud',
+  library_saved: 'Teeki salvestatud', library_save_failed: 'Teeki salvestamine ebaõnnestus',
   library_no_selection: 'Vali esmalt imporditud osa.',
   drawing_parts: 'Jooniste detailid',
   drawing_flywheelHousing: 'Hooratta korpus FHA-4501',
@@ -303,6 +309,7 @@ const et: LibraryDict = {
   pulley_preset_timing40: 'Hammasrihmaratas 40T', pulley_preset_timing40_note: 'Ø27,5, 40 hammast, 7 mm rihm, Ø8',
   pulley_preset_v3: '3 soontega rihmaratas', pulley_preset_v3_note: 'Ø60, Ø28, 20 mm rumm',
   pulley_preset_v5: '5 soontega rihmaratas', pulley_preset_v5_note: 'Ø85, Ø18, 56 mm laius',
+  hinge: 'Hing',
 }
 const kk: LibraryDict = {
   library_add_current: 'Кітапханаға қосу', library_no_category: 'Алдымен кітапхана санатын жасаңыз',
@@ -320,7 +327,7 @@ const kk: LibraryDict = {
   library_clear_all: 'Барлығын жою',
   library_clear_confirm: 'Осы файлдағы барлық эскиздерді, қатты дене ағаштарын және денелерді жою керек пе? Мұны болдырмауға болмайды.',
   library_cleared: 'Файл тазаланды — барлық эскиздер мен денелер жойылды',
-  library_saved: 'Кітапханаға сақталды',
+  library_saved: 'Кітапханаға сақталды', library_save_failed: 'Кітапхананы сақтау мүмкін болмады',
   library_no_selection: 'Алдымен импортталған бөлшекті таңдаңыз.',
   drawing_parts: 'Сызбалардағы бөлшектер',
   drawing_flywheelHousing: 'Маховик корпусы FHA-4501',
@@ -346,6 +353,7 @@ const kk: LibraryDict = {
   pulley_preset_timing40: 'Тісті шкив 40T', pulley_preset_timing40_note: 'Ø27,5, 40 тіс, 7 мм белдік, Ø8',
   pulley_preset_v3: '3 ойықты шкив', pulley_preset_v3_note: 'Ø60, Ø28, 20 мм күпшек',
   pulley_preset_v5: '5 ойықты шкив', pulley_preset_v5_note: 'Ø85, Ø18, 56 мм ені',
+  hinge: 'Топса',
 }
 
 /** STL export plane dialog (ui.* namespace). */

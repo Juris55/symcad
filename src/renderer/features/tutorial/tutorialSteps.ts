@@ -31,6 +31,7 @@ export const STEP_KEYS: Record<TutorialKind, string[]> = {
   reference: ['st_ref_1', 'st_ref_2', 'st_ref_3', 'st_ref_4', 'st_ref_5', 'st_ref_6', 'st_ref_7'],
   whatsNew: Array.from({ length: 24 }, (_, index) => `st_whats_${index + 1}`),
   whatsNew1376: Array.from({ length: 16 }, (_, index) => `st_pro_${index + 1}`),
+  whatsNew1377: Array.from({ length: 9 }, (_, index) => `st_v77_${index + 1}`),
   new1376: Array.from({ length: 6 }, (_, index) => `st_new_${index + 1}`),
   mfgImage: ['st_img_1', 'st_img_2', 'st_img_3'],
   hinge: ['st_hinge_1', 'st_hinge_2', 'st_hinge_3', 'st_hinge_4', 'st_hinge_5'],

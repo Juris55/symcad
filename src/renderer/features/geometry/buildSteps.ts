@@ -22,6 +22,14 @@ export function stepTab(step: BuildStep): 'design' | 'solid' {
 
 const mm = (value: number, digits = 1) => `${Number(value.toFixed(digits))}`
 
+/** Sketch profile ids used as step notes, mapped to their `ui.pb_*` label keys. */
+const PROFILE_NOTES = new Set(['rect', 'square', 'circle', 'arc', 'polygon', 'slot', 'ellipse'])
+
+/** Translation key for a step note that is a sketch profile id, if any. */
+export function stepNoteKey(note: string | undefined): string | undefined {
+  return note && PROFILE_NOTES.has(note) ? `ui.pb_${note}` : undefined
+}
+
 export function buildSteps(kind: GeneratedPartKind, params: GeneratedParams, meta: GeneratedMeta = {}): BuildStep[] {
   const p = params
   const steps: BuildStep[] = []

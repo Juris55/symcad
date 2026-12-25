@@ -11,6 +11,8 @@
  * materials it is meant for, so the CAM layer can pick a tool per operation and
  * write a real tool change into the program.
  */
+import { gcodeT } from './gcodeText'
+
 export type ToolKind =
   | 'endmill' | 'compression' | 'vbit' | 'slot' | 'cove' | 'roundover'
   | 'ballnose' | 'drill' | 'hinge' | 'countersink' | 'laser'
@@ -189,14 +191,14 @@ const spindleRpm = (tool: ToolSpec): number =>
 
 export function toolChangeLines(tool: ToolSpec, options: ToolChangeOptions, controller: 'grbl' | 'linuxcnc' | 'mach3' | 'fanuc'): string[] {
   if (options.mode === 'none') {
-    const lines = [`; tool ${tool.name} stays in the spindle`]
+    const lines = [`; ${gcodeT('ui.gcode_tool_stays', { tool: tool.name })}`]
     if (tool.kind !== 'laser') lines.push(`M3 S${Math.round(spindleRpm(tool))}`)
     return lines
   }
-  const lines: string[] = [`; --- tool change: T${tool.number} ${tool.name} ---`]
+  const lines: string[] = [`; --- ${gcodeT('ui.gcode_tool_change_line', { number: tool.number, tool: tool.name })} ---`]
   if (options.mode === 'manual') {
     lines.push('M5', `G0 Z${options.safeZ.toFixed(3)}`)
-    lines.push(`M0 (Load T${tool.number} ${tool.name}, then press cycle start)`)
+    lines.push(`M0 (${gcodeT('ui.gcode_load_tool', { number: tool.number, tool: tool.name })})`)
   } else if (controller === 'fanuc') {
     lines.push('M9', `G0 Z${options.safeZ.toFixed(3)}`, 'M5', `T${tool.number} M6`, `G43 H${tool.number}`)
   } else {

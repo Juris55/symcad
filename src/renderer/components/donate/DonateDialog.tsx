@@ -47,7 +47,6 @@ export default function DonateDialog({ onClose }: DonateDialogProps) {
 
         <div className="donate-body">
           <p className="donate-lead">{t('ui.donate_intro')}</p>
-          <p className="donate-voluntary">{t('ui.donate_voluntary')}</p>
           <div className="donate-qr-grid">
             <div className="donate-qr-card">
               <strong>PayPal</strong>

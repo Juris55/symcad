@@ -27,7 +27,7 @@ import {
 } from '../../features/sketch/edit'
 import { evaluateExpression } from '../../features/sketch/expression'
 import { entityAnchor, entityLength, linearPatternCopies, virtualSharp } from '../../features/sketch/videoTools'
-import { readImagePixels, traceImageToLines } from '../../features/sketch/sketchExtras'
+import { calibratePictureWidth, readImagePixels, traceImageToSketch, type RecognizedDrawingDimension } from '../../features/sketch/sketchExtras'
 import { EquationCurveError, evaluateEquationNumber, sampleEquation } from '../../features/sketch/equation'
 import { sketchToDxf, sketchToSvg } from '../../features/sketch/sketchExport'
 import { importSketchFile } from '../../features/sketch/importGeometry'
@@ -207,14 +207,44 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
   const importInputRef = useRef<HTMLInputElement>(null)
   const [pictureBusy, setPictureBusy] = useState(false)
   const [autoTraceOn, setAutoTraceOn] = useState(false)
-  /** The picture/AutoTrace controls can be collapsed when no picture is loaded. */
+  /** The AutoTrace settings panel can be hidden without touching the picture or traced lines. */
   const [picturePanelOpen, setPicturePanelOpen] = useState(true)
+  /** Traced lines and dimensions stay in the sketch but can be hidden from view. */
+  const [traceVisible, setTraceVisible] = useState(true)
   /** Mirrors autoTraceOn for async callbacks (image load, width timer). */
   const autoTraceOnRef = useRef(false)
   const autoTraceIds = useRef<string[]>([])
+  const autoTraceDimIds = useRef<string[]>([])
+  const [traceSummary, setTraceSummary] = useState<{ lines: number; circles: number; points: number; dimensions: number } | null>(null)
+  /** Drawing dimension labels read from the picture (OCR). */
+  const [recognizedDims, setRecognizedDims] = useState<RecognizedDrawingDimension[]>([])
+  const [calibrateDimId, setCalibrateDimId] = useState('')
+  const [calibrateValue, setCalibrateValue] = useState('')
+  const [calibrateError, setCalibrateError] = useState('')
   const retraceTimer = useRef<number | null>(null)
   /** Bumped whenever a pending trace becomes stale (new picture, off, clear, unmount). */
   const traceToken = useRef(0)
+  const traceDimensions = useMemo(
+    () => sketch.dimensions.filter((dimension) => autoTraceDimIds.current.includes(dimension.id)),
+    [sketch.dimensions],
+  )
+
+  useEffect(() => {
+    if (!traceDimensions.length) {
+      if (calibrateDimId) setCalibrateDimId('')
+      return
+    }
+    if (!traceDimensions.some((dimension) => dimension.id === calibrateDimId)) {
+      // Preselect the largest traced size; it gives the most accurate 1:1 scale.
+      const largest = [...traceDimensions].sort((first, second) => second.value - first.value)[0]
+      setCalibrateDimId(largest.id)
+    }
+  }, [traceDimensions, calibrateDimId])
+
+  useEffect(() => {
+    setCalibrateValue('')
+    setCalibrateError('')
+  }, [sketchPicture?.dataUrl])
   const panning = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null)
   const dragging = useRef<{ ids: string[]; last: Pt; moved: boolean } | null>(null)
 
@@ -1313,6 +1343,11 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
     const b = toScreen(end)
     const anchor = dimensionAnchor(dimension)
     const at = anchor ? toScreen(anchor) : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+    // A vertical size label sits at the top quarter, so it does not cover the
+    // centre of a hole or a diameter label on the same horizontal line.
+    if (dimension.kind === 'linear' && Math.abs(b[1] - a[1]) > Math.abs(b[0] - a[0])) {
+      at[1] = Math.min(a[1], b[1]) + Math.abs(b[1] - a[1]) * 0.25
+    }
     return (
       <g key={dimension.id} className="sketch-dimension">
         <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} className="sketch-dim-guide" />
@@ -1484,6 +1519,8 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
   const setAutoTrace = (on: boolean) => {
     autoTraceOnRef.current = on
     setAutoTraceOn(on)
+    // A new trace starts visible; turning AutoTrace off also clears the hidden state.
+    setTraceVisible(true)
   }
 
   const cancelRetrace = () => {
@@ -1501,30 +1538,57 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
   }
 
   const removeTracedLines = () => {
+    const state = useSketchStore.getState()
+    if (autoTraceDimIds.current.length) {
+      for (const id of autoTraceDimIds.current) state.removeDimension(id)
+      autoTraceDimIds.current = []
+    }
     if (autoTraceIds.current.length) {
-      useSketchStore.getState().removeEntities(autoTraceIds.current)
+      state.removeEntities(autoTraceIds.current)
       autoTraceIds.current = []
     }
+    setTraceSummary(null)
   }
 
-  const tracePicture = async (picture: SketchPicture, notifyEmpty = true) => {
+  const tracePicture = async (picture: SketchPicture, notifyEmpty = true, readLabels = false) => {
     const token = ++traceToken.current
     setPictureBusy(true)
     try {
-      const pixels = await readImagePixels(picture.dataUrl, 64)
+      // Read at 640 px and trace on a 640 px grid (one pixel per cell). This
+      // keeps thin CAD and drawing lines, without a second mean downsample.
+      const pixels = await readImagePixels(picture.dataUrl, 640)
+      // A sharper raster is used only to read the dimension labels for display.
+      const ocrImage = readLabels ? await readImagePixels(picture.dataUrl, 1000) : undefined
       if (token !== traceToken.current) return false
       const existing = useSketchStore.getState().entities
-      const traced = traceImageToLines(pixels, {
-        widthMm: picture.mmWidth, threshold: 128, minLength: 0.4, maxLines: 300, existing,
+      const traced = traceImageToSketch(pixels, {
+        widthMm: picture.mmWidth, maxGrid: 640, threshold: 140, minLength: 0.4, existing, ocrImage, readLabels,
       })
-      if (!traced.length) {
+      const recognized = traced.recognizedDimensions
+      if (!traced.entities.length) {
         if (notifyEmpty) onNotify(t('ui.pic_no_new'))
         return false
       }
-      useSketchStore.getState().addEntities(traced)
-      autoTraceIds.current = traced.map((entry) => entry.id)
+      useSketchStore.getState().addEntities(traced.entities, traced.dimensions)
+      autoTraceIds.current = traced.entities.map((entry) => entry.id)
+      autoTraceDimIds.current = traced.dimensions.map((entry) => entry.id)
+      setTraceSummary({
+        lines: traced.lines.length,
+        circles: traced.circles.length,
+        points: traced.keyPointCount,
+        dimensions: traced.dimensions.length,
+      })
+      if (readLabels) setRecognizedDims(recognized)
       setAutoTrace(true)
-      onNotify(t('ui.pic_traced', { count: traced.length }))
+      if (readLabels && recognized.length) {
+        onNotify(t('ui.pic_ocr_done', {
+          values: [...new Set(recognized.map((entry) => entry.text))].join(', '),
+        }))
+      } else {
+        onNotify(t('ui.pic_detected', {
+          points: traced.keyPointCount, lines: traced.lines.length, circles: traced.circles.length,
+        }))
+      }
       return true
     } catch {
       if (token === traceToken.current) onNotify(t('ui.pic_no_contour'))
@@ -1545,10 +1609,13 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
         const next: SketchPicture = { dataUrl, width: image.naturalWidth || 64, height: image.naturalHeight || 64, mmWidth: 80, visible: true, opacity: 0.45 }
         invalidateTrace()
         removeTracedLines()
+        setRecognizedDims([])
         setSketchPicture(next)
         setPicturePanelOpen(true)
         onNotify(t('ui.pic_loaded'))
-        if (autoTraceOnRef.current) void tracePicture(next)
+        // Attaching a sketch or drawing starts precise detection straight away
+        // and reads the drawing dimensions for display.
+        void tracePicture(next, true, true)
       }
       image.onerror = () => onNotify(t('ui.pic_none'))
       image.src = dataUrl
@@ -1585,28 +1652,54 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
   const clearPicture = () => {
     invalidateTrace()
     removeTracedLines()
+    setRecognizedDims([])
     setAutoTrace(false)
     setSketchPicture(null)
   }
 
-  /** Show or hide the sketch picture and AutoTrace overlay from the sketch screen. */
+  const calibrateDimensionLabel = (dimension: SketchDimension) => {
+    const value = formatDimension(dimension, decimals, unit)
+    if (dimension.kind === 'linear') return `${t(dimension.orientLock === 'vertical' ? 'ui.pic_cal_height' : 'ui.pic_cal_width')}: ${value}`
+    return value
+  }
+
+  const applyCalibration = () => {
+    const dimension = traceDimensions.find((entry) => entry.id === calibrateDimId)
+    if (!sketchPicture || !dimension) return
+    const known = Number(calibrateValue.replace(',', '.'))
+    const nextWidth = calibratePictureWidth(sketchPicture.mmWidth, dimension.value, known)
+    if (nextWidth === null) {
+      setCalibrateError(t('ui.pic_cal_invalid'))
+      return
+    }
+    setCalibrateError('')
+    const next: SketchPicture = { ...sketchPicture, mmWidth: nextWidth }
+    invalidateTrace()
+    removeTracedLines()
+    setSketchPicture(next)
+    setCalibrateValue('')
+    onNotify(t('ui.pic_cal_done', { width: nextWidth.toFixed(2) }))
+    void tracePicture(next, false)
+  }
+
+  /** Show or hide the reference picture only; traced geometry stays in the sketch. */
   const pictureVisible = sketchPicture ? sketchPicture.visible !== false : true
   const pictureOpacity = sketchPicture?.opacity ?? 0.45
   const setPictureVisible = (visible: boolean) => {
     if (!sketchPicture) return
-    if (!visible && autoTraceOnRef.current) {
-      invalidateTrace()
-      removeTracedLines()
-      setAutoTrace(false)
-    }
     setSketchPicture({ ...sketchPicture, visible })
-    if (visible) setPicturePanelOpen(true)
     onNotify(t(visible ? 'ui.pic_shown' : 'ui.pic_hidden'))
   }
-  const togglePictureVisibility = () => {
-    if (!sketchPicture) { setPicturePanelOpen((open) => !open); return }
-    setPictureVisible(!pictureVisible)
+  const toggleTraceVisibility = () => {
+    if (!autoTraceOnRef.current) return
+    const next = !traceVisible
+    setTraceVisible(next)
+    onNotify(t(next ? 'ui.pic_trace_shown' : 'ui.pic_trace_hidden'))
   }
+  /** Hide traced lines and dimensions in the canvas without deleting them. */
+  const hiddenTraceIds = !traceVisible && autoTraceOn
+    ? new Set([...autoTraceIds.current, ...autoTraceDimIds.current])
+    : null
   const setPictureOpacity = (value: number) => {
     if (!sketchPicture) return
     setSketchPicture({ ...sketchPicture, opacity: Math.min(1, Math.max(0.05, value)) })
@@ -1747,12 +1840,12 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
           <button
             type="button"
             data-sketch-picture-toggle
-            className={`sketch-action sketch-picture-visibility${sketchPicture && pictureVisible ? ' on' : ''}`}
-            title={t(sketchPicture && pictureVisible ? 'ui.pic_hide' : 'ui.pic_show')}
-            aria-pressed={Boolean(sketchPicture && pictureVisible)}
-            onClick={togglePictureVisibility}
+            className={`sketch-action sketch-picture-visibility${picturePanelOpen ? ' on' : ''}`}
+            title={t(picturePanelOpen ? 'ui.pic_panel_hide' : 'ui.pic_panel_show')}
+            aria-pressed={picturePanelOpen}
+            onClick={() => setPicturePanelOpen((open) => !open)}
           >
-            {sketchPicture && pictureVisible ? <Eye size={14} /> : <EyeOff size={14} />}
+            {picturePanelOpen ? <Eye size={14} /> : <EyeOff size={14} />}
             {t('ui.pic_toggle_label')}
           </button>
           <button type="button" data-sketch-equation-toggle className={`sketch-icon${equationOpen ? ' on' : ''}`} title={t('ui.pro_equation_title')} aria-pressed={equationOpen} onClick={() => setEquationOpen((open) => !open)}><Sigma size={15} /></button>
@@ -1843,8 +1936,8 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
                 />
               )
             })()}
-            {sketch.entities.filter((entity) => constructionVisible || !entity.construction).map((entity) => renderEntity(entity))}
-            {sketch.dimensions.map(renderDimension)}
+            {sketch.entities.filter((entity) => (constructionVisible || !entity.construction) && (!hiddenTraceIds || !hiddenTraceIds.has(entity.id))).map((entity) => renderEntity(entity))}
+            {sketch.dimensions.filter((dimension) => !hiddenTraceIds || !hiddenTraceIds.has(dimension.id)).map(renderDimension)}
             {previewEntities.map((entity) => renderEntity(entity as SketchEntity, true))}
             {guide()}
             {renderMeasure()}
@@ -1861,9 +1954,14 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
               : measureMode === 'angle' ? t('ui.measure_angle_hint')
                 : measureMode === 'radius' ? t('ui.measure_radius_hint') : t('app.measureHint')
             : t('ui.sk_hint')}</div>
-          {picturePanelOpen && (!sketchPicture || pictureVisible) && (
+          {picturePanelOpen && (
             <div className="sketch-picture-panel" data-sketch-picture>
-              <strong><ImageIcon size={12} /> {t('ui.pic_title')}</strong>
+              <div className="sketch-picture-head">
+                <strong><ImageIcon size={12} /> {t('ui.pic_title')}</strong>
+                <button type="button" data-sketch-picture-panel-hide title={t('ui.pic_panel_hide')} aria-label={t('ui.pic_panel_hide')} onClick={() => setPicturePanelOpen(false)}>
+                  <EyeOff size={12} />
+                </button>
+              </div>
               <label>
                 <input
                   data-sketch-picture-input
@@ -1912,12 +2010,77 @@ export default function SketchPad({ onSolid, onNotify, onError, parameters = [] 
                 {autoTraceOn ? t('ui.pic_autotrace_on') : t('ui.pic_autotrace_off')}
               </button>
               {sketchPicture && (
-                <button type="button" data-sketch-picture-hide onClick={() => setPictureVisible(false)} title={t('ui.pic_hide')}>
-                  <EyeOff size={12} />{t('ui.pic_hide')}
-                </button>
+                <div className="sketch-picture-actions">
+                  <button
+                    type="button"
+                    data-sketch-picture-hide
+                    aria-pressed={pictureVisible}
+                    onClick={() => setPictureVisible(!pictureVisible)}
+                  >
+                    {pictureVisible ? <EyeOff size={12} /> : <Eye size={12} />}
+                    {t(pictureVisible ? 'ui.pic_hide' : 'ui.pic_show')}
+                  </button>
+                  {autoTraceOn && (
+                    <button
+                      type="button"
+                      data-sketch-trace-visibility
+                      aria-pressed={traceVisible}
+                      className={traceVisible ? 'on' : ''}
+                      onClick={toggleTraceVisibility}
+                    >
+                      {traceVisible ? <EyeOff size={12} /> : <Eye size={12} />}
+                      {t(traceVisible ? 'ui.pic_trace_hide' : 'ui.pic_trace_show')}
+                    </button>
+                  )}
+                  <button type="button" data-sketch-picture-clear onClick={clearPicture}>{t('ui.pic_clear')}</button>
+                </div>
               )}
-              {sketchPicture && (
-                <button type="button" data-sketch-picture-clear onClick={clearPicture}>{t('ui.pic_clear')}</button>
+              {traceSummary && (
+                <small className="sketch-picture-summary" data-sketch-trace-summary>
+                  {t('ui.pic_summary', traceSummary)}
+                </small>
+              )}
+              {recognizedDims.length > 0 && (
+                <small className="sketch-picture-summary" data-sketch-ocr-values>
+                  {t('ui.pic_ocr_read', { values: [...new Set(recognizedDims.map((entry) => entry.text))].join(', ') })}
+                </small>
+              )}
+              <small className="sketch-picture-hint" data-sketch-picture-hint>{t('ui.pic_hint_auto')}</small>
+              {autoTraceOn && sketchPicture && traceDimensions.length > 0 && (
+                <div className="sketch-picture-calibrate" data-sketch-calibrate>
+                  <strong><Ruler size={12} />{t('ui.pic_cal_title')}</strong>
+                  <select
+                    data-sketch-calibrate-dim
+                    aria-label={t('ui.pic_cal_title')}
+                    value={calibrateDimId}
+                    onChange={(event) => { setCalibrateDimId(event.currentTarget.value); setCalibrateError('') }}
+                  >
+                    {traceDimensions.map((dimension) => (
+                      <option key={dimension.id} value={dimension.id}>{calibrateDimensionLabel(dimension)}</option>
+                    ))}
+                  </select>
+                  <label>
+                    {t('ui.pic_cal_known')}
+                    <input
+                      data-sketch-calibrate-value
+                      type="number"
+                      min={0.0001}
+                      step="any"
+                      value={calibrateValue}
+                      onChange={(event) => { setCalibrateValue(event.currentTarget.value); setCalibrateError('') }}
+                      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); applyCalibration() } }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    data-sketch-calibrate-apply
+                    disabled={pictureBusy || !calibrateDimId || !calibrateValue.trim()}
+                    onClick={applyCalibration}
+                  >
+                    {t('ui.pic_cal_apply')}
+                  </button>
+                  {calibrateError && <small className="sketch-picture-calibrate-error" data-sketch-calibrate-error>{calibrateError}</small>}
+                </div>
               )}
             </div>
           )}

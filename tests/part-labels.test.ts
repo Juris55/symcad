@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildFurnitureProject } from '../src/renderer/features/manufacturing/furnitureProjects'
 import { labelPrintHtml, labelSheetHtml, type LabelTexts } from '../src/renderer/features/manufacturing/partLabels'
 import i18n from '../src/renderer/i18n'
+import { APP_VERSION } from '../src/renderer/utils/appVersion'
 
 const texts: LabelTexts = {
   projectTitle: 'Skapis', part: 'Detaļa', size: 'Izmērs', material: 'Materiāls',
@@ -37,8 +38,8 @@ describe('label printing', () => {
       const sheet = await labelSheetHtml(project, { [part.code]: 'Linke Seite' }, texts)
       expect(single).toContain('<html lang="de">')
       expect(sheet).toContain('<html lang="de">')
-      expect(single).toContain('SymCad 0.13.76')
-      expect(sheet).toContain('SymCad 0.13.76')
+      expect(single).toContain(`SymCad ${APP_VERSION}`)
+      expect(sheet).toContain(`SymCad ${APP_VERSION}`)
     } finally {
       await i18n.changeLanguage('en')
     }

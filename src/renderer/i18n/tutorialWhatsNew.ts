@@ -2,6 +2,7 @@ import type { SupportedLanguage } from './resources'
 import type { TutorialDict } from './tutorial'
 import whatsNew1375 from '../../shared/tutorial/whatsNew1375.json'
 import whatsNew1376 from '../../shared/tutorial/whatsNew1376.json'
+import whatsNew1377 from '../../shared/tutorial/whatsNew1377.json'
 import new1376 from '../../shared/tutorial/new1376.json'
 
 /**
@@ -148,18 +149,18 @@ const kk: TutorialDict = {
 }
 
 /**
- * The 24-step 0.13.75 and 16-step 0.13.76 chapters are shared byte-for-byte
- * with the public website: edit src/shared/tutorial/whatsNew1375.json and
- * whatsNew1376.json only. Their keys override the short legacy summary above
- * so the app and the website cannot drift apart.
+ * The 24-step 0.13.75, 16-step 0.13.76 and 9-step 0.13.77 chapters are shared
+ * byte-for-byte with the public website: edit src/shared/tutorial/whatsNew1375.json,
+ * whatsNew1376.json and whatsNew1377.json only. Their keys override the short
+ * legacy summary above so the app and the website cannot drift apart.
  */
 export const tutorialWhatsNew: Record<SupportedLanguage, TutorialDict> = {
-  en: { ...en, ...whatsNew1375.en, ...whatsNew1376.en, ...new1376.en },
-  lv: { ...lv, ...whatsNew1375.lv, ...whatsNew1376.lv, ...new1376.lv },
-  ru: { ...ru, ...whatsNew1375.ru, ...whatsNew1376.ru, ...new1376.ru },
-  de: { ...de, ...whatsNew1375.de, ...whatsNew1376.de, ...new1376.de },
-  uk: { ...uk, ...whatsNew1375.uk, ...whatsNew1376.uk, ...new1376.uk },
-  lt: { ...lt, ...whatsNew1375.lt, ...whatsNew1376.lt, ...new1376.lt },
-  et: { ...et, ...whatsNew1375.et, ...whatsNew1376.et, ...new1376.et },
-  kk: { ...kk, ...whatsNew1375.kk, ...whatsNew1376.kk, ...new1376.kk },
+  en: { ...en, ...whatsNew1375.en, ...whatsNew1376.en, ...whatsNew1377.en, ...new1376.en },
+  lv: { ...lv, ...whatsNew1375.lv, ...whatsNew1376.lv, ...whatsNew1377.lv, ...new1376.lv },
+  ru: { ...ru, ...whatsNew1375.ru, ...whatsNew1376.ru, ...whatsNew1377.ru, ...new1376.ru },
+  de: { ...de, ...whatsNew1375.de, ...whatsNew1376.de, ...whatsNew1377.de, ...new1376.de },
+  uk: { ...uk, ...whatsNew1375.uk, ...whatsNew1376.uk, ...whatsNew1377.uk, ...new1376.uk },
+  lt: { ...lt, ...whatsNew1375.lt, ...whatsNew1376.lt, ...whatsNew1377.lt, ...new1376.lt },
+  et: { ...et, ...whatsNew1375.et, ...whatsNew1376.et, ...whatsNew1377.et, ...new1376.et },
+  kk: { ...kk, ...whatsNew1375.kk, ...whatsNew1376.kk, ...whatsNew1377.kk, ...new1376.kk },
 }

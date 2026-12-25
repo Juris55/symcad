@@ -64,9 +64,11 @@ export default class AppErrorBoundary extends Component<Props, State> {
             <button type="button" onClick={this.copy}>
               {this.state.copied ? t('ui.crash_copied', { defaultValue: 'Copied' }) : t('ui.crash_copy', { defaultValue: 'Copy details' })}
             </button>
-            <button type="button" onClick={() => void window.symcad?.openAppFolder?.('userData')}>
-              {t('ui.crash_open_logs', { defaultValue: 'Open log folder' })}
-            </button>
+            {!window.symcad?.isWeb && (
+              <button type="button" onClick={() => void window.symcad?.openAppFolder?.('userData')}>
+                {t('ui.crash_open_logs', { defaultValue: 'Open log folder' })}
+              </button>
+            )}
             <button type="button" data-crash-whatsapp onClick={() => void window.symcad?.openExternalUrl?.(SUPPORT_WHATSAPP_URL)}>
               {t('ui.crash_whatsapp', { defaultValue: 'Ask in the WhatsApp group' })}
             </button>

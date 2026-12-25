@@ -292,7 +292,7 @@ try {
     meshes,
     partVisible: false,
     savedAt: new Date().toISOString(),
-    appVersion: '0.13.75',
+    appVersion: '0.13.77',
   }
   const outPath = join(root, 'demo', 'Kanistras_vacins_no_skicem.symcad')
   writeFileSync(outPath, JSON.stringify(document))

@@ -1,0 +1,17 @@
+[package]
+name = "fea-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "SymCad FEA core: stiffness assembly and conjugate-gradient solve, compiled to WebAssembly."
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -105,14 +105,14 @@ const main = async () => {
       await client.evaluate(`document.querySelector('[data-command="home"]')?.click()`)
       await sleep(1300)
       const meshPositions = await client.evaluate(`(() => {
-        const rows = [...document.querySelectorAll('.tree-row[data-mesh-id]')]
+        const rows = [...document.querySelectorAll('.tree-mesh[data-mesh-id]')]
         const read = (property) => {
           const input = document.querySelector('[data-property="' + property + '"] input')
           return input ? Number(input.value) : null
         }
         const out = []
         for (const row of rows) {
-          row.click()
+          row.querySelector('.tree-mesh-name')?.click()
           out.push({ id: row.getAttribute('data-mesh-id'), y: read('position-y') })
         }
         return out

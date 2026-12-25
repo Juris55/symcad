@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { fileErrorMessage } from '../../i18n/fileErrors'
 import type { ImportedMesh } from '../../store/useToolStore'
 import { FEA_MATERIALS, analyzeStatic, type FeaResult } from '../../features/analysis/fea'
 import { analyzeMotion, type MotionBody, type MotionResult } from '../../features/simulation/motion'
 import { solvePoses, type Axis, type BodyBase, type Joint, type JointKind } from '../../features/assembly/kinematics'
+import { APP_VERSION } from '../../utils/appVersion'
 
 export interface SimulationExportRequest {
   data: string
@@ -321,7 +323,7 @@ export default function SimulationTab({ meshes, selectedId, onPose, onExport, on
         })
       } catch (error) {
         const thin = error instanceof Error && (error as { code?: string }).code === 'too-thin'
-        errors[entry.id] = thin ? tx('sim_too_thin') : `${tx('sim_failed')}: ${error instanceof Error ? error.message : ''}`
+        errors[entry.id] = thin ? tx('sim_too_thin') : `${tx('sim_failed')}: ${fileErrorMessage(error, t)}`
       }
     }
     return { next, errors }
@@ -510,7 +512,7 @@ export default function SimulationTab({ meshes, selectedId, onPose, onExport, on
 <h2>${escapeHtml(tx('sim_section_motion'))}</h2>${motionSection}
 <h2>${escapeHtml(tx('sim_check_limits'))}</h2><p>${escapeHtml(motionRun ? (limitHits === 0 ? tx('sim_limits_ok') : tx('sim_limits_hit', { count: limitHits })) : tx('sim_no_motion'))}</p>
 <p style="font-size:11.5px;color:#5b6675">${escapeHtml(tx('sim_disclaimer'))}</p>
-<footer>SymCad 0.13.76 · ${escapeHtml(tx('sim_report_title'))}</footer></body></html>`
+<footer>SymCad ${APP_VERSION} · ${escapeHtml(tx('sim_report_title'))}</footer></body></html>`
   }
 
   const exportReport = () => {

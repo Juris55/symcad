@@ -215,6 +215,11 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
   }
   const sideLabel = (side: 'top' | 'bottom') =>
     t(side === 'bottom' ? 'ui.solid_hole_rim_bottom' : 'ui.solid_hole_rim_top')
+  /** Translated edge name; the detector stores a plain "Edge N" label. */
+  const edgeName = (edge: (typeof edges)[number]) => {
+    const id = /(\d+)$/.exec(edge.id)?.[1] ?? /(\d+)$/.exec(edge.label)?.[1]
+    return id ? t('ui.solid_edge_number', { number: id, defaultValue: edge.label }) : edge.label
+  }
   // The edge list stays visible with a seat on: the part outline is still an
   // edge the user rounds, and hiding the list made a disc impossible to round.
   const rimPanelRef = useRef<HTMLDivElement | null>(null)
@@ -928,7 +933,7 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
                       onClick={() => toggleSelected(edge.id, isInnerEdge(edge) ? 'inner' : 'outer')}
                     >
                       <i className={isInnerEdge(edge) ? 'inner' : 'outer'} />
-                      <span>{hole?.label ?? edge.label}</span>
+                      <span>{hole?.label ?? edgeName(edge)}</span>
                       <small>
                         {(edge.length / unit).toFixed(1)} mm · {sideLabel(hole?.side ?? edgeSideOf(edge))} · {isInnerEdge(edge) ? t('ui.solid_side_inner') : t('ui.solid_side_outer')}
                       </small>
@@ -963,7 +968,7 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
                 return (
                   <div className="solid-feature-edge-row" key={id}>
                     <EdgeSizeField
-                      label={edge ? edgeHole(edge)?.label ?? edge.label : id}
+                      label={edge ? edgeHole(edge)?.label ?? edgeName(edge) : id}
                       value={edgeSizes[id] ?? options.size}
                       onCommit={(value) => setEdgeSize(id, value)}
                     />
@@ -971,7 +976,7 @@ export default function SolidFeatureDialog({ kind, hasGenerator, partKind, previ
                       type="button"
                       className={`solid-side-toggle ${side}`}
                       title={t('ui.solid_edge_side')}
-                      aria-label={`${edge?.label ?? id} ${side === 'outer' ? t('ui.solid_side_outer') : t('ui.solid_side_inner')}`}
+                      aria-label={`${edge ? edgeHole(edge)?.label ?? edgeName(edge) : id} ${side === 'outer' ? t('ui.solid_side_outer') : t('ui.solid_side_inner')}`}
                       disabled={locked}
                       onClick={() => {
                         if (locked) return

@@ -1,6 +1,7 @@
 import type { BufferGeometry } from 'three'
 import { recognizeSurfaces } from './brep'
 import { customTools, type ToolSpec } from './toolLibrary'
+import { gcodeT } from './gcodeText'
 
 /**
  * 2.5D milling: facing, contour and drilling, with a G-code writer for the
@@ -272,7 +273,7 @@ export function planCam(meshes: Array<{ name: string; geometry: BufferGeometry }
         flip = !flip
       }
       moves.push({ x: moves[moves.length - 1].x, y: moves[moves.length - 1].y, z: safeZ, rapid: true })
-      ops.push({ kind: 'face', label: `${mesh.name} · face`, layer: 'FACE', moves })
+      ops.push({ kind: 'face', label: `${mesh.name} · ${gcodeT('ui.man_face')}`, layer: 'FACE', moves })
     }
 
     if (options.ops.contour && tool.kind !== 'drill') {
@@ -286,7 +287,7 @@ export function planCam(meshes: Array<{ name: string; geometry: BufferGeometry }
         moves.push({ x: path[0][0], y: path[0][1], z })
       }
       moves.push({ x: path[0][0], y: path[0][1], z: safeZ, rapid: true })
-      ops.push({ kind: 'contour', label: `${mesh.name} · contour`, layer: 'CUT', moves })
+      ops.push({ kind: 'contour', label: `${mesh.name} · ${gcodeT('ui.man_contour')}`, layer: 'CUT', moves })
     }
 
     if (options.ops.drill) {
@@ -302,7 +303,7 @@ export function planCam(meshes: Array<{ name: string; geometry: BufferGeometry }
           moves.push({ x: hole.x, y: hole.y, z: safeZ, rapid: true })
         }
       }
-      if (moves.length) ops.push({ kind: 'drill', label: `${mesh.name} · drill`, layer: 'DRILL', moves })
+      if (moves.length) ops.push({ kind: 'drill', label: `${mesh.name} · ${gcodeT('ui.man_drill')}`, layer: 'DRILL', moves })
     }
   }
 
@@ -353,7 +354,8 @@ export function toGcode(job: CamJob, post: PostKind, name = 'SYMCAD'): { text: s
   const safeZ = Math.max(job.stock.top + 5, ...job.ops.flatMap((op) => op.moves.map((move) => move.z)))
   lines.push(`G0 Z${num(safeZ)}`)
   for (const op of job.ops) {
-    lines.push('', `( ${op.label} )`, `; layer ${op.layer}`)
+    const layer = gcodeT(op.kind === 'face' ? 'ui.man_face' : op.kind === 'contour' ? 'ui.man_contour' : 'ui.man_drill')
+    lines.push('', `( ${op.label} )`, `; ${gcodeT('ui.gcode_layer')}: ${layer}`)
     for (const move of op.moves) {
       lines.push(`${move.rapid ? 'G0' : 'G1'} X${num(move.x)} Y${num(move.y)} Z${num(move.z)}${move.rapid ? '' : ` F${job.feed}`}`)
     }

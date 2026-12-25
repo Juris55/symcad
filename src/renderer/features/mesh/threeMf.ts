@@ -1,5 +1,6 @@
 import { Mesh, Object3D } from 'three'
 import { MILLIMETRES_PER_UNIT } from './meshIo'
+import { fileError } from '../../i18n/fileErrors'
 
 /** Stored (uncompressed) ZIP entry writer, enough for an OPC 3MF package. */
 interface ZipEntry {
@@ -153,7 +154,7 @@ export function export3mfBase64(objects: Object3D[]): string {
       nonIndexed.dispose()
     })
   }
-  if (!buildItems.length) throw new Error('The 3MF file contains no triangles.')
+  if (!buildItems.length) throw fileError('file_err_3mf_no_triangles')
 
   const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">SymCad</metadata><resources>${objectXml.join('')}</resources><build>${buildItems.join('')}</build></model>`
   const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`

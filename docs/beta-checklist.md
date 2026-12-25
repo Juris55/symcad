@@ -40,6 +40,9 @@ focused development session like the ones that produced 0.13.75.
 - [x] Chromium background throttling disabled for the main window (long model builds no longer freeze when the window is covered)
 - [ ] No known data-loss or "part disappears" bugs left open (none found by the current suites)
 - [x] Memory does not grow without bound (30-minute soaks stayed flat)
+- [x] Nested assembly tree (rename, drag move, drag nesting) and tutorial model download (progress counter, Retry button) covered by browser e2e `npm run test:assembly-tree-model`
+- [x] Browser renderer build (`npm run build:web`) checked in Chrome against `out/web/`: real file chooser open, Ctrl+S download with clean file names, base64 export, library category persisted in localStorage and shown after reload, autosave round-trip and restore after reload; STEP/IGES added to the browser mesh picker; Electron bridge untouched
+- [x] Precise AutoTrace detects lines, circles, key points and main dimensions from an attached sketch/drawing; summary and messages translated in all eight languages; unit tests green
 
 ## 3. Packaging and platforms
 
@@ -52,12 +55,13 @@ focused development session like the ones that produced 0.13.75.
 - [ ] Linux AppImage/.deb built and started on a real Linux desktop
 - [ ] macOS app built and started on a real Mac
 - [ ] Code signing certificates (Windows Authenticode, Apple Developer ID)
+- [ ] Verify the published GitHub release download of tutorial model parts on a clean machine (needs published assets)
 
 ## 4. Updates and support
 
 - [x] Update check (JSON manifest or `github:owner/repo`), notes and download link
 - [x] Manifest generator and release workflow
-- [ ] In-app download with progress and "show in folder"
+- [x] In-app download with progress (`downloadUpdate` in `src/main/index.ts`)
 - [x] Diagnostics report (version, platform, screen, browser, timezone) with copy button
 - [x] Public support channel: WhatsApp group (built into the report dialog, editable in Settings → Reports)
 - [ ] E-mail relay: FormSubmit needs a one-time mailbox activation, and TLS interception on the development machine blocks it (`UNABLE_TO_VERIFY_LEAF_SIGNATURE`); kept only as a fallback
@@ -66,8 +70,8 @@ focused development session like the ones that produced 0.13.75.
 
 - [x] `THIRD_PARTY_NOTICES.txt` generated from the dependency tree (all permissive)
 - [x] GNU GPL v3.0 licence added (`LICENSE`); proprietary EULA draft superseded
-- [ ] Privacy policy finalised (draft in `docs/PRIVACY-draft.md`)
-- [ ] Confirm rights for the bundled sample model (`assets/models/truck`) and icons
+- [x] Privacy policy finalised in `docs/PRIVACY.md` (publisher must still add its legal name and e-mail before paid distribution)
+- [ ] Confirm rights for the downloadable sample model (`content/models/truck`) and icons
 - [ ] Payment provider, VAT/receipts, refund policy
 - [x] No licence keys or account activation: SymCad is free software under GPL-3.0
 

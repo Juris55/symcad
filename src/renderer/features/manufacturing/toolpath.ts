@@ -1,6 +1,7 @@
 import { cuttingSuggestion, sheetMaterialById } from './materials'
 import { toolById, toolChangeLines, type ToolChangeMode, type ToolSpec } from './toolLibrary'
 import { SETUP_NOTES, type FurnitureOp, type FurnitureSetup } from './furniture'
+import { gcodeT } from './gcodeText'
 
 /**
  * Multi-setup, multi-tool G-code writer for furniture operations.
@@ -194,9 +195,9 @@ export function buildFurnitureProgram(
   const material = sheetMaterialById(materialId)
   const warnings: string[] = []
   const lines: string[] = [
-    `; SymCad furniture program — ${name}`,
-    `; material: ${material.id}, ${material.group}, ${ops.length} operations`,
-    `; post: ${settings.post}, tool change: ${settings.toolChange}`,
+    `; ${gcodeT('ui.gcode_program_furniture', { name })}`,
+    `; ${gcodeT('ui.gcode_material_label')}: ${gcodeT(material.labelKey)}, ${gcodeT(`ui.tool_group_${material.group}`)}, ${ops.length} ${gcodeT('ui.gcode_operations')}`,
+    `; ${gcodeT('ui.gcode_post')}: ${gcodeT(`ui.cam_post_${settings.post}`)}, ${gcodeT('ui.gcode_tool_change')}: ${gcodeT(`ui.furn_change_${settings.toolChange}`)}`,
     'G21', 'G90', 'G94', 'G17',
   ]
   if (settings.workOffset) lines.push('G54')
@@ -217,10 +218,10 @@ export function buildFurnitureProgram(
     if (!setupOps.length) continue
     const note = notes.get(setup)
     setups.set(setup, { setup, rotation: note?.rotation ?? 0, ops: setupOps.length })
-    lines.push('', `; ===== setup ${setup} (${(note?.rotation ?? 0)}°) =====`)
+    lines.push('', `; ===== ${gcodeT('ui.gcode_setup')}: ${gcodeT(note?.labelKey ?? 'ui.furn_setup_top')} (${(note?.rotation ?? 0)}°) =====`)
     if (setup !== 'top') {
-      lines.push(`; rotate the part ${Math.abs(note?.rotation ?? 0)}° and clamp it on the edge fixture`)
-      lines.push(`; horizontal drilling: ${setupOps.filter((op) => op.orientation === 'horizontal').length} holes`)
+      lines.push(`; ${gcodeT('ui.gcode_rotate_part', { angle: Math.abs(note?.rotation ?? 0) })}`)
+      lines.push(`; ${gcodeT('ui.gcode_horizontal_holes', { count: setupOps.filter((op) => op.orientation === 'horizontal').length })}`)
     }
     if (settings.returnHome) lines.push('G0 X0 Y0', `G0 Z${fmt(settings.safeZ)}`)
 

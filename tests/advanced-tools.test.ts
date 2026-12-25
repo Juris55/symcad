@@ -17,6 +17,7 @@ import { buildDrawingSheet, bomToCsv, drawingToDxf, drawingToPdf, drawingToPdfPa
 import { encodePdfText, pdfFont } from '../src/renderer/features/drawings/pdfFont'
 import { mergedResources } from '../src/renderer/i18n'
 import type { FeatureOp } from '../src/renderer/features/geometry/featureTree'
+import { APP_VERSION } from '../src/renderer/utils/appVersion'
 
 const box = () => new BoxGeometry(20, 10, 30)
 
@@ -38,7 +39,7 @@ describe('STEP and IGES exchange', () => {
     const iges = exportIges([{ name: 'Box', geometry: box() }], { name: 'Test' })
     expect(iges).toContain('106')
     expect(iges).toContain('6HSymCad')
-    expect(iges).toContain('14HSymCad 0.13.76')
+    expect(iges).toContain(`14HSymCad ${APP_VERSION}`)
     expect(iges).not.toContain('7HSymCad')
     expect(iges).not.toContain('12HSymCad')
     const imported = importIges(iges)

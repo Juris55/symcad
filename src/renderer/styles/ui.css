@@ -553,6 +553,51 @@ option {
 .tree-mesh .tree-row-action { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; padding: 2px; }
 .tree-mesh .tree-row-action:hover { color: var(--text); }
 
+/* Visible assembly tree: assembly root, components and subassemblies. */
+.assembly-tree-panel { padding: 6px 6px 8px; border-bottom: 1px solid var(--border); }
+.assembly-tree-card { overflow: hidden; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius: 7px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.assembly-tree-heading { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
+.assembly-tree-card .tree-empty { padding: 4px 10px 8px; }
+.asm-tree-root { padding-bottom: 3px; }
+.asm-tree-row { display: flex; align-items: center; gap: 2px; min-height: 22px; padding-right: 6px; font-size: 11px; }
+.asm-tree-level-1 { padding-left: 14px; }
+.asm-tree-level-2 { padding-left: 28px; }
+.asm-tree-row.chosen { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.asm-tree-node-btn { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 22px; padding: 0 4px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+.asm-tree-node-btn:hover { color: var(--accent); }
+.asm-tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asm-tree-group-row .asm-tree-node-btn { font-weight: 600; }
+.asm-tree-count { flex: none; margin-left: auto; padding-left: 4px; font-size: 9.5px; color: var(--text-muted); }
+.asm-tree-mark { flex: none; font-size: 10px; opacity: 0.85; }
+.asm-tree-eye { flex: none; display: grid; place-items: center; padding: 2px; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; }
+.asm-tree-eye:hover { color: var(--text); }
+.asm-tree-rename-wrap { cursor: text; }
+.asm-tree-rename { flex: 1; min-width: 0; height: 19px; padding: 0 4px; border: 1px solid var(--accent); border-radius: 3px; background: var(--panel-bg); color: var(--text); font: inherit; font-size: 11px; outline: none; }
+.asm-tree-row[draggable="true"] { cursor: grab; }
+.asm-tree-row.drop-target { outline: 1px dashed var(--accent); outline-offset: -1px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.asm-tree-level-3 { padding-left: 42px; }
+.asm-tree-level-4 { padding-left: 56px; }
+.asm-tree-level-5 { padding-left: 70px; }
+.asm-tree-level-6 { padding-left: 84px; }
+.truck-load-backdrop { position: fixed; inset: 0; z-index: 650; display: grid; place-items: center; background: #05070ab8; backdrop-filter: blur(3px); }
+.truck-load-dialog { width: 380px; max-width: calc(100vw - 32px); background: var(--panel-bg); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 20px 80px #0007; overflow: hidden; }
+.truck-load-dialog > header { height: 62px; padding: 0 18px; display: flex; align-items: center; gap: 11px; border-bottom: 1px solid var(--border); }
+.truck-load-dialog > header > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.truck-load-dialog > header strong { font-size: 12px; }
+.truck-load-dialog > header small { font-size: 10px; color: var(--text-muted); }
+.truck-load-dialog > header > button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.truck-load-dialog > header > button:hover { background: var(--panel-hover); color: var(--text); }
+.truck-load-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+.truck-load-error { margin: 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, #ff6b6b 45%, var(--border)); border-radius: 5px; background: color-mix(in srgb, #ff6b6b 10%, transparent); color: #ffb4b4; font-size: 11px; line-height: 1.4; word-break: break-word; }
+.truck-load-track { height: 8px; border-radius: 99px; background: var(--panel-raised); border: 1px solid var(--border); overflow: hidden; }
+.truck-load-fill { height: 100%; border-radius: 99px; background: var(--accent); transition: width 120ms ease; }
+.truck-load-meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); }
+.truck-load-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.truck-load-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
+.truck-load-actions button:hover { background: var(--panel-hover); }
+.truck-load-actions .truck-load-primary { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.truck-load-actions .truck-load-primary:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+
 .browser-footer-count { margin-left: auto; font-size: 9.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
 
 .status-measure { color: var(--accent); }

@@ -1,5 +1,6 @@
 import { offsetPolygon } from './cam'
 import { laserPresetFor, sheetMaterialById, type SheetMaterial } from './materials'
+import { gcodeT } from './gcodeText'
 
 /**
  * Laser cutting and engraving.
@@ -264,8 +265,8 @@ export function laserGcode(job: LaserJob, name: string, post: LaserPost = 'grbl'
   const scale = job.options.powerScale
   const s = (pct: number) => Math.max(1, Math.round((Math.min(100, Math.max(1, pct)) / 100) * scale))
   const lines: string[] = [
-    `; SymCad laser — ${name}`,
-    `; ${job.material.id} ${job.options.thickness} mm · ${job.options.mode} · kerf ${job.options.kerf} mm · ${job.stats.powerPct} % / ${job.stats.speed} mm/min × ${job.stats.passes}`,
+    `; ${gcodeT('ui.gcode_program_laser', { name })}`,
+    `; ${gcodeT(job.material.labelKey)} ${job.options.thickness} mm · ${gcodeT(`ui.laser_mode_${job.options.mode}`)} · ${gcodeT('ui.gcode_kerf')} ${job.options.kerf} mm · ${job.stats.powerPct} % / ${job.stats.speed} mm/min × ${job.stats.passes}`,
     'G21', 'G90', 'G17', 'M5',
     `G0 Z${fmt(job.stats.focus === 0 ? 0 : -job.stats.focus)}`,
   ]
@@ -277,7 +278,7 @@ export function laserGcode(job: LaserJob, name: string, post: LaserPost = 'grbl'
     const power = s(op.powerPct)
     const beam = post === 'grbl-m3' || post === 'generic' ? 'M3' : 'M4'
     if (currentMode !== op.mode) {
-      lines.push(`; ${op.mode} layer`)
+      lines.push(`; ${gcodeT('ui.gcode_layer')}: ${gcodeT(`ui.laser_mode_${op.mode}`)}`)
       currentMode = op.mode
     }
     lines.push(`${beam} S${power}`)
@@ -327,9 +328,9 @@ export function laserPreviewSvg(job: LaserJob, light = false): string {
       + `<line x1="${pad}" y1="${fy.toFixed(2)}" x2="${(pad + width).toFixed(2)}" y2="${fy.toFixed(2)}" stroke="${light ? '#dbe3ee' : '#1e3a5f'}" stroke-width="0.4"/>`
   }).join('')
   const legend = [
-    { colour: colour.cut, label: 'cut' },
-    { colour: colour.engrave, label: 'engrave' },
-    { colour: colour.mark, label: 'mark' },
+    { colour: colour.cut, label: gcodeT('ui.laser_mode_cut') },
+    { colour: colour.engrave, label: gcodeT('ui.laser_mode_engrave') },
+    { colour: colour.mark, label: gcodeT('ui.laser_mode_mark') },
   ].map((item, index) => `<line x1="${(pad + index * 90).toFixed(2)}" y1="${(pad + height + 22).toFixed(2)}" x2="${(pad + index * 90 + 18).toFixed(2)}" y2="${(pad + height + 22).toFixed(2)}" stroke="${item.colour}" stroke-width="3" stroke-linecap="round"/>`
     + `<text x="${(pad + index * 90 + 24).toFixed(2)}" y="${(pad + height + 26).toFixed(2)}" fill="${light ? '#475569' : '#94a3b8'}" font-size="${Math.max(7, width / 70)}" font-family="Segoe UI, Arial">${item.label}</text>`).join('')
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${(width + pad * 2).toFixed(2)} ${(height + pad * 2 + 34).toFixed(2)}" width="100%" style="width:100%;height:auto;max-height:320px;display:block;background:${light ? '#f8fafc' : '#0b1220'};border-radius:6px">

@@ -1,4 +1,5 @@
 import { Euler, Matrix4 } from 'three'
+import { fileError } from '../../i18n/fileErrors'
 
 /**
  * URDF (Unified Robot Description Format) export for assemblies.
@@ -158,7 +159,7 @@ export function exportUrdf(parts: UrdfPart[], options: UrdfExportOptions = {}): 
     )
   }
 
-  if (!linkBlocks.length) throw new Error('There is no solid geometry to export.')
+  if (!linkBlocks.length) throw fileError('file_err_no_solid_to_export')
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Download, Loader2, RefreshCw, X } from 'lucide-react'
 import type { UpdateEvent } from '../../../shared/update'
+import { updateErrorText } from '../../i18n/updateErrors'
 
 /**
  * Background update notice. The main process checks the public download
@@ -79,7 +80,7 @@ export function UpdateBanner() {
         {event.kind === 'error' && (
           <>
             <strong>{t('ui.upd_banner_failed')}</strong>
-            <small>{event.error}</small>
+            <small>{updateErrorText(t, event.error)}</small>
           </>
         )}
       </div>

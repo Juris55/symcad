@@ -220,7 +220,7 @@ export function runRibbonEntry(entry: RibbonEntry, actions: RibbonActions, label
       primitiveBox: 'box', cylinder: 'cylinder', sphere: 'sphere', cone: 'cone', torus: 'torus', prism: 'prism',
       rib: 'rib',
       pipe: 'pipe',
-      nut: 'nut', gear: 'gear', pulley: 'pulley', universalHandle: 'universalHandle',
+      nut: 'nut', pulley: 'pulley', universalHandle: 'universalHandle',
     }
     if (generated[entry.key]) {
       actions.openPartBuilder(generated[entry.key])

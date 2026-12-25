@@ -24,7 +24,7 @@ const SUMMARY_KEY: Record<TutorialKind, string> = {
   measure: 's_measure', inspect: 's_inspect', search: 's_search',
   first: 's_first', reference: 's_reference', hinge: 's_hinges', holeMark: 's_hole_thread_mark', holeRemove: 's_hole_remove',
   holeShapes: 's_hole_shapes',
-  whatsNew: 's_whatsNew', whatsNew1376: 's_whatsNew_01376', new1376: 's_new_1376', mfgImage: 's_mfgImage',
+  whatsNew: 's_whatsNew', whatsNew1376: 's_whatsNew_01376', whatsNew1377: 's_whatsNew_01377', new1376: 's_new_1376', mfgImage: 's_mfgImage',
   mfgOverview: 's_manufacturing', mfgFlow: 's_mfgFlow', mfgParts: 's_furniturePreset',
   mfgSides: 's_furniturePreset', mfgDoors: 's_furniturePreset', mfgShelves: 's_furniturePreset',
   mfgHeight: 's_furnitureSize', mfgJoinery: 's_joinery', mfgSim: 's_cncSim',

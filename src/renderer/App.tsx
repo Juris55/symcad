@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LANGUAGES } from './i18n/languages'
 import {
@@ -7,6 +7,7 @@ import {
   PanelLeftClose, PanelRightClose, Pencil, Plus, Power, Redo2, Rocket, Rotate3D, Ruler, Save, Scissors, Search, Settings2, GitBranch, Trash2, Undo2, X, Sparkles,
 } from 'lucide-react'
 import { changeLanguage } from './i18n'
+import { fileError, fileErrorMessage } from './i18n/fileErrors'
 import { defaultThemeNames } from './i18n/ribbon'
 import { translatedAliases } from './i18n/aliases'
 import { viewportModeKey } from './i18n/labels'
@@ -32,9 +33,11 @@ import type { PrintPlane } from './features/mesh/meshIo'
 import AiDialog, { type AiDialogMode } from './features/ai/AiDialog'
 import { useAiJobStore, subscribeAiJob } from './features/ai/useAiJobStore'
 import LibraryDialog from './components/library/LibraryDialog'
+import TruckLoadDialog from './components/library/TruckLoadDialog'
 import AssemblyKitsDialog from './components/assembly/AssemblyKitsDialog'
 import AssemblyToolsDialog, { type AssemblyDialogMode } from './components/assembly/AssemblyToolsDialog'
 import { magneticSnap, mirrorTransform, withoutSubassembly, type AssemblyAxis } from './features/assembly/tools'
+import { isDescendantGroup, withAssemblyParent } from './features/assembly/tree'
 import { assemblyKitById } from './features/assembly/kits'
 import type { LibraryItem } from '../shared/ipc'
 import { defaultPart, parseSymCadDocument, serializeSymCadDocument, SymCadDocumentError, type PartDimension } from './features/geometry/model'
@@ -48,13 +51,14 @@ import { printedBoxSpec } from './features/geometry/printedEnclosure'
 import { sheetMetalDxf } from './features/geometry/sheetMetal'
 import { rebuildFromFeatures, FEATURE_TREE_PRESETS, featureTreeForGenerator, gearTreeFeatures, pulleyTreeFeatures, importedModelFeature, importedGeometryFeature, updateImportedFeatureGeometry, registerImportedModel, type FeatureOp, type FeatureTreePreset } from './features/geometry/featureTree'
 import FeatureTreePanel from './components/solid/FeatureTreePanel'
+import AssemblyTreePanel from './components/assembly/AssemblyTreePanel'
 import SolidColorsPanel from './components/solid/SolidColorsPanel'
 import SkeletonViewDialog from './components/solid/SkeletonViewDialog'
 import SurfaceToolsDialog from './components/solid/SurfaceToolsDialog'
 import SheetToolsDialog from './components/solid/SheetToolsDialog'
 import { applySurfaceOp, type SurfaceOpKind, type SurfaceOpParams } from './features/geometry/surfaceOps'
 import { applyTabAndSlot, cutVent, type SheetApplyParams, type SheetToolKind } from './features/geometry/sheetTools'
-import { solidColorOf, type SolidColorMode } from './features/geometry/solidColors'
+import type { SolidColorMode } from './features/geometry/solidColors'
 import type { UserParameter } from './features/parameters/parameters'
 import { buildMeshWithParameters } from './features/parameters/apply'
 import type { CameraPose, NamedView } from './features/view/views'
@@ -68,12 +72,13 @@ import ProblemReportDialog from './components/report/ProblemReportDialog'
 import UpdateBanner from './components/update/UpdateBanner'
 import WebsiteDialog from './components/website/WebsiteDialog'
 import DonateDialog from './components/donate/DonateDialog'
-import { buildSteps } from './features/geometry/buildSteps'
+import { buildSteps, stepNoteKey } from './features/geometry/buildSteps'
 import { DRAWING_PARTS, type DrawingPartKind } from './features/geometry/drawingParts'
 import type { GearPresetKind } from './features/geometry/gearParts'
 import type { PulleyPresetKind } from './features/geometry/pulleyPresets'
 import PartBuilderDialog from './components/parts/PartBuilderDialog'
 import StartScreen from './components/start/StartScreen'
+import { isWebBuild } from './utils/platform'
 import SolidFeatureDialog from './components/solid/SolidFeatureDialog'
 import TextOnBodyDialog from './components/solid/TextOnBodyDialog'
 import SplitMeshDialog from './components/solid/SplitMeshDialog'
@@ -477,8 +482,6 @@ export default function App() {
   const [reportProject, setReportProject] = useState<string | null>(null)
   const [aiMode, setAiMode] = useState<AiDialogMode | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
-  const [treeQuery, setTreeQuery] = useState('')
-  const [treeColor, setTreeColor] = useState('all')
   /** Solid part colours section in the properties panel, opened from the ribbon. */
   const [solidColorMode, setSolidColorMode] = useState<SolidColorMode>('single')
   const [assemblyKitsOpen, setAssemblyKitsOpen] = useState(false)
@@ -527,6 +530,7 @@ export default function App() {
   const [patternAnchor, setPatternAnchor] = useState<{ left: number; top: number } | null>(null)
   const [builderEditId, setBuilderEditId] = useState<string | null>(null)
   const [toast, setToast] = useState('')
+  const [truckLoad, setTruckLoad] = useState<{ loaded: number; total: number; error: string | null } | null>(null)
   /** Set while a heavy boolean rebuild runs, so the window explains the pause. */
   const [heavyJob, setHeavyJob] = useState<string | null>(null)
   const pendingRegeneration = useRef<{ target: ImportedMesh; params: Record<string, number>; meta?: Record<string, string> } | null>(null)
@@ -608,6 +612,10 @@ export default function App() {
   const canRedo = usePartStore((state) => state.canRedo)
   const undo = usePartStore((state) => state.undo)
   const redo = usePartStore((state) => state.redo)
+  const meshCanUndo = useMeshStore((state) => state.past.length > 0)
+  const meshCanRedo = useMeshStore((state) => state.future.length > 0)
+  const canUndoAny = canUndo || meshCanUndo
+  const canRedoAny = canRedo || meshCanRedo
 
   useEffect(() => {
     const localized = i18n.getFixedT(store.language)
@@ -757,7 +765,7 @@ export default function App() {
   // First successful run: put a SymCad shortcut (with the logo) on the desktop
   // once, so the app can be started again with one click.
   useEffect(() => {
-    if (localStorage.getItem('symcad-shortcut-offered')) return
+    if (isWebBuild() || localStorage.getItem('symcad-shortcut-offered')) return
     localStorage.setItem('symcad-shortcut-offered', '1')
     void (async () => {
       try {
@@ -1059,6 +1067,7 @@ export default function App() {
   }, [])
 
   const createShortcut = async (target: 'desktop' | 'startmenu') => {
+    if (isWebBuild()) { setToast(t('ui.web_desktop_only')); return }
     try {
       const result = target === 'desktop' ? await window.symcad.createDesktopShortcut() : await window.symcad.createStartMenuShortcut()
       setToast(result.success ? `${t('ui.launcher_created')} — ${result.message}` : `${t('ui.launcher_failed')} — ${result.message}`)
@@ -1180,7 +1189,7 @@ export default function App() {
       const result = await window.symcad.openMeshFile()
       if (result.canceled || !result.dataBase64) return false
       const name = result.fileName || result.filePath?.split(/[\\/]/).pop() || 'mesh.stl'
-      if (!meshFormat(name)) throw new Error(`Unsupported file type: ${name}`)
+      if (!meshFormat(name)) throw fileError('file_err_unsupported_type', { name })
       const geometry = await parseMeshFileAsync(name, fromBase64(result.dataBase64))
       const triangles = Math.round((geometry.getAttribute('position')?.count ?? 0) / 3)
       // An STL can hold a whole set of bodies. Put each loose shell in the tree
@@ -1216,7 +1225,7 @@ export default function App() {
       return true
     } catch (error) {
       console.error('SymCad mesh import failed', error)
-      reportError(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
+      reportError(`${t('ui.toast_import_failed')}: ${fileErrorMessage(error, t)}`)
       return false
     }
   }
@@ -1277,13 +1286,13 @@ export default function App() {
       const result = await window.symcad.openMeshFile()
       if (result.canceled || !result.dataBase64) return
       const name = result.fileName || 'Part'
-      if (!meshFormat(name)) throw new Error(`Unsupported file type: ${name}`)
+      if (!meshFormat(name)) throw fileError('file_err_unsupported_type', { name })
       const parsed = createImportedMesh(name, await parseMeshFileAsync(name, fromBase64(result.dataBase64)), { centerOnBed: true })
       useLibraryStore.getState().addItem(parsed.name, categoryId, meshToBase64(parsed))
       setToast(t('ui.library_saved'))
     } catch (error) {
       console.error('SymCad library import failed', error)
-      reportError(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
+      reportError(`${t('ui.toast_import_failed')}: ${fileErrorMessage(error, t)}`)
     }
   }
 
@@ -1311,7 +1320,7 @@ export default function App() {
         }
         const kind = spec.kind as GeneratedPartKind
         const geometry = buildGeneratedPart(kind, spec.params, spec.meta ?? {})
-        if ((geometry.getAttribute('position')?.count ?? 0) === 0) throw new Error('empty geometry')
+        if ((geometry.getAttribute('position')?.count ?? 0) === 0) throw fileError('file_err_empty_geometry')
         const built = {
           ...createImportedMesh(displayName, geometry),
           generator: { kind, params: { ...spec.params }, meta: { ...(spec.meta ?? {}) } },
@@ -1414,7 +1423,7 @@ export default function App() {
       setToast(`${t('ui.toast_import_ok')}: ${mesh.name} · ${t('ui.props_name')}/${t('app.dimensions')}`)
     } catch (error) {
       console.error('SymCad generated part failed', error)
-      reportError(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
+      reportError(`${t('ui.toast_import_failed')}: ${fileErrorMessage(error, t)}`)
     }
   }
 
@@ -1433,12 +1442,12 @@ export default function App() {
       const kit = assemblyKitById(kitId)
       if (!kit) return
       const parts = kit.build(params)
-      if (!parts.length) throw new Error('empty assembly')
+      if (!parts.length) throw fileError('file_err_empty_assembly')
       const built = parts.map((part) => {
         const geometry = part.spec
           ? buildGeneratedPart(part.spec.kind, part.spec.params, part.spec.meta ?? {})
           : part.geometry
-        if (!geometry || (geometry.getAttribute('position')?.count ?? 0) === 0) throw new Error('empty geometry')
+        if (!geometry || (geometry.getAttribute('position')?.count ?? 0) === 0) throw fileError('file_err_empty_geometry')
         const label = t(part.labelKey, { defaultValue: part.labelKey })
         const mesh = createImportedMesh(`${label}.stl`, geometry)
         if (part.spec) {
@@ -1466,7 +1475,7 @@ export default function App() {
       }))
     } catch (error) {
       console.error('SymCad assembly kit failed', error)
-      reportError(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
+      reportError(`${t('ui.toast_import_failed')}: ${fileErrorMessage(error, t)}`)
     }
   }
 
@@ -4002,7 +4011,7 @@ export default function App() {
       }
     } catch (error) {
       void window.symcad?.log?.('Export failed in the renderer', { kind, error: error instanceof Error ? error.message : String(error) })
-      reportError(t('ui.toast_export_failed'), `${kind.toUpperCase()} · ${error instanceof Error ? error.message : String(error)}`.slice(0, 200))
+      reportError(t('ui.toast_export_failed'), `${kind.toUpperCase()} · ${fileErrorMessage(error, t)}`.slice(0, 200))
     }
   }
 
@@ -4210,25 +4219,29 @@ export default function App() {
   }
 
   const insertTruckModel = async () => {
-    setToast(t('ui.ft_loading', { defaultValue: 'Loading model…' }))
+    const pieces = [
+      { key: 'truck-body', file: 'body', label: 'ui.ft_truck_body' },
+      { key: 'truck-wheel-0', file: 'wheel-0', label: 'ui.ft_truck_wheel' },
+      { key: 'truck-wheel-1', file: 'wheel-1', label: 'ui.ft_truck_wheel' },
+      { key: 'truck-wheel-2', file: 'wheel-2', label: 'ui.ft_truck_wheel' },
+      { key: 'truck-wheel-3', file: 'wheel-3', label: 'ui.ft_truck_wheel' },
+      { key: 'truck-antennas', file: 'antennas', label: 'ui.ft_truck_antennas' },
+    ]
+    let completed = 0
+    setToast('')
     try {
       const scale = 620 / 34765
       const tx = -8352 * scale
       const tz = 17382.5 * scale
-      const pieces = [
-        { key: 'truck-body', file: 'body', label: 'ui.ft_truck_body' },
-        { key: 'truck-wheel-0', file: 'wheel-0', label: 'ui.ft_truck_wheel' },
-        { key: 'truck-wheel-1', file: 'wheel-1', label: 'ui.ft_truck_wheel' },
-        { key: 'truck-wheel-2', file: 'wheel-2', label: 'ui.ft_truck_wheel' },
-        { key: 'truck-wheel-3', file: 'wheel-3', label: 'ui.ft_truck_wheel' },
-        { key: 'truck-antennas', file: 'antennas', label: 'ui.ft_truck_antennas' },
-      ]
       const ops: FeatureOp[] = new Array(pieces.length)
-      await Promise.all(pieces.map(async (piece, index) => {
-        const url = new URL(`../../assets/models/truck/${piece.file}.stl`, import.meta.url).href
-        const response = await fetch(url)
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        const geometry = await parseMeshFileAsync(`${piece.file}.stl`, new Uint8Array(await response.arrayBuffer()))
+      // Load one part at a time so the progress window can count the finished
+      // parts and the existing files are reused when the user retries.
+      for (const [index, piece] of pieces.entries()) {
+        setTruckLoad({ loaded: index, total: pieces.length, error: null })
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+        const result = await window.symcad.loadTutorialModel(piece.file)
+        if (!result.ok || !result.dataBase64) throw new Error(result.error || 'download-failed')
+        const geometry = await parseMeshFileAsync(`${piece.file}.stl`, fromBase64(result.dataBase64))
         // parseMeshFileAsync already stands the Z-up STL upright; the file uses
         // arbitrary units, so every piece gets the same scale and shift to keep
         // the split parts lined up exactly.
@@ -4240,18 +4253,21 @@ export default function App() {
         const op = importedModelFeature(piece.key)
         op.label = piece.label
         ops[index] = op
-      }))
+        completed = index + 1
+        setTruckLoad({ loaded: completed, total: pieces.length, error: null })
+      }
       const label = t('ui.ft_preset_truck', { defaultValue: 'Oshkosh M-ATV (STL, 1:10)' })
       const mesh = createImportedMesh(label, rebuildFromFeatures(ops))
       addMesh({ ...mesh, features: ops })
       setPartVisible(false)
       setSelection({ kind: 'mesh', id: mesh.id })
       setLibraryOpen(false)
+      setTruckLoad(null)
       setToast(`${t('ui.library_insert')}: ${label}`)
       window.setTimeout(() => requestView('fit'), 200)
     } catch (error) {
       console.error('SymCad truck import failed', error)
-      setToast(`${t('ui.toast_import_failed')}: ${error instanceof Error ? error.message : ''}`)
+      setTruckLoad({ loaded: completed, total: pieces.length, error: t('ui.ft_load_failed') })
     }
   }
 
@@ -4733,7 +4749,7 @@ export default function App() {
       // A malformed user file is an expected input error: show it as a toast
       // and keep the console clean (the browser audit treats error logs as bugs).
       console.warn('SymCad exchange import failed', error)
-      reportError(`${t('ui.adv_export_failed', { defaultValue: 'Eksports neizdevās' })}: ${error instanceof Error ? error.message : ''}`)
+      reportError(`${t('ui.adv_export_failed', { defaultValue: 'Eksports neizdevās' })}: ${fileErrorMessage(error, t)}`)
     }
   }
 
@@ -4875,6 +4891,58 @@ export default function App() {
     }
   }
 
+  /** Rename a subassembly on every component that belongs to it. */
+  const renameSubassembly = (id: string, name: string) => {
+    const trimmed = name.trim()
+    if (!trimmed) return
+    for (const mesh of meshes) {
+      const subassembly = mesh.assemblyInfo?.subassembly
+      if (!subassembly || subassembly.id !== id) continue
+      updateMesh(mesh.id, { assemblyInfo: { ...(mesh.assemblyInfo ?? {}), subassembly: { ...subassembly, name: trimmed } } })
+    }
+  }
+
+  /** Move one component into a subassembly, or to the root when `groupId` is null. */
+  const moveComponentToSubassembly = (meshId: string, groupId: string | null) => {
+    const mesh = meshes.find((entry) => entry.id === meshId)
+    if (!mesh) return
+    if (!groupId) {
+      updateMesh(mesh.id, { assemblyInfo: withoutSubassembly(mesh.assemblyInfo) })
+      return
+    }
+    const target = meshes.find((entry) => entry.assemblyInfo?.subassembly?.id === groupId)?.assemblyInfo?.subassembly
+    if (!target) return
+    const source = mesh.assemblyInfo?.subassembly
+    if (source?.id === groupId) return
+    updateMesh(mesh.id, { assemblyInfo: { ...(mesh.assemblyInfo ?? {}), subassembly: { ...target } } })
+    if (!source) return
+    // When the last member leaves a group, its nested groups move up one level
+    // instead of pointing at an id that no longer exists.
+    const remaining = meshes.some((entry) => entry.id !== meshId && entry.assemblyInfo?.subassembly?.id === source.id)
+    if (remaining) return
+    for (const other of meshes) {
+      const subassembly = other.assemblyInfo?.subassembly
+      if (!subassembly || subassembly.parentId !== source.id) continue
+      const next = withAssemblyParent(subassembly, source.parentId ?? null)
+      updateMesh(other.id, { assemblyInfo: { ...(other.assemblyInfo ?? {}), subassembly: next } })
+    }
+  }
+
+  /** Nest one subassembly inside another, or move it to the root when `parentId` is null. */
+  const moveSubassemblyToParent = (groupId: string, parentId: string | null) => {
+    if (parentId === groupId) return
+    if (parentId && isDescendantGroup(meshes, groupId, parentId)) {
+      setToast(t('ui.asm_sub_select'))
+      return
+    }
+    for (const mesh of meshes) {
+      const subassembly = mesh.assemblyInfo?.subassembly
+      if (!subassembly || subassembly.id !== groupId) continue
+      const next = withAssemblyParent(subassembly, parentId)
+      updateMesh(mesh.id, { assemblyInfo: { ...(mesh.assemblyInfo ?? {}), subassembly: next } })
+    }
+  }
+
   const dissolveSubassemblies = (ids: string[]) => {
     const affected = meshes.filter((mesh) => {
       const subId = mesh.assemblyInfo?.subassembly?.id
@@ -5001,7 +5069,7 @@ export default function App() {
           hint: `${t(`app.${tabKey}`, { defaultValue: tabKey })} · ${t(`app.${group.caption}`, { defaultValue: group.caption })}`,
           group: t('ui.palette_group_ribbon'),
           // Search also matches the same button in every other UI language.
-          keywords: `${entry.key} ${entry.name} ${tabKey} ${translatedAliases(`app.${entry.key}`)} ${translatedAliases(`app.${tabKey}`)}`,
+          keywords: `${entry.key} ${entry.name} ${tabKey} ${translatedAliases(`app.${entry.key}`)} ${translatedAliases(`app.${tabKey}`)} ${translatedAliases(`app.${group.caption}`)}`,
           run: () => {
             setTab(tabKey)
             runRibbonEntry(entry, actions, `${label} · ${t('app.upcoming')}`)
@@ -5038,8 +5106,10 @@ export default function App() {
     { id: 'measure-plane-angle', label: t('ui.measure_plane_angle_mode'), group: t('ui.palette_group_tools'), run: () => startMeasure('planeAngle') },
     { id: 'clear-measure', label: t('ui.action_clear_measure'), group: t('ui.palette_group_tools'), run: clearMeasure },
     { id: 'fit', label: t('app.fitView'), hint: 'F', group: t('ui.palette_group_tools'), run: () => requestView('fit') },
-    { id: 'shortcut-desktop', label: t('ui.integration_desktop'), group: t('ui.palette_group_tools'), run: () => void createShortcut('desktop') },
-    { id: 'shortcut-startmenu', label: t('ui.integration_startmenu'), group: t('ui.palette_group_tools'), run: () => void createShortcut('startmenu') },
+    ...(isWebBuild() ? [] : [
+      { id: 'shortcut-desktop', label: t('ui.integration_desktop'), group: t('ui.palette_group_tools'), run: () => void createShortcut('desktop') },
+      { id: 'shortcut-startmenu', label: t('ui.integration_startmenu'), group: t('ui.palette_group_tools'), run: () => void createShortcut('startmenu') },
+    ]),
     { id: 'shortcuts', label: t('ui.shortcuts_title'), group: t('ui.palette_group_help'), keywords: translatedAliases('ui.shortcuts_title'), run: () => setShortcutsOpen(true) },
     { id: 'report-problem', label: t('ui.report_title'), hint: 'Ctrl+Shift+B', group: t('ui.palette_group_help'), keywords: `${translatedAliases('ui.report_title')} bug kļūda error problem problemе`, run: openProblemReport },
     { id: 'symcad-website', label: t('ui.site_help'), group: t('ui.palette_group_help'), keywords: `${translatedAliases('ui.site_help')} website vietne саит svetainė veebileht qr link saite`, run: () => setWebsiteOpen(true) },
@@ -5048,6 +5118,27 @@ export default function App() {
     { id: 'preset-compact', label: `${t('ui.layout_presets')}: ${t('ui.layout_preset_compact')}`, group: t('ui.palette_group_layout'), run: () => store.applyLayoutPreset('compact') },
     { id: 'preset-ai', label: `${t('ui.layout_presets')}: ${t('ui.layout_preset_ai')}`, group: t('ui.palette_group_layout'), run: () => store.applyLayoutPreset('aiFocused') },
     { id: 'preset-inspect', label: `${t('ui.layout_presets')}: ${t('ui.layout_preset_inspect')}`, group: t('ui.palette_group_layout'), run: () => store.applyLayoutPreset('inspect') },
+    // Sketch trees and solid trees from the object tree are searchable by name
+    // and by their translated titles in all eight UI languages.
+    ...savedSketches.map((saved) => ({
+      id: `tree-sketch-${saved.id}`,
+      label: saved.name,
+      hint: t('ui.sketch_open'),
+      group: t('ui.palette_group_sketch_trees'),
+      keywords: `${saved.name} ${saved.id} ${translatedAliases('ui.palette_group_sketch_trees')} ${translatedAliases('ui.tree_sketches')} ${translatedAliases('ui.sketch_open')} ${translatedAliases('app.sketch')}`,
+      run: () => openSavedSketch(saved.id),
+    })),
+    ...meshes.map((mesh) => ({
+      id: `tree-solid-${mesh.id}`,
+      label: meshLabel(mesh, t),
+      hint: t('ui.palette_group_solid_trees'),
+      group: t('ui.palette_group_solid_trees'),
+      keywords: `${meshLabel(mesh, t)} ${mesh.name} ${mesh.detail ?? ''} ${translatedAliases('ui.palette_group_solid_trees')} ${translatedAliases('ui.solid_color_bodies')} ${translatedAliases('ui.asm_tree_title')} ${translatedAliases('ui.tree_meshes')} ${translatedAliases('app.body')} ${translatedAliases('app.solid')}`,
+      run: () => {
+        setSelection({ kind: 'mesh', id: mesh.id })
+        useAppStore.getState().set('propertiesVisible', true)
+      },
+    })),
     ...ribbonPaletteCommands,
     ...SETTINGS_SECTIONS.map((item) => ({
       id: `settings-${item.id}`,
@@ -5169,6 +5260,20 @@ export default function App() {
     ))
   }
 
+  // Toolbar, palette and keyboard undo share one path: mesh operations first,
+  // then the parametric plate history.
+  const undoStep = () => {
+    const meshUndo = useMeshStore.getState().undo()
+    if (meshUndo) { restoreMeshSelection(meshUndo); setToast(t('app.undoMesh', { defaultValue: 'Detaļu operācija atmesta' })); return }
+    undo()
+  }
+
+  const redoStep = () => {
+    const meshRedo = useMeshStore.getState().redo()
+    if (meshRedo) { restoreMeshSelection(meshRedo); setToast(t('app.redoMesh', { defaultValue: 'Detaļu operācija atjaunota' })); return }
+    redo()
+  }
+
   // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -5194,23 +5299,17 @@ export default function App() {
       if (control && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         if (event.shiftKey) {
-          const meshRedo = useMeshStore.getState().redo()
-          if (meshRedo) { restoreMeshSelection(meshRedo); setToast(t('app.redoMesh', { defaultValue: 'Detaļu operācija atjaunota' })); return }
-          redo()
+          redoStep()
           return
         }
         // Mesh features (fillets, booleans, patterns) undo first, then the
         // parametric part history: the screenshot-solid session works either way.
-        const meshUndo = useMeshStore.getState().undo()
-        if (meshUndo) { restoreMeshSelection(meshUndo); setToast(t('app.undoMesh', { defaultValue: 'Detaļu operācija atmesta' })); return }
-        undo()
+        undoStep()
         return
       }
       if (control && event.key.toLowerCase() === 'y') {
         event.preventDefault()
-        const meshRedo = useMeshStore.getState().redo()
-        if (meshRedo) { restoreMeshSelection(meshRedo); setToast(t('app.redoMesh', { defaultValue: 'Detaļu operācija atjaunota' })); return }
-        redo()
+        redoStep()
         return
       }
       for (const action of SHORTCUT_ACTIONS) {
@@ -5299,20 +5398,10 @@ export default function App() {
     return labelKey ? t(labelKey) : key
   }
 
-  const treeColorGroups = (() => {
-    const groups = new Map<string, number>()
-    for (const mesh of meshes) {
-      const color = solidColorOf(mesh).toLowerCase()
-      groups.set(color, (groups.get(color) ?? 0) + 1)
-    }
-    return [...groups.entries()].map(([color, count]) => ({ color, count })).sort((a, b) => b.count - a.count)
-  })()
-  const treeNeedle = treeQuery.trim().toLowerCase()
-  const filteredTreeMeshes = meshes.filter((mesh) => {
-    if (treeColor !== 'all' && solidColorOf(mesh).toLowerCase() !== treeColor) return false
-    if (treeNeedle && !meshLabel(mesh, t).toLowerCase().includes(treeNeedle)) return false
-    return true
-  })
+  const treeSelectedMesh = selection.kind === 'mesh' ? meshes.find((mesh) => mesh.id === selection.id) ?? null : null
+  const treeSelectedSteps = treeSelectedMesh && !(treeSelectedMesh.features?.length) && treeSelectedMesh.generator
+    ? buildSteps(treeSelectedMesh.generator.kind as GeneratedPartKind, treeSelectedMesh.generator.params, treeSelectedMesh.generator.meta ?? {})
+    : []
 
   const treePanel = store.treeVisible ? (
     <aside key="tree-panel" className={`browser-panel dock-${store.treeDock}${store.treeFloating ? ' floating' : ''}`} style={store.treeFloating ? { left: store.treeFloatX, top: store.treeFloatY } : { width: store.treeWidth }}>
@@ -5411,88 +5500,39 @@ export default function App() {
           </div>
         ))}
         <div className="tree-divider" />
-        <div className="tree-filter" data-tree-filter style={{ padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <input
-            data-tree-search
-            value={treeQuery}
-            placeholder={t('ui.tree_search_placeholder')}
-            aria-label={t('ui.tree_search')}
-            onChange={(event) => setTreeQuery(event.target.value)}
-            style={{ width: '100%', boxSizing: 'border-box', fontSize: 12, padding: '3px 6px' }}
-          />
-          <select
-            data-tree-color-filter
-            value={treeColor}
-            onChange={(event) => setTreeColor(event.target.value)}
-            aria-label={t('ui.tree_color_filter')}
-            style={{ width: '100%', fontSize: 11, padding: '2px 4px' }}
-          >
-            <option value="all">{t('ui.tree_color_all', { count: meshes.length })}</option>
-            {treeColorGroups.map((group) => (
-              <option key={group.color} value={group.color}>{t('ui.tree_color_group', { color: group.color, count: group.count })}</option>
-            ))}
-          </select>
-        </div>
-        <div className="tree-section-label">{t('ui.tree_meshes')}<span className="tree-count">{filteredTreeMeshes.length}</span></div>
-        {meshes.length === 0 && <div className="tree-empty">{t('ui.tree_no_meshes')}</div>}
-        {meshes.length > 0 && filteredTreeMeshes.length === 0 && <div className="tree-empty" data-tree-empty>{t('ui.tree_no_match')}</div>}
-        {filteredTreeMeshes.map((mesh, index) => {
-          const chosen = selection.kind === 'mesh' && selection.id === mesh.id
-          const features = mesh.features ?? []
-          const steps = !features.length && mesh.generator
-            ? buildSteps(mesh.generator.kind as GeneratedPartKind, mesh.generator.params, mesh.generator.meta ?? {})
-            : []
-          const subassembly = mesh.assemblyInfo?.subassembly
-          const firstOfSubassembly = Boolean(subassembly) && !filteredTreeMeshes.slice(0, index).some((entry) => entry.assemblyInfo?.subassembly?.id === subassembly?.id)
-          const hiddenByAlt = altHidden.includes(mesh.id)
-          return (
-            <Fragment key={mesh.id}>
-              {firstOfSubassembly && subassembly && (
-                <div className="tree-row tree-child tree-subassembly" data-subassembly-id={subassembly.id} data-subassembly-name={subassembly.name} title={t('ui.asm_sub_label')}>
-                  <Layers3 size={14} className="tree-icon-cyan" /><span>{subassembly.name}</span>
-                  <span className="tree-count">{filteredTreeMeshes.filter((entry) => entry.assemblyInfo?.subassembly?.id === subassembly.id).length}</span>
-                </div>
-              )}
-              <div
-                className={`tree-row tree-child tree-mesh${chosen ? ' chosen' : ''}${subassembly ? ' tree-subassembly-member' : ''}${hiddenByAlt ? ' alt-hidden' : ''}`}
-                data-mesh-id={mesh.id}
-                data-alt-hidden={hiddenByAlt ? 'true' : undefined}
-                data-flexible={mesh.assemblyInfo?.flexible ? 'true' : undefined}
-                data-magnetic-target={mesh.assemblyInfo?.magnetic?.targetId ?? undefined}
-              >
-                <button type="button" className="tree-mesh-name" title={meshLabel(mesh, t)} onClick={() => { setSelection({ kind: 'mesh', id: mesh.id }); useAppStore.getState().set('propertiesVisible', true) }}>
-                  <span className="tree-color-dot" data-tree-color={mesh.id} style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: solidColorOf(mesh), border: '1px solid rgba(0,0,0,0.25)', flex: '0 0 auto' }} />
-                  <Layers3 size={14} className="tree-icon-cyan" /><span>{meshLabel(mesh, t)}</span>
-                  {mesh.assemblyInfo?.flexible && <span data-flex-marker title={t('ui.asm_flexible_label')} style={{ fontSize: 10, opacity: 0.85 }}>≈</span>}
-                  {mesh.assemblyInfo?.magnetic && <span data-magnetic-marker title={t('ui.asm_magnetic_mark')} style={{ fontSize: 10, opacity: 0.85 }}>⇄</span>}
-                </button>
-                <button type="button" className="tree-row-action" title={t('ui.props_visible')} onClick={() => updateMesh(mesh.id, { visible: !mesh.visible })}>
-                  {mesh.visible ? <Eye size={13} /> : <EyeOff size={13} />}
-                </button>
-                <button type="button" className="tree-row-action" title={t('ui.props_duplicate')} onClick={() => duplicateSelectedMesh(mesh)}>
-                  <Copy size={13} />
-                </button>
-                <button type="button" className="tree-row-action" title={t('ui.props_delete')} onClick={() => { removeMesh(mesh.id); if (selection.kind === 'mesh' && selection.id === mesh.id) setSelection({ kind: 'body' }) }}><Trash2 size={13} /></button>
+        <AssemblyTreePanel
+          meshes={meshes}
+          selectedId={selection.kind === 'mesh' ? selection.id : null}
+          documentName={documentName}
+          altHidden={altHidden}
+          onSelect={(id) => {
+            setSelection({ kind: 'mesh', id })
+            useAppStore.getState().set('propertiesVisible', true)
+          }}
+          onToggleVisible={(id) => {
+            const mesh = meshes.find((entry) => entry.id === id)
+            if (mesh) updateMesh(id, { visible: !mesh.visible })
+          }}
+          onRenameSubassembly={renameSubassembly}
+          onMoveComponent={moveComponentToSubassembly}
+          onMoveSubassembly={moveSubassemblyToParent}
+        />
+        {treeSelectedMesh && (treeSelectedMesh.features?.length ?? 0) > 0 && (
+          <div className="tree-feature-host">
+            <FeatureTreePanel mesh={treeSelectedMesh} onChange={(ops) => applyFeatureTree(treeSelectedMesh, ops)} />
+          </div>
+        )}
+        {treeSelectedMesh && !((treeSelectedMesh.features?.length ?? 0) > 0) && treeSelectedSteps.length > 0 && (
+          <div className="tree-feature-list">
+            {treeSelectedSteps.map((step, index) => (
+              <div key={`${step.key}-${index}`} className="tree-feature-row">
+                <span className="tree-feature-index">{index + 1}</span>
+                <span>{t(step.key)}</span>
+                {step.note && <small>{stepNoteKey(step.note) ? t(stepNoteKey(step.note)!) : step.note}</small>}
               </div>
-              {chosen && features.length > 0 && (
-                <div className="tree-feature-host">
-                  <FeatureTreePanel mesh={mesh} onChange={(ops) => applyFeatureTree(mesh, ops)} />
-                </div>
-              )}
-              {chosen && features.length === 0 && steps.length > 0 && (
-                <div className="tree-feature-list">
-                  {steps.map((step, index) => (
-                    <div key={`${step.key}-${index}`} className="tree-feature-row">
-                      <span className="tree-feature-index">{index + 1}</span>
-                      <span>{t(step.key)}</span>
-                      {step.note && <small>{step.note}</small>}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Fragment>
-          )
-        })}
+            ))}
+          </div>
+        )}
         <div className="tree-add"><button type="button" onClick={() => void importMesh()}><Plus size={13} />{t('ui.action_import_mesh')}</button></div>
       </div>
       <div className="browser-footer"><span className="green-dot" />{t('app.ready')}<span className="browser-footer-count">{t(viewportModeKey(viewportMode))}</span></div>
@@ -6072,8 +6112,8 @@ export default function App() {
           </div>
           <div className="property-section">
             <div className="property-heading">{t('app.modify')}<ChevronDown size={13} /></div>
-            <button type="button" className="property-action" onClick={undo} disabled={!canUndo}><Undo2 size={14} />{t('app.undo', { defaultValue: 'Undo' })}</button>
-            <button type="button" className="property-action" onClick={redo} disabled={!canRedo}><Redo2 size={14} />{t('app.redo', { defaultValue: 'Redo' })}</button>
+            <button type="button" className="property-action" onClick={undoStep} disabled={!canUndoAny}><Undo2 size={14} />{t('app.undo', { defaultValue: 'Undo' })}</button>
+            <button type="button" className="property-action" onClick={redoStep} disabled={!canRedoAny}><Redo2 size={14} />{t('app.redo', { defaultValue: 'Redo' })}</button>
             <button type="button" className="property-action" onClick={() => setAiMode('text')}><Ruler size={14} />{t('ui.ai_text')}</button>
           </div>
         </>
@@ -6182,7 +6222,7 @@ export default function App() {
           onImport={() => { void importMesh().then((imported) => { if (imported) dismissStartScreen() }) }}
           onLibrary={() => { dismissStartScreen(); setLibraryOpen(true) }}
           onTutorial={() => { dismissStartScreen(); setTutorialTopic(null); setTutorialCenterOpen(true) }}
-          onWhatsNew={() => { dismissStartScreen(); setTutorialTopic('whats-new-01376'); setTutorialCenterOpen(true) }}
+          onWhatsNew={() => { dismissStartScreen(); setTutorialTopic('whats-new-01377'); setTutorialCenterOpen(true) }}
           onDonate={() => { dismissStartScreen(); setDonateOpen(true) }}
           onReference={() => { void addReferenceImage().then((loaded) => { if (loaded) dismissStartScreen() }) }}
           onShortcuts={() => { dismissStartScreen(); setShortcutsOpen(true) }}
@@ -6205,11 +6245,11 @@ export default function App() {
           <button type="button" title={t('app.newDesign')} onClick={newDocument}>{store.iconsEnabled ? <CommandGlyph name="new" fallback={FilePlus2} role="file" size={17} /> : <FilePlus2 size={17} />}</button>
           <button type="button" title={t('app.open')} onClick={() => void openDocument()}>{store.iconsEnabled ? <CommandGlyph name="open" fallback={FolderOpen} role="file" size={17} /> : <FolderOpen size={17} />}</button>
           <button type="button" title={t('app.save')} onClick={() => void saveDocument()}>{store.iconsEnabled ? <CommandGlyph name="save" fallback={Save} role="file" size={17} /> : <Save size={17} />}</button>
-          <button type="button" title={t('ui.library_title')} onClick={() => setLibraryOpen(true)}><Package size={17} /></button>
+          <button type="button" data-action="open-library" title={t('ui.library_title')} onClick={() => setLibraryOpen(true)}><Package size={17} /></button>
           <button type="button" title={t('app.screenshot')} onClick={() => void screenshot()}><Camera size={17} /></button>
           <i />
-          <button type="button" title={t('app.undo', { defaultValue: 'Undo' })} disabled={!canUndo} onClick={undo}><Undo2 /></button>
-          <button type="button" title={t('app.redo', { defaultValue: 'Redo' })} disabled={!canRedo} onClick={redo}><Redo2 /></button>
+          <button type="button" title={t('app.undo', { defaultValue: 'Undo' })} disabled={!canUndoAny} onClick={undoStep}><Undo2 /></button>
+          <button type="button" title={t('app.redo', { defaultValue: 'Redo' })} disabled={!canRedoAny} onClick={redoStep}><Redo2 /></button>
         </div>
         <div className="document-title">
           <span className="unsaved-dot" />
@@ -6224,9 +6264,9 @@ export default function App() {
           <ChevronDown size={13} />
         </div>
         <div className="titlebar-right">
-          <button type="button" className="launch-button" title={t('ui.launcher_create')} onClick={() => void createShortcut('desktop')}><Rocket size={16} /></button>
+          {!isWebBuild() && <button type="button" className="launch-button" title={t('ui.launcher_create')} onClick={() => void createShortcut('desktop')}><Rocket size={16} /></button>}
           <button type="button" className="launch-button" title={t('tutorial.title')} data-action="open-tutorial" onClick={() => { setTutorialTopic(null); setTutorialCenterOpen(true) }}><BookOpen size={16} /></button>
-          <button type="button" className="launch-button" title={t('tutorial.t_whats_new_01376')} data-action="open-whats-new" onClick={() => { setTutorialTopic('whats-new-01376'); setTutorialCenterOpen(true) }}><Sparkles size={16} /></button>
+          <button type="button" className="launch-button" title={t('tutorial.t_whats_new_01377')} data-action="open-whats-new" onClick={() => { setTutorialTopic('whats-new-01377'); setTutorialCenterOpen(true) }}><Sparkles size={16} /></button>
           <button type="button" className="launch-button" title={t('ui.donate_title')} data-action="open-donate" onClick={() => setDonateOpen(true)}><HandHeart size={16} /></button>
           <button type="button" className="launch-button" title={t('ui.shortcuts_title')} onClick={() => setShortcutsOpen(true)}><Keyboard size={16} /></button>
           <button type="button" className="avatar-button" title={t('app.settings')} onClick={() => openSettings()}><Settings2 size={17} /></button>
@@ -6330,7 +6370,7 @@ export default function App() {
             <button type="button" data-action="report-problem" onClick={openProblemReport}><Bug size={16} />{t('ui.report_title')}</button>
             <button type="button" data-action="symcad-website" onClick={() => { setMenuOpen(false); setWebsiteOpen(true) }}><QrCode size={16} />{t('ui.site_help')}</button>
             <button type="button" data-action="open-start" onClick={() => { setMenuOpen(false); setStartScreenVisible(true) }}><FilePlus2 size={16} />{t('start.title', { defaultValue: 'Sākuma ekrāns' })}</button>
-            <button type="button" onClick={() => { setMenuOpen(false); void createShortcut('desktop') }}><Rocket size={16} />{t('ui.launcher_create')}</button>
+            {!isWebBuild() && <button type="button" onClick={() => { setMenuOpen(false); void createShortcut('desktop') }}><Rocket size={16} />{t('ui.launcher_create')}</button>}
             {store.recentFiles.length > 0 && <>
               <div className="quick-menu-divider" />
               <div className="quick-menu-label">{t('ui.recent_title')}</div>
@@ -6718,8 +6758,8 @@ export default function App() {
                   run: () => selectedMesh && updateMesh(selectedMesh.id, { visible: !selectedMesh.visible }),
                   disabled: !selectedMesh,
                 },
-                { label: t('app.undo', { defaultValue: 'Undo' }), run: undo, disabled: !canUndo },
-                { label: t('app.redo', { defaultValue: 'Redo' }), run: redo, disabled: !canRedo },
+                { label: t('app.undo', { defaultValue: 'Undo' }), run: undoStep, disabled: !canUndoAny },
+                { label: t('app.redo', { defaultValue: 'Redo' }), run: redoStep, disabled: !canRedoAny },
               ],
             },
             {
@@ -6737,7 +6777,7 @@ export default function App() {
               items: [
                 { label: t('ui.library_title'), run: () => setLibraryOpen(true) },
                 { label: t('tutorial.title'), run: () => { setTutorialTopic(null); setTutorialCenterOpen(true) } },
-                { label: t('tutorial.t_whats_new_01376'), run: () => { setTutorialTopic('whats-new-01376'); setTutorialCenterOpen(true) } },
+                { label: t('tutorial.t_whats_new_01377'), run: () => { setTutorialTopic('whats-new-01377'); setTutorialCenterOpen(true) } },
                 { label: t('app.settings'), run: () => openSettings() },
               ],
             },
@@ -6783,6 +6823,16 @@ export default function App() {
             ))}
           </ul>
         </aside>
+      )}
+
+      {truckLoad && (
+        <TruckLoadDialog
+          loaded={truckLoad.loaded}
+          total={truckLoad.total}
+          error={truckLoad.error}
+          onRetry={() => { void insertTruckModel() }}
+          onClose={() => setTruckLoad(null)}
+        />
       )}
 
       {toast && <div className="toast-message"><span className="green-dot" />{toast}</div>}

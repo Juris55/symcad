@@ -235,7 +235,7 @@ function BodySelect({ meshes, value, onChange, labelText }: { meshes: ImportedMe
 
 export default function ManufacturingDialog(props: ManufacturingDialogProps) {
   const { t } = useTranslation()
-  const tx = (key: string) => t(`ui.${key}`, { defaultValue: key })
+  const tx = (key: string, options?: Record<string, unknown>) => t(`ui.${key}`, { defaultValue: key, ...options })
   // The previews are real drawings on a sheet, so they follow the day theme:
   // a light window gets white paper and dark lines instead of a black panel.
   // A shop-made palette decides this for itself, so a pale custom theme is not
@@ -376,7 +376,7 @@ export default function ManufacturingDialog(props: ManufacturingDialogProps) {
 }
 
 interface TabProps extends ManufacturingDialogProps {
-  tx: (key: string) => string
+  tx: (key: string, options?: Record<string, unknown>) => string
   exportFile: (request: AdvancedExportRequest, command: string, args?: Record<string, unknown>) => void
   recorder: React.MutableRefObject<MacroRecorder>
   machine: MachineSettings
@@ -3690,7 +3690,7 @@ function ImportTab({ tx, addGeometry, onToast, light }: TabProps) {
   const [text, setText] = useState('')
   const [thickness, setThickness] = useState(2)
   const [polylines, setPolylines] = useState<Polyline2[]>([])
-  const [name, setName] = useState('Import')
+  const [name, setName] = useState(() => tx('man_import_default_name'))
   const [error, setError] = useState('')
 
   const parse = (source: string) => {
@@ -3741,7 +3741,7 @@ function ImportTab({ tx, addGeometry, onToast, light }: TabProps) {
           onClick={() => {
             const result = polylinesToGeometry(polylines, thickness)
             if (!result.geometry) { onToast(tx('man_import_empty')); return }
-            addGeometry(name || 'Import', result.geometry, 'file', { name })
+            addGeometry(name || tx('man_import_default_name'), result.geometry, 'file', { name })
             onToast(`${tx('man_import_added')}: ${result.closed}`)
           }}
         >{tx('man_import_add')}</button>
@@ -4090,9 +4090,10 @@ function BomTab({ meshes, tx, exportFile, onToast }: TabProps) {
   }), [meshes, quantities, materials])
   const lines: BomLine[] = useMemo(() => rollupBom(items), [items])
   const totals = bomTotals(lines)
-  const parsedEquations = useMemo(() => parseBomEquations(equationsText), [equationsText])
+  const translateEquation = (key: string, params?: Record<string, string | number>) => tx(key, params)
+  const parsedEquations = useMemo(() => parseBomEquations(equationsText, translateEquation), [equationsText, tx])
   const baseRows = useMemo(() => lines.map((line) => ({ Qty: line.quantity, Mass: line.massKg, Total: line.totalMass })), [lines])
-  const computed = useMemo(() => applyBomEquations(parsedEquations.equations, baseRows), [parsedEquations.equations, baseRows])
+  const computed = useMemo(() => applyBomEquations(parsedEquations.equations, baseRows, translateEquation), [parsedEquations.equations, baseRows, tx])
   const equationErrors = [...parsedEquations.errors, ...computed.errors]
   const formatValue = (value: number | null | undefined) => (value === null || value === undefined ? '—' : String(Math.round(value * 1000) / 1000))
 
@@ -4123,7 +4124,7 @@ function BomTab({ meshes, tx, exportFile, onToast }: TabProps) {
           data-bom-equations
           value={equationsText}
           onChange={(event) => setEquationsText(event.currentTarget.value)}
-          placeholder="Double = Qty * 2"
+          placeholder={tx('man_bom_equations_placeholder')}
           spellCheck={false}
           style={{ width: '100%', minHeight: 58, resize: 'vertical', fontFamily: 'monospace', fontSize: 12, background: 'var(--panel-raised)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 5, padding: 6, boxSizing: 'border-box' }}
         />

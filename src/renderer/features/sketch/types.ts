@@ -239,7 +239,7 @@ export const SKETCH_TOOL_COMMANDS: Record<string, SketchTool> = {
   polyline: 'polyline',
   point: 'point',
   text: 'text',
-  sketchGear: 'gear',
+  gear: 'gear',
   moveSketch: 'move',
   rotateSketch: 'rotate',
   offset: 'offset',

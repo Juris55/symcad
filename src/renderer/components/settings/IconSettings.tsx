@@ -8,6 +8,7 @@ import {
   RIBBON_COMMANDS, RIBBON_TABS, TAB_GROUPS, humanizeCommand, moveItem, seededOrder, type RibbonEntry,
 } from '../ribbon/commands'
 import { SettingsCard, SettingsRow, Segmented, Select, Slider, Switch, ColorField, ActionButton } from './controls'
+import { isWebBuild } from '../../utils/platform'
 
 const roleByCommand = new Map<CommandIconName, IconRole>()
 /** First ribbon entry per icon id, so the icon list uses the same translated label as the ribbon. */
@@ -24,6 +25,7 @@ for (const tab of RIBBON_TABS) {
 export default function IconSettings({ iconThemes, onReloadIconThemes }: { iconThemes: { id: string; label: string }[]; onReloadIconThemes: () => Promise<void> }) {
   const { t, i18n } = useTranslation()
   const store = useAppStore()
+  const web = isWebBuild()
   const [query, setQuery] = useState('')
   const [packBusy, setPackBusy] = useState<'import' | 'reload' | ''>('')
   const [packStatus, setPackStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
@@ -99,15 +101,19 @@ export default function IconSettings({ iconThemes, onReloadIconThemes }: { iconT
   return (
     <>
       <SettingsCard title={t('ui.icons_packs')} wide>
+        {web ? (
+          <p className="su-note" data-web-note>{t('ui.web_desktop_only')}</p>
+        ) : (
+        <>
         <p className="su-help">{t('ui.icons_import_help')}</p>
         <div className="su-inline-actions">
-          <ActionButton tone="accent" disabled={packBusy !== ''} onClick={() => void importPack()}>
+          <ActionButton data-icons-import tone="accent" disabled={packBusy !== ''} onClick={() => void importPack()}>
             {packBusy === 'import' ? '…' : t('ui.icons_import')}
           </ActionButton>
-          <ActionButton disabled={packBusy !== ''} onClick={() => void openPackFolder()}>
+          <ActionButton data-icons-open-folder disabled={packBusy !== ''} onClick={() => void openPackFolder()}>
             <FolderOpen size={13} />{t('ui.icons_open_folder')}
           </ActionButton>
-          <ActionButton disabled={packBusy !== ''} onClick={() => void reloadPacks()}>
+          <ActionButton data-icons-reload disabled={packBusy !== ''} onClick={() => void reloadPacks()}>
             {packBusy === 'reload' ? '…' : t('ui.icons_reload')}
           </ActionButton>
         </div>
@@ -117,6 +123,8 @@ export default function IconSettings({ iconThemes, onReloadIconThemes }: { iconT
           </p>
         )}
         <p className="su-note">{t('ui.icons_pack_note')}</p>
+        </>
+        )}
       </SettingsCard>
 
       <SettingsCard title={t('ui.icons_enable')}>

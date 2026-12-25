@@ -23,7 +23,20 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname),
     build: {
-      rollupOptions: { input: { index: resolve(__dirname, 'index.html') } },
+      rollupOptions: {
+        input: { index: resolve(__dirname, 'index.html') },
+        // Keep the large libraries in their own chunks: the main chunk stays
+        // smaller, so the renderer parses less code at startup and a version
+        // update reuses the cached vendor chunks in the installer.
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/three') || id.includes('node_modules/@react-three')) return 'three'
+            if (id.includes('node_modules/react') || id.includes('node_modules/scheduler') || id.includes('node_modules/zustand')) return 'react'
+            if (id.includes('node_modules')) return 'vendor'
+            return undefined
+          },
+        },
+      },
       // Electron 38 ships a current Chromium, so no downlevelling is needed.
       // Skipping the final esbuild pass also avoids a Windows temp-file cleanup
       // failure ("esbuild ... Access is denied") seen during minification.
@@ -31,7 +44,7 @@ export default defineConfig({
       minify: 'esbuild',
       cssMinify: true,
       reportCompressedSize: false,
-      chunkSizeWarningLimit: 4096,
+      chunkSizeWarningLimit: 2048,
     },
     resolve: { alias: { '@': resolve(__dirname, 'src/renderer'), '@shared': resolve(__dirname, 'src/shared') } },
     plugins: [react()],

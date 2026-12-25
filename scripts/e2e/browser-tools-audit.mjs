@@ -1428,13 +1428,18 @@ const auditAdvancedRest = async (language) => {
   // Play animation: elapsed readout must advance and never restart
   await clearToast()
   await clickBtn(A, 1)
-  await sleep(500)
   const parseElapsed = async () => {
     const raw = await textOf(`${A} [data-kin-time]`)
     const match = raw.match(/(\d+(?:[.,]\d+)?)\s*s\s*$/)
     return match ? parseFloat(match[1].replace(',', '.')) : NaN
   }
-  const t1 = await parseElapsed()
+  let t1 = 0
+  const elapsedDeadline = Date.now() + 3000
+  while (Date.now() < elapsedDeadline) {
+    t1 = await parseElapsed()
+    if (t1 > 0) break
+    await sleep(120)
+  }
   await sleep(450)
   const t2 = await parseElapsed()
   await clickBtn(A, 1) // stop

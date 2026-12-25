@@ -6,6 +6,7 @@ import type { Coord3, ImportedMesh } from '../../store/useToolStore'
 import type { SavedGeometry, SavedMesh } from '../geometry/model'
 import { registerImportedModel } from '../geometry/featureTree'
 import { BED_LEVEL } from './ground'
+import { fileError } from '../../i18n/fileErrors'
 
 /** Millimetres per scene unit, matching the parametric part's 1/25 scale. */
 export const MILLIMETRES_PER_UNIT = 25
@@ -64,7 +65,7 @@ export function parseMeshFile(fileName: string, bytes: Uint8Array): BufferGeomet
     // an exported part came back lying on its side.
     geometry.rotateX(-Math.PI / 2)
     const position = geometry.getAttribute('position')
-    if (!position || position.count === 0) throw new Error('The STL file contains no triangles.')
+    if (!position || position.count === 0) throw fileError('file_err_stl_no_triangles')
     // STL has no smoothing groups and a screw thread is a hard-edged feature.
     // Reusing the file's (often smooth/averaged) normals made threads and
     // chamfers disappear into a plain cylinder; flat per-face normals keep the
@@ -78,7 +79,7 @@ export function parseMeshFile(fileName: string, bytes: Uint8Array): BufferGeomet
   if (format === 'obj') {
     const group = new OBJLoader().parse(new TextDecoder().decode(bytes))
     const merged = mergeGroup(group)
-    if (!merged) throw new Error('The OBJ file contains no triangles.')
+    if (!merged) throw fileError('file_err_obj_no_triangles')
     return merged
   }
   if (format === 'ply') {
@@ -86,7 +87,7 @@ export function parseMeshFile(fileName: string, bytes: Uint8Array): BufferGeomet
     if (!geometry.getAttribute('normal')) geometry.computeVertexNormals()
     return geometry
   }
-  throw new Error('Only STL, OBJ, PLY, GLB, glTF and 3MF files can be imported.')
+  throw fileError('file_err_only_formats')
 }
 
 /**
@@ -103,14 +104,14 @@ export async function parseMeshFileAsync(fileName: string, bytes: Uint8Array): P
       '',
     )
     const merged = mergeGroup(gltf.scene)
-    if (!merged) throw new Error('The glTF file contains no triangles.')
+    if (!merged) throw fileError('file_err_gltf_no_triangles')
     return merged
   }
   if (format === '3mf') {
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
     const group = new ThreeMFLoader().parse(buffer)
     const merged = mergeGroup(group)
-    if (!merged) throw new Error('The 3MF file contains no triangles.')
+    if (!merged) throw fileError('file_err_3mf_no_triangles')
     return merged
   }
   return parseMeshFile(fileName, bytes)
@@ -294,7 +295,7 @@ export function exportObjText(objects: Object3D[]): string {
 export async function exportGlbBase64(objects: Object3D[]): Promise<string> {
   const exporter = new GLTFExporter()
   const result = await exporter.parseAsync(cloneAll(objects), { binary: true, onlyVisible: false })
-  if (!(result instanceof ArrayBuffer)) throw new Error('GLB export produced no binary data')
+  if (!(result instanceof ArrayBuffer)) throw fileError('file_err_glb_no_data')
   return toBase64(result)
 }
 

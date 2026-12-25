@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import i18n from '../src/renderer/i18n'
 import {
   buildComposition, compositionHardwareLines, type FurnitureComposition,
 } from '../src/renderer/features/manufacturing/furnitureComposition'
@@ -142,7 +143,7 @@ describe('GTV F466 holders on the panels', () => {
     // Three pilot holes at the rail axis; the CNC drills them 8 mm deep.
     expect(text).toContain('X200.000 Y1134.000')
     expect(text).toContain('Z-8.000')
-    expect(text).toContain('setup top')
+    expect(text).toContain(String(i18n.t('ui.furn_setup_top')))
     // The catalogue entry says the same size the machine cuts.
     const spec = FEATURE_CATALOG.find((entry) => entry.kind === 'railHolderHole')!
     expect(spec.diameter).toBe(3)

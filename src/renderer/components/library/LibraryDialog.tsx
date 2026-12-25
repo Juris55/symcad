@@ -58,13 +58,13 @@ export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, 
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <section className="settings-modal library-modal" role="dialog" aria-modal="true" aria-label={t('ui.library_title')} onClick={(event) => event.stopPropagation()}>
+      <section className="settings-modal library-modal" data-library-dialog role="dialog" aria-modal="true" aria-label={t('ui.library_title')} onClick={(event) => event.stopPropagation()}>
         <header>
           <div>
             <span className="settings-icon"><Package size={18} /></span>
             <div><strong>{t('ui.library_title')}</strong><small>{t('ui.library_subtitle')}</small></div>
           </div>
-          <button type="button" aria-label={t('ui.shell_done')} onClick={onClose}><X size={18} /></button>
+          <button type="button" data-library-close aria-label={t('ui.shell_done')} onClick={onClose}><X size={18} /></button>
         </header>
 
         <div className="library-body">
@@ -72,7 +72,7 @@ export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, 
             <span className="library-nav-title">{t('ui.library_categories')}</span>
             {categories.map((category) => (
               <div key={category.id} className={`library-category${category.id === activeId ? ' on' : ''}`}>
-                <button type="button" className="library-category-name" onClick={() => setActiveId(category.id)}>
+                <button type="button" className="library-category-name" data-library-category-name onClick={() => setActiveId(category.id)}>
                   {/* The first category is created with the stored name "General".
                     Show it in the interface language instead of leaving one
                     English word in every other language. */}
@@ -86,6 +86,7 @@ export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, 
             ))}
             <div className="library-add-category">
               <input
+                data-library-add-input
                 value={newCategory}
                 placeholder={t('ui.library_add_category')}
                 aria-label={t('ui.library_add_category')}
@@ -96,7 +97,7 @@ export default function LibraryDialog({ canAddSelected, onClose, onAddSelected, 
                   setNewCategory('')
                 }}
               />
-              <button type="button" className="library-icon-button" title={t('ui.library_add_category')} onClick={() => { addCategory(newCategory); setNewCategory('') }}><Plus size={14} /></button>
+              <button type="button" className="library-icon-button" data-library-add title={t('ui.library_add_category')} onClick={() => { addCategory(newCategory); setNewCategory('') }}><Plus size={14} /></button>
             </div>
           </nav>
 

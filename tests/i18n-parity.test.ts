@@ -26,12 +26,14 @@ import * as manufacturing16 from '../src/renderer/i18n/manufacturing16'
 import * as manufacturing17 from '../src/renderer/i18n/manufacturing17'
 import * as manufacturing18 from '../src/renderer/i18n/manufacturing18'
 import * as manufacturing19 from '../src/renderer/i18n/manufacturing19'
+import * as manufacturing20 from '../src/renderer/i18n/manufacturing20'
 import * as woodColors from '../src/renderer/i18n/woodColors'
 import * as sketchVideo from '../src/renderer/i18n/sketchVideo'
 import * as solidColors from '../src/renderer/i18n/solidColors'
 import * as assemblyTools from '../src/renderer/i18n/assemblyTools'
 import * as surfaceTools from '../src/renderer/i18n/surfaceTools'
 import * as sheetBom from '../src/renderer/i18n/sheetBom'
+import * as fileErrors from '../src/renderer/i18n/fileErrors'
 import * as sketchExtras from '../src/renderer/i18n/sketchExtras'
 import * as materials from '../src/renderer/i18n/materials'
 import * as params from '../src/renderer/i18n/params'
@@ -60,7 +62,7 @@ const BASE = 'lv'
 
 const modules: Record<string, Record<string, unknown>> = {
   advancedCommands, advancedCore, advancedEngineering, advancedTools, simulation,
-  ai, assembly, commands, library, manufacturing, manufacturing2, manufacturing3, manufacturing4, manufacturing5, manufacturing6, manufacturing7, manufacturing8, manufacturing9, manufacturing10, manufacturing11, manufacturing12, manufacturing13, manufacturing14, manufacturing15, manufacturing16, manufacturing17, manufacturing18, manufacturing19, woodColors, sketchVideo, solidColors, assemblyTools, surfaceTools, sheetBom, sketchExtras, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace,
+  ai, assembly, commands, library, manufacturing, manufacturing2, manufacturing3, manufacturing4, manufacturing5, manufacturing6, manufacturing7, manufacturing8, manufacturing9, manufacturing10, manufacturing11, manufacturing12, manufacturing13, manufacturing14, manufacturing15, manufacturing16, manufacturing17, manufacturing18, manufacturing19, manufacturing20, woodColors, sketchVideo, solidColors, assemblyTools, surfaceTools, sheetBom, sketchExtras, materials, params, parts, reference, ribbon, sketch, solid, start, tools, tutorial, ui, workspace, fileErrors,
 }
 
 type Dict = Record<string, string>
@@ -125,10 +127,10 @@ describe('translation dictionaries', () => {
       ['manufacturing13', manufacturing13.manufacturing13Resources], ['manufacturing14', manufacturing14.manufacturing14Resources],
       ['manufacturing15', manufacturing15.manufacturing15Resources], ['manufacturing16', manufacturing16.manufacturing16Resources],
       ['manufacturing17', manufacturing17.manufacturing17Resources], ['manufacturing18', manufacturing18.manufacturing18Resources],
-      ['manufacturing19', manufacturing19.manufacturing19Resources], ['woodColors', woodColors.woodColorResources],
+      ['manufacturing19', manufacturing19.manufacturing19Resources], ['manufacturing20', manufacturing20.manufacturing20Resources], ['woodColors', woodColors.woodColorResources],
       ['sketchVideo', sketchVideo.sketchVideoResources], ['solidColors', solidColors.solidColorResources],
       ['assemblyTools', assemblyTools.assemblyToolResources], ['surfaceTools', surfaceTools.surfaceToolResources],
-      ['sheetBom', sheetBom.sheetBomResources], ['sketchExtras', sketchExtras.sketchExtrasResources],
+      ['sheetBom', sheetBom.sheetBomResources], ['fileErrors', fileErrors.fileErrorResources], ['sketchExtras', sketchExtras.sketchExtrasResources],
       ['simulation', simulation.simulationResources],
     ]
     const problems: string[] = []

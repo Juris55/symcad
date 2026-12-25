@@ -3,6 +3,8 @@ out/
 dist/
 release/
 .tmp/
+rust/fea-core/target/
+rust/mesh-core/target/
 data/profile/
 *.log
 .DS_Store

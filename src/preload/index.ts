@@ -41,6 +41,7 @@ const bridge: SymCadBridge = {
   captureWindowShot: () => ipcRenderer.invoke('screenshot:window'),
   openImage: () => ipcRenderer.invoke('image:open'),
   openMeshFile: () => ipcRenderer.invoke('mesh:open'),
+  loadTutorialModel: (file) => ipcRenderer.invoke('models:truck', file),
   loadLibrary: () => ipcRenderer.invoke('library:load'),
   saveLibrary: (data) => ipcRenderer.invoke('library:save', data),
   libraryStatus: () => ipcRenderer.invoke('library:status'),

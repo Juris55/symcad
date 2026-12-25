@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import i18n from '../src/renderer/i18n'
 import { SHEET_MATERIALS, cuttingSuggestion, laserPresetFor, panelMass, sheetMaterialById, sheetPrice } from '../src/renderer/features/manufacturing/materials'
 import { TOOLS, drillForDiameter, toolById, toolChangeLines, toolsFor } from '../src/renderer/features/manufacturing/toolLibrary'
 import { allFeatureOps, featureOps, opsBySetup } from '../src/renderer/features/manufacturing/furniture'
@@ -110,7 +111,7 @@ describe('furniture G-code', () => {
     const program = buildFurnitureProgram('Door', door.material, ops, DEFAULT_MACHINE)
     expect(program.text).toContain('G21')
     expect(program.text).toContain('M6')
-    expect(program.text).toContain('setup side-front')
+    expect(program.text).toContain(String(i18n.t('ui.furn_setup_front')))
     expect(program.text.trim().endsWith('M30')).toBe(true)
     expect(program.tools.length).toBeGreaterThan(1)
     expect(program.toolChanges).toBeGreaterThan(0)

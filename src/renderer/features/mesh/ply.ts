@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Group, Mesh, type Object3D } from 'three'
+import { fileError } from '../../i18n/fileErrors'
 
 /**
  * Stanford PLY: the format most mesh tools (MeshLab, Blender, slicers) read and
@@ -50,7 +51,7 @@ export function isPlyFile(bytes: Uint8Array): boolean {
 /** Parse a PLY file into one non-indexed triangle geometry in file units. */
 export function parsePly(bytes: Uint8Array): BufferGeometry {
   const headerEnd = findHeaderEnd(bytes)
-  if (headerEnd < 0) throw new Error('The PLY header is incomplete.')
+  if (headerEnd < 0) throw fileError('file_err_ply_incomplete')
   const header = new TextDecoder().decode(bytes.subarray(0, headerEnd))
   const lines = header.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
 
@@ -59,7 +60,7 @@ export function parsePly(bytes: Uint8Array): BufferGeometry {
   for (const line of lines) {
     const parts = line.split(/\s+/)
     if (parts[0] === 'format' && parts[1]) {
-      if (parts[1] === 'binary_big_endian') throw new Error('Big-endian PLY files are not supported.')
+      if (parts[1] === 'binary_big_endian') throw fileError('file_err_ply_big_endian')
       format = parts[1] === 'binary_little_endian' ? 'binary_little_endian' : 'ascii'
     } else if (parts[0] === 'element' && parts[1] && parts[2]) {
       elements.push({ name: parts[1], count: Number(parts[2]), properties: [] })
@@ -95,7 +96,7 @@ function findHeaderEnd(bytes: Uint8Array): number {
 }
 
 function build(positions: number[], indices: number[]): BufferGeometry {
-  if (!positions.length) throw new Error('The PLY file contains no vertices.')
+  if (!positions.length) throw fileError('file_err_ply_no_vertices')
   const geometry = new BufferGeometry()
   if (indices.length) {
     geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
@@ -208,7 +209,7 @@ export function exportPlyText(objects: Object3D[]): string {
     }
     geometry.dispose()
   })
-  if (!vertices.length) throw new Error('There is nothing to export.')
+  if (!vertices.length) throw fileError('file_err_nothing_to_export')
 
   const out: string[] = [
     'ply',

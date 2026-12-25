@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Bug, CheckCircle2, FolderOpen, Loader2, Mail, MessageCircle, Send, X } from 'lucide-react'
 import { reportGroupUrl, SUPPORT_WHATSAPP_URL, type ProblemReportAttachments, type ProblemReportResult } from '../../../shared/problemReport'
 import { useAppStore } from '../../store/useAppStore'
+import { isWebBuild } from '../../utils/platform'
 
 interface ProblemReportDialogProps {
   documentName: string
@@ -22,6 +23,7 @@ interface ProblemReportDialogProps {
  */
 export function ProblemReportDialog({ documentName, projectContents, lastFailure, appVersion, onClose, onNotify }: ProblemReportDialogProps) {
   const { t, i18n } = useTranslation()
+  const web = isWebBuild()
   const [happened, setHappened] = useState('')
   const [expected, setExpected] = useState('')
   const [steps, setSteps] = useState('')
@@ -69,7 +71,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
         : await window.symcad.submitProblemReport(request)
       setResult(response)
       if (!response.ok) {
-        setError(response.detail ?? 'unknown')
+        setError(reportErrorText(response))
       } else if (response.channel === 'whatsapp') {
         onNotify(t('ui.report_whatsapp_ready'))
       } else if (response.delivery === 'sent') {
@@ -81,7 +83,8 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
         onNotify(t('ui.report_saved'))
       }
     } catch (cause) {
-      setError(String((cause as Error)?.message ?? cause).slice(0, 160))
+      console.error('Submitting the problem report failed', cause)
+      setError(t('ui.report_error_generic'))
     } finally {
       setStatus('idle')
     }
@@ -97,6 +100,16 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
   const REASONS = ['activation', 'offline', 'blocked', 'rejected', 'http', 'rate']
   const reasonKey = (delivery?: string) =>
     REASONS.includes(delivery ?? '') ? `ui.report_reason_${delivery}` : 'ui.report_reason_rejected'
+  /** Translate a failed response or a technical error code for the error box. */
+  const reportErrorText = (response: ProblemReportResult) => {
+    if (response.delivery && REASONS.includes(response.delivery)) return t(`ui.report_reason_${response.delivery}`)
+    const detail = response.detail ?? ''
+    if (/^rate-limited/.test(detail)) return t('ui.report_reason_rate')
+    if (/^http-/.test(detail)) return t('ui.report_reason_http')
+    if (detail === 'empty') return t('ui.report_error_empty')
+    if (detail === 'folder' || detail === 'write') return t('ui.report_error_files')
+    return t('ui.report_error_generic')
+  }
 
   // One state per outcome; "sent" is the only one that claims delivery.
   const delivery = result?.delivery
@@ -134,6 +147,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
         </header>
 
         <div className="report-body">
+          {web && <p className="report-privacy" data-web-note>{t('ui.web_desktop_only')}</p>}
           <label className="report-field">
             <span>{t('ui.report_happened')} <b>*</b></span>
             <textarea
@@ -201,7 +215,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
                 <b>{t('ui.report_whatsapp')}</b>
                 <small>{t('ui.report_whatsapp_hint')}</small>
               </div>
-              <button type="button" className="accent-button" data-report-whatsapp disabled={busy} onClick={() => void submit('whatsapp')}>
+              <button type="button" className="accent-button" data-report-whatsapp disabled={busy || web} onClick={() => void submit('whatsapp')}>
                 {status === 'whatsapp' ? <Loader2 size={14} className="report-spin" /> : <Send size={14} />}
                 {status === 'whatsapp' ? t('ui.report_sending') : t('ui.report_whatsapp_send')}
               </button>
@@ -212,7 +226,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
                 <b>{t('ui.report_email')}</b>
                 <small>{t('ui.report_email_hint')}</small>
               </div>
-              <button type="button" className="report-secondary" data-report-send disabled={busy} onClick={() => void submit('email')}>
+              <button type="button" className="report-secondary" data-report-send disabled={busy || web} onClick={() => void submit('email')}>
                 {status === 'sending' ? <Loader2 size={14} className="report-spin" /> : <Send size={14} />}
                 {status === 'sending' ? t('ui.report_sending') : t('ui.report_send_email')}
               </button>
@@ -221,7 +235,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
 
           <p className="report-privacy">{t('ui.report_privacy')}</p>
 
-          {error && <div className="report-error" data-report-error>{t('ui.report_failed', { error })}</div>}
+          {error && <div className="report-error" data-report-error>{t('ui.report_failed', { error: `${error.trim().replace(/[.!?]+$/, '')}.` })}</div>}
 
           {result?.ok && (
             <div
@@ -235,7 +249,6 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
               {whatsapp && <p className="report-reason" data-report-copied={result.copied ? 'yes' : 'no'}>{result.copied ? t('ui.report_whatsapp_copied') : t('ui.report_whatsapp_not_copied')}</p>}
               {unsent && <p className="report-reason">{t(reasonKey(delivery))}</p>}
               {delivered && result.detail && <small className="report-detail" data-report-reference>{result.detail}</small>}
-              {unsent && result.detail && result.detail !== delivery && <small className="report-detail">{result.detail}</small>}
               {result.folder && (
                 <div className="report-result-actions">
                   <code>{result.folder}</code>
@@ -248,7 +261,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
                     </button>
                   )}
                   {unsent && (
-                    <button type="button" className="report-secondary" data-report-retry disabled={busy} onClick={() => void submit('email')}>
+                    <button type="button" className="report-secondary" data-report-retry disabled={busy || web} onClick={() => void submit('email')}>
                       <Send size={14} />{t('ui.report_retry')}
                     </button>
                   )}
@@ -261,7 +274,7 @@ export function ProblemReportDialog({ documentName, projectContents, lastFailure
         <footer className="report-foot">
           <button type="button" className="report-secondary" onClick={onClose}>{t('ui.report_close')}</button>
           <div className="report-foot-actions">
-            <button type="button" className="report-secondary" data-report-collect disabled={busy} onClick={() => void submit('collect')}>
+            <button type="button" className="report-secondary" data-report-collect disabled={busy || web} onClick={() => void submit('collect')}>
               {status === 'collecting' ? <Loader2 size={14} className="report-spin" /> : <CheckCircle2 size={14} />}
               {status === 'collecting' ? t('ui.report_collecting') : t('ui.report_collect')}
             </button>

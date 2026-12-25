@@ -58,15 +58,18 @@ SymCad tagad ir beta versijā. To var lietot reālam darbam, bet tā joprojām i
 - **Valodas** — latviešu, krievu, angļu, ukraiņu, vācu, lietuviešu, igauņu un
   kazahu.
 
-## Kas jauns versijā 0.13.76
+## Kas jauns versijā 0.13.77
 
-- **16 profesionālas funkcijas.** Nosauktie parametri, parametru pārlūks un variantu salīdzināšana, nosauktie skati, iestatījumu profili, skata iestatījumi, griezuma plakne un caurspīdīgums, lokālā materiālu bibliotēka, mērījumi un masa, vienādojumu līkne, skices DXF/SVG imports un eksports, AutoTrace vadība, pārdefinējami īsceļi, dizaina īpašības, eksporta faila nosaukuma veidne un tulkoti ikonu nosaukumi.
-- **Simulācija.** Detaļas izturība (lineāri elastīgā FEA), montāžas kustība ar savienojumiem un sadursmju pārbaudi, darbības pārbaude un HTML atskaite.
-- **Seši jauni rīki.** Riba un caurule detaļu veidotājā, pārbaudes cilne Inspect, URDF eksports, konstrukcijas ģeometrijas redzamība un daudzšķautņu noapaļojuma priekšskatījums.
-- **Beta kanāls un lokalizācija.** Beta atjaunināšanas kanāls, galvenā procesa dialogi un izvēlnes 8 valodās, rasējumu Unicode PDF un vairāklapu PDF, 3MF eksports un STL mērvienību mērogošana.
-- **Pārbaudes.** 825 testi iziet (4 izlaisti), 8 valodu pārbaudes un 200 komandu audits bez kļūdām.
+- **Rust/WASM FEA kodols.** Detaļas izturības aprēķins tagad notiek Rust kodolā, kas darbojas kā WebAssembly modulis: vokselizācija, stinguma matricas montāža un sistēmas risināšana. TypeScript risinātājs paliek kā rezerves ceļš, un abi ceļi dod vienus un tos pašus skaitļus.
+- **Rust/WASM tīkla kodols.** `rust/mesh-core` modulis veic virsotņu metināšanu, T-junction sadalīšanu, trijstūru orientāciju, tīrības pārbaudi `isClean`, dublēto skaldņu dzēšanu `cancelDuplicateFaces`, caurumu aizpildīšanu `fillSmallHoles` un divu malu šķēlumu aizvēršanu `closeTwoEdgeSlits` eksporta remontā. `isClean` ir 10–13,5× ātrāka, un rezultāts ir identisks. Pilns `repairForExport` ir 2–4× ātrāks.
+- **Ātrāks aprēķins.** Uz demo detaļām ar augstāko izšķirtspēju 16 Rust/WASM FEA ir 3–4× ātrāks par TypeScript (piemēram, kastes korpuss 66,7 ms → 16,8 ms).
+- **Pārbaudes.** Jauni testi salīdzina abus ceļus un pārbauda, vai ģenerētie WASM faili atbilst Rust avotam. CI vairs neignorē typecheck un testu kļūdas.
+- **Montāžas koka panelis.** Kreisā paneļa augšā redzams montāžas koks ar sakni, komponentiem un ligzdotām apakšmontāžām. Apakšmontāžas var sakļaut, pārdēvēt ar zīmuļa pogu un pārvietot ar vilkšanu: komponentu uz citu grupu vai sakni, grupu uz citu grupu vai sakni.
+- **Mazāka pakotne un lejupielāde.** Mācību modeļa STL faili (~37 MB) vairs nav iekļauti pakotnē. Tos lejupielādē pēc pieprasījuma pa vienai daļai ielādes logā ar progresa joslu un procentiem, un saglabā vietējā kešā. Ja lejupielāde neizdodas, logā ir poga “Mēģināt vēlreiz”.
+- **Precīzā AutoTrace.** Pievienojot skices vai rasējuma attēlu, AutoTrace automātiski atpazīst taisnes (arī slīpas), apaļus caurumus, stūru krustpunktus, galapunktus un riņķu centrus, izveido skices ģeometriju, svarīgos punktus un galvenos izmērus. Panelī redzams atrasto punktu, līniju un riņķu kopsavilkums. Jaunie teksti ir visās 8 valodās.
+- **STEP/IGES un pārlūka būvējums.** STEP un IGES eksportam/importam ir testi. `npm run build:web` būvē pārlūka versiju uz `out/web/` ar vietējo failu izvēli, lejupielādi un `localStorage` krātuvi. Pārbaudīts Chrome pret `out/web/`: `.symcad` atvēršana ar īstu failu izvēli, `Ctrl+S` lejupielāde, bibliotēkas saglabāšana un autosaglabāšanas atjaunošana pēc pārlādes.
 
-Pilns saraksts ir failā `docs/release-0.13.76.md`.
+Pilns saraksts ir failā `docs/release-0.13.77.md`.
 
 ## Lejupielāde
 
@@ -81,6 +84,28 @@ Kad būvējumi būs publicēti, tie būs pieejami **[GitHub Releases](https://gi
 Windows portable EXE nav jāinstalē. Linux pakotnes ir viens AppImage vai parasts
 DEB. macOS būvējumi nav parakstīti, tāpēc pirmajā palaišanā izmanto
 right-click → **Open** → **Open**.
+
+## MCP serveris AI aģentiem
+
+SymCad ir lokāls MCP serveris (Model Context Protocol) tikai lasīšanas režīmā. Tas izmanto tikai Node iebūvētās daļas un neprasa papildu pakotnes:
+
+```bash
+npm run mcp
+```
+
+Serveris runā pa standarta ievadi un izvadi (JSON-RPC 2.0, viena ziņa rindā) un piedāvā trīs rīkus:
+
+- `list_designs` — uzskaita `demo/` mapes `.symcad` failus ar tīklu nosaukumiem;
+- `inspect_design` — parāda dokumenta nosaukumu, versiju, skices un tīklu izmērus;
+- `check_mesh` — pārbauda tīklu eksportam: atvērtās malas, nemanifolda malas, deģenerētus trijstūrus, izmērus milimetros un tilpumu.
+
+Piemērs MCP klienta konfigurācijai:
+
+```json
+{ "mcpServers": { "symcad": { "command": "node", "args": ["scripts/symcad-mcp.mjs"] } } }
+```
+
+Serveris lasa tikai `.symcad` failus projekta mapē un neveic tīkla savienojumus.
 
 ## Būvēšana no pirmkoda
 
@@ -97,6 +122,12 @@ npm run build:mac:both # macOS DMG arm64 un x64 (uz macOS vai CI)
 GitHub Actions workflow `.github/workflows/release.yml` būvē visas trīs sistēmas
 un augšupielādē instalierus kā artefaktus. Versijas tags izveido arī GitHub
 Release.
+
+Abi Rust/WASM kodoli ir jau ierakstīti `src/renderer/features/analysis/feaCoreBinary.ts` un
+`src/renderer/features/mesh/meshCoreBinary.ts`, tāpēc parastai būvei Rust nav vajadzīgs.
+Ja maini `rust/fea-core` vai `rust/mesh-core` avotu, palaid `npm run build:fea-wasm` vai
+`npm run build:mesh-wasm` (vajadzīgs `rustup target add wasm32-unknown-unknown`).
+`npm run check:fea-wasm`, `npm run check:mesh-wasm` un testi pārbauda, vai ģenerētie faili ir svaigi.
 
 ## Valodas
 
@@ -121,4 +152,4 @@ licences ir uzskaitītas [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ---
 
-**SymCad 0.13.76** · lokāla CAD darbvide
+**SymCad 0.13.77** · lokāla CAD darbvide

@@ -87,10 +87,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     const data = { version: 1 as const, categories, items }
     try { localStorage.setItem(BACKUP_KEY, JSON.stringify(data)) } catch { /* quota */ }
     void window.symcad.saveLibrary(data).then((result) => {
-      set({ saveError: result.success ? null : (result.message ?? 'Library save failed') })
+      set({ saveError: result.success ? null : i18n.t('ui.library_save_failed') })
       void refreshStatus()
     }).catch((error) => {
-      set({ saveError: error instanceof Error ? error.message : 'Library save failed' })
+      console.error('Saving the part library failed', error)
+      set({ saveError: i18n.t('ui.library_save_failed') })
     })
   }
 

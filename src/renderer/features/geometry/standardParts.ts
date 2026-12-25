@@ -106,6 +106,8 @@ export const PARAM_LABEL_KEYS: Record<string, string> = {
   size: 'ui.p_size', cornerRadius: 'ui.p_corner_radius', edgeRadius: 'ui.p_fillet', flangeThickness: 'ui.p_flange_thickness',
   rimHeight: 'ui.p_rim_height', bodyDiameter: 'ui.p_body_diameter', rearBore: 'ui.p_rear_bore',
   ribs: 'ui.p_ribs', tapCount: 'ui.p_tap_count', tapDrill: 'ui.p_tap_drill',
+  angle: 'ui.p_angle', radius: 'ui.p_radius', startAngle: 'ui.p_start_angle', drill: 'ui.p_drill',
+  top: 'ui.p_top', startY: 'ui.p_start_y', gearType: 'ui.p_gear_type', flip: 'ui.p_flip',
   cbCount: 'ui.p_cb_count', cbDrill: 'ui.p_cb_drill', cbDiameter: 'ui.p_cb_diameter', cbDepth: 'ui.p_cb_depth',
   baseHeight: 'ui.p_base_height', padSize: 'ui.p_pad_size', bossDiameter: 'ui.p_boss_diameter',
   armAngle: 'ui.p_arm_angle', wall: 'ui.p_wall', floor: 'ui.p_floor',
