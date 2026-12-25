@@ -13,6 +13,8 @@ liidese keelt — üks töölauarakendus ilma pilve ja tellimuseta.
 
 <img src="SymCad-1.png" width="900" alt="SymCad koos imporditud Oshkosh M-ATV mudeliga">
 
+<a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="SymCadi tutvustusvideo: visandist täpse 3D-mudelini, parameetrid, mis mudelit ümber ehitavad, ja valmis detail eksportimiseks"></a>
+
 </div>
 
 ## Mis see on

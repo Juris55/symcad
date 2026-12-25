@@ -13,6 +13,8 @@ Oberflächensprachen — ein Desktop-Programm, keine Cloud und kein Abonnement.
 
 <img src="SymCad-1.png" width="900" alt="SymCad mit importiertem Oshkosh-M-ATV-Modell">
 
+<a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="SymCad-Demovideo: von der Skizze zum präzisen 3D-Modell, Parameter, die das Modell neu aufbauen, und ein fertiges Bauteil für den Export"></a>
+
 </div>
 
 ## Was es ist

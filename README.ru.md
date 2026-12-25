@@ -13,6 +13,8 @@
 
 <img src="SymCad-1.png" width="900" alt="SymCad с импортированной моделью Oshkosh M-ATV">
 
+<a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="Демонстрационное видео SymCad: от эскиза к точной 3D-модели, параметры, перестраивающие модель, и готовая деталь для экспорта"></a>
+
 </div>
 
 ## Что это

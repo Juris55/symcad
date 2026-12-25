@@ -13,6 +13,8 @@ languages — one desktop application, no cloud and no subscription.
 
 <img src="SymCad-1.png" width="900" alt="SymCad with an imported Oshkosh M-ATV model">
 
+<a href="https://www.youtube.com/watch?v=xlqm5sjsy74"><img src="docs/screenshots/demo.gif" width="800" alt="SymCad demo video: from a sketch to an accurate 3D model, parameters that rebuild the model, and a finished part ready to export"></a>
+
 </div>
 
 ## What it is
