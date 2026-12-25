@@ -6,3 +6,6 @@
 rust/** linguist-detectable=true
 rust/** linguist-vendored=false
 rust/** linguist-generated=false
+
+# Keep README demo animations binary.
+*.gif binary
