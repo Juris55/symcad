@@ -7,7 +7,7 @@
 //   node scripts/build-wasm.mjs           # all kernels
 //   node scripts/build-wasm.mjs --check   # check all generated files
 //
-// Each generated file stores a hash of its Rust sources. `npm run check:*-wasm`
+// Each generated file stores a hash of its Rust sources (`Cargo.toml` and `src/lib.rs`). `npm run check:*-wasm`
 // and the kernel tests reuse it to flag changes that were not rebuilt.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
